@@ -11,11 +11,11 @@ What is in it
   workflow\base\     a ready working copy of Fallout 2 + RPU (it plays: workflow\base\PLAY.bat)
   games\             every other game's data, already set up in workflow\config.json:
                      Fallout 1, Sonora, Nevada, Nevada Mod (Extended), Olympus 2207,
-                     Resurrection, Story of the Jackal, Fallout Yesterday
+                     Resurrection, Story of the Jackal
                      (data only: no sound, music or movies)
 
 To use it
-  1. Download every "HogLord Gecko - ....zip" and Unpack.bat into one folder, and run Unpack.bat.
+  1. Download every "HogLord-Gecko-....zip" and Unpack.bat into one folder, and run Unpack.bat.
      (Or extract each zip into the same folder by hand: they fill one "HogLord Gecko" folder.)
   2. Run "HogLord Gecko\Start gecko.bat". It points gecko at this folder (its working copy, its
      games, its Python) and opens it. The gecko settings it replaces are kept once, beside them,

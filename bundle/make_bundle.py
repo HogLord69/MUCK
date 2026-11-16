@@ -38,7 +38,6 @@ GAMES = {
     "olympus": ("Olympus 2207", r"C:\Olympus 2207 (FE)"),
     "resurrection": ("Fallout Resurrection", r"C:\Fallout Resurrection (FE)"),
     "sotj": ("Story of the Jackal", r"C:\Fallout-SotJ"),
-    "yesterday": ("Fallout Yesterday", r"F:\Fallout yesterday"),
 }
 # what gecko and the map tools never read: sound, music, movies and programs
 SKIP_DIRS = {"sound", "movies"}
@@ -52,7 +51,7 @@ def say(m: str) -> None:
     print(m, flush=True)
 
 
-UNREADABLE: list[str] = []   # files Windows wouldn't read (a few in Fallout Yesterday's install)
+UNREADABLE: list[str] = []   # files Windows wouldn't read, if an install has any
 
 
 def copy_tree(src: Path, dst: Path, keep) -> int:
@@ -175,8 +174,11 @@ def zip_parts() -> int:
             parts[-1].append(p)
             size += s
         for j, part in enumerate(parts, 1):
-            label = piece if len(parts) == 1 else f"{piece} (part {j} of {len(parts)})"
-            out = ZIPS / f"HogLord Gecko - {i:02d} {label}.zip"
+            label = piece if len(parts) == 1 else f"{piece} part {j} of {len(parts)}"
+            # letters, digits and dashes only: GitHub renames an asset with spaces or commas, and
+            # Unpack.bat finds the zips by name
+            slug = "-".join(w for w in "".join(c if c.isalnum() else " " for c in label).split())
+            out = ZIPS / f"HogLord-Gecko-{i:02d}-{slug}.zip"
             with zipfile.ZipFile(out, "w", allowZip64=True) as z:
                 for p in part:
                     packed = p.suffix.lower() in (".dat", ".frm", ".png", ".zip", ".pyd") or p.stat().st_size > 50 * 2**20
