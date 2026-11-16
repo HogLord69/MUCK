@@ -125,6 +125,10 @@ def write_edit_profile() -> Path:
             cur = {}
     except (OSError, json.JSONDecodeError):
         cur = {}
+    # the settings gecko had before this folder first took them over, kept once
+    before = sp.with_name("settings.json.before-workflow")
+    if sp.is_file() and not before.exists():
+        shutil.copy2(sp, before)
     cur.setdefault("gameLocation", {})
     cur.setdefault("selectionColors", {})
     cur.setdefault("textEditor", {"mode": "system"})
@@ -132,6 +136,12 @@ def write_edit_profile() -> Path:
                           "windowMaximized": True})
     cur["version"] = cur.get("version", "1.1")
     cur["dataPaths"] = foc_data_paths(base)
+    # this workflow folder and the Python running it (the bundle's own), for gecko's Tools menu,
+    # Game list and stamp converting; the working copy's game for its Play button
+    cur["modTools"] = {**(cur.get("modTools") or {}), "root": str(config.KIT), "python": sys.executable}
+    if (base / "fallout2.exe").is_file():
+        cur["gameLocation"] = {**(cur.get("gameLocation") or {}), "executablePath": str(base / "fallout2.exe"),
+                               "dataDirectory": str(base)}
     sp.write_text(json.dumps(cur, indent=2) + "\n", encoding="utf-8")
     return sp
 
