@@ -52,19 +52,33 @@ def say(m: str) -> None:
     print(m, flush=True)
 
 
+UNREADABLE: list[str] = []   # files Windows wouldn't read (a few in Fallout Yesterday's install)
+
+
 def copy_tree(src: Path, dst: Path, keep) -> int:
-    """Copy the files of src that keep(relative path) allows; the bytes copied."""
+    """Copy the files of src that keep(relative path) allows; the bytes copied. A file already
+    there with the same size and time is left (so a stopped run picks up where it was), and one
+    that can't be read is listed in UNREADABLE and left out."""
     n = 0
     for root, dirs, files in os.walk(src):
         rel_root = Path(root).relative_to(src)
         dirs[:] = [d for d in dirs if keep(rel_root / d, True)]
         for f in files:
             rel = rel_root / f
-            if keep(rel, False):
-                to = dst / rel
-                to.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(Path(root) / f, to)
-                n += to.stat().st_size
+            if not keep(rel, False):
+                continue
+            frm, to = Path(root) / f, dst / rel
+            try:
+                st = frm.stat()
+                if not (to.is_file() and to.stat().st_size == st.st_size
+                        and int(to.stat().st_mtime) == int(st.st_mtime)):
+                    to.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(frm, to)
+            except OSError as e:
+                to.unlink(missing_ok=True)
+                UNREADABLE.append(f"{frm}: {e.strerror or e}")
+                continue
+            n += to.stat().st_size
     return n
 
 
@@ -89,10 +103,8 @@ def package_files(rel: Path, is_dir: bool) -> bool:
 
 def stage() -> int:
     release = sorted(p for p in RELEASES.glob("gecko_release_*") if (p / "gecko" / "gecko.exe").is_file())[-1] / "gecko"
-    if STAGE.exists():
-        shutil.rmtree(STAGE)
     say(f"gecko, stamps, workflow: {release}")
-    shutil.copytree(release, STAGE)
+    shutil.copytree(release, STAGE, dirs_exist_ok=True)
     # this branch's workflow and the bundle's own files over the release's
     tracked = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "workflow"], capture_output=True,
                              check=True).stdout.decode("utf-8").split("\0")
@@ -109,10 +121,13 @@ def stage() -> int:
     n += copy_tree(PACKAGES, STAGE / "python" / "Lib" / "site-packages", package_files)
     say(f"  {n / 2**20:.0f} MiB")
 
-    say(f"working copy: {FALLOUT2} -> workflow\\base")
-    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                    str(STAGE / "workflow" / "tools" / "make-base.ps1"), "-Src", str(FALLOUT2),
-                    "-Dst", str(STAGE / "workflow" / "base")], check=True)
+    if (STAGE / "workflow" / "base" / "master.dat").is_file():
+        say("working copy: already made")
+    else:
+        say(f"working copy: {FALLOUT2} -> workflow\\base")
+        subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                        str(STAGE / "workflow" / "tools" / "make-base.ps1"), "-Src", str(FALLOUT2),
+                        "-Dst", str(STAGE / "workflow" / "base")], check=True)
 
     games = {}
     for key, (folder, src) in GAMES.items():
@@ -122,6 +137,10 @@ def stage() -> int:
     cfg = {"fallout2": "base", "gecko": "../gecko.exe", "games": games}
     (STAGE / "workflow" / "config.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     say("workflow\\config.json: every game set up, relative to workflow\\")
+    if UNREADABLE:
+        say(f"\n{len(UNREADABLE)} file(s) Windows wouldn't read, left out:")
+        for line in UNREADABLE:
+            say("  " + line)
     return 0
 
 
