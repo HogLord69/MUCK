@@ -7,7 +7,7 @@ and never put it anywhere public.
 
 What is in it
   gecko.exe, its stamps (stamps\) and the map workflow (workflow\), as in the public release
-  python\            a Python of its own, with Pillow, NumPy and SciPy: nothing to install
+  python\            a Python of its own, with Pillow, NumPy, SciPy and OpenCV: nothing to install
   workflow\base\     a ready working copy of Fallout 2 + RPU (it plays: workflow\base\PLAY.bat)
   games\             every other game's data, already set up in workflow\config.json:
                      Fallout 1, Sonora, Nevada, Nevada Mod (Extended), Olympus 2207,

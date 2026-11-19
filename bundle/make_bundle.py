@@ -8,8 +8,8 @@ so it lives only in the private repository and never anywhere public.
     python bundle/make_bundle.py stage    # builds  <out>/HogLord Gecko
     python bundle/make_bundle.py zip      # cuts it into zips under 2 GiB (GitHub's limit per file)
 
-Run with the Python whose copy goes in the bundle (3.10+, with Pillow, NumPy and SciPy in
---packages). The games are only read.
+Run with the Python whose copy goes in the bundle (3.10+, with Pillow, NumPy, SciPy and OpenCV
+installed in it). The games are only read.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ STAGE = OUT / "HogLord Gecko"
 ZIPS = OUT / "zips"
 RELEASES = Path(r"F:\FOCMod\build")                        # gecko_release_<date>\gecko, newest wins
 FALLOUT2 = Path(r"F:\GOG Games\Fallout 2")                 # with RPU: the working copy is made from it
-PACKAGES = Path(r"F:\FOCMod\build\fresh_user\py\Lib\site-packages")   # Pillow, NumPy, SciPy
+PACKAGES = Path(sys.base_prefix) / "Lib" / "site-packages"   # Pillow, NumPy, SciPy, OpenCV of this Python
 # config key -> (folder under games\, the install it is copied from)
 GAMES = {
     "fo1": ("Fallout 1", r"F:\GOG Games\Fallout"),
@@ -94,8 +94,8 @@ def python_files(rel: Path, is_dir: bool) -> bool:
 
 def package_files(rel: Path, is_dir: bool) -> bool:
     top = rel.parts[0].lower()
-    if not (top in ("numpy", "numpy.libs", "scipy", "scipy.libs", "pil", "pillow.libs")
-            or top.startswith(("numpy-", "scipy-", "pillow-"))):
+    if not (top in ("numpy", "numpy.libs", "scipy", "scipy.libs", "pil", "pillow.libs", "cv2")
+            or top.startswith(("numpy-", "scipy-", "pillow-", "opencv_python_headless-"))):
         return False
     return not any(p in ("__pycache__", "tests") for p in rel.parts)
 
@@ -115,7 +115,8 @@ def stage() -> int:
         shutil.copy2(REPO / "bundle" / name, STAGE / name)
 
     py_home = Path(sys.base_prefix)
-    say(f"python: {py_home} + Pillow, NumPy, SciPy from {PACKAGES}")
+    say(f"python: {py_home} + Pillow, NumPy, SciPy, OpenCV from {PACKAGES}")
+    shutil.rmtree(STAGE / "python", ignore_errors=True)        # no older package versions mixed in
     n = copy_tree(py_home, STAGE / "python", python_files)
     n += copy_tree(PACKAGES, STAGE / "python" / "Lib" / "site-packages", package_files)
     say(f"  {n / 2**20:.0f} MiB")
