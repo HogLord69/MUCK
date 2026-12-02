@@ -11,8 +11,8 @@ namespace geck {
 
 namespace {
 
-    constexpr double DOT_RADIUS = 4.5;
-    constexpr double GRAB_RADIUS = 11.0;
+    constexpr double DOT_RADIUS = 5.5;
+    constexpr double GRAB_RADIUS = 14.0;
     constexpr double GAP = 10.0;
     constexpr double MARGIN = 0.06; ///< of the model's height, kept round it in each view
 
@@ -202,6 +202,8 @@ void JointMarksWidget::mousePressEvent(QMouseEvent* event) {
     if (nearest(event->position(), &joint, &pane)) {
         _dragging = joint;
         _dragPane = pane;
+        setCursor(Qt::ClosedHandCursor);
+        emit hovered(labelOf(joint));
         update();
     }
 }
@@ -229,6 +231,7 @@ void JointMarksWidget::mouseReleaseEvent(QMouseEvent* event) {
     }
     moveTo(_dragging, _dragPane, event->position());
     _dragging.clear();
+    setCursor(Qt::OpenHandCursor);
     update();
     emit jointsEdited();
 }

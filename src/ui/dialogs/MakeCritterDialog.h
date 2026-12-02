@@ -75,6 +75,8 @@ private:
     bool _nameOk = false;
     bool _baseEdited = false;
     bool _jointsMoved = false;
+    int _jointsSerial = 0;  ///< counts every move of a joint
+    int _previewSerial = 0; ///< the count when the preview now running (or last shown) was asked for
     int _started = 0;
     QTimer* _nameTimer = nullptr;
     QMovie* _walk = nullptr;

@@ -111,9 +111,9 @@ void MakeCritterDialog::setupUI() {
     jointRow->addWidget(_jointLabel, 1);
     marksLayout->addLayout(jointRow);
     auto* hint = new QLabel("Seen from the front and from its right side. Each dot is a joint the skeleton is fitted "
-                            "to (red: its left side, blue: its right). Drag a dot to where the joint really is, in "
-                            "either view, then press Preview. A model with a rig of its own keeps its own weights; "
-                            "one without is bound by where each point is.");
+                            "to (red: its left side, blue: its right). <b>Drag a dot</b> to where the joint really is, "
+                            "in either view, at any time, then press Preview. A model with a rig of its own keeps its "
+                            "own weights; one without is bound by where each point is.");
     hint->setWordWrap(true);
     hint->setMaximumWidth(MARKS_W);
     marksLayout->addWidget(hint);
@@ -373,8 +373,11 @@ bool MakeCritterDialog::writeJoints() {
 
 void MakeCritterDialog::jointsMoved() {
     _jointsMoved = true;
+    ++_jointsSerial;
     _previewOk = false;
-    setInfo("A joint was moved: press Preview to fit the skeleton to the joints as they are now.");
+    setInfo(_busy ? "A joint was moved. The preview being made now is of the joints as they were: when it is "
+                    "done, press Preview again."
+                  : "A joint was moved: press Preview to fit the skeleton to the joints as they are now.");
     updateButtons();
 }
 
@@ -386,7 +389,9 @@ void MakeCritterDialog::runPreview() {
         setInfo("The joints could not be saved to " + jointsFile(), true);
         return;
     }
-    setBusy("Making the preview: the model on the rigging, standing and walking (about two minutes)...");
+    _previewSerial = _jointsSerial;
+    setBusy("Making the preview: the model on the rigging, standing and walking (about two minutes). "
+            "The dots can be dragged meanwhile.");
     _runner->run(QStringList{ "critter-preview" } + previewArguments(),
         [this](const ModToolResult& result) { showPreview(result); });
 }
@@ -415,8 +420,15 @@ void MakeCritterDialog::showPreview(const ModToolResult& result) {
         _walkLabel->setMovie(_walk);
         _walk->start();
     }
-    setInfo(QString("The preview is %1 px tall. Make Critter builds every animation the same way.")
-                .arg(_heightSpin->value()));
+    if (_jointsSerial != _previewSerial) {
+        // a dot was dragged while this was being made: it shows the joints as they were
+        _previewOk = false;
+        setInfo("This preview is of the joints as they were before you moved them: press Preview to see them as "
+                "they are now.");
+    } else {
+        setInfo(QString("The preview is %1 px tall. Make Critter builds every animation the same way.")
+                    .arg(_heightSpin->value()));
+    }
     updateButtons();
 }
 
@@ -460,8 +472,8 @@ QStringList MakeCritterDialog::makeArguments() const {
 void MakeCritterDialog::updateButtons() {
     _chooseButton->setEnabled(!_busy);
     _previewButton->setEnabled(!_busy && !_work.isEmpty());
-    _joints->setEnabled(!_busy && !_work.isEmpty());
-    _resetButton->setEnabled(!_busy && _jointsMoved);
+    _joints->setEnabled(!_work.isEmpty()); // also while a preview is being made: it takes a minute or two
+    _resetButton->setEnabled(_jointsMoved && !_work.isEmpty());
     const bool ready = !_busy && _previewOk && _nameOk;
     _makeButton->setEnabled(ready);
     QString why;

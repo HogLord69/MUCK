@@ -227,3 +227,64 @@ TEST_CASE("Make Critter on the mod's own tools, from a model to its preview", "[
     QTest::qWait(400); // a few frames of the walk
     REQUIRE(dialog.grab().save(QDir(shots).filePath("make-critter.png")));
 }
+
+TEST_CASE("Make Critter's dots can be dragged with the mouse, through the window, even while a preview is made",
+    "[qt][critter][drag]") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const std::filesystem::path kit(tmp.path().toStdU16String());
+    // the stand-in tools, with a preview that takes three seconds
+    std::string tools = FAKE_TOOLS;
+    const std::string marker = "elif cmd == \"critter-preview\":\n";
+    const auto at = tools.find(marker);
+    REQUIRE(at != std::string::npos);
+    tools.insert(at + marker.size(), "    import time\n    time.sleep(3)\n");
+    writeText(kit / "tools" / "gecko_assets.py", tools);
+    QImage view(640, 640, QImage::Format_RGB32);
+    view.fill(QColor(200, 200, 200));
+    REQUIRE(view.save(QDir(tmp.path()).filePath("view.png")));
+    REQUIRE(view.save(QDir(tmp.path()).filePath("sheet.png")));
+    writeText(kit / "Vault_Dweller.glb", "glTF");
+
+    geck::ModToolsRunner runner(kit, "python");
+    if (!runner.runAndWait({ "critter-name", "--base", "" }, 60000).ok) {
+        SKIP("no python on this machine's PATH");
+    }
+    geck::MakeCritterDialog dialog(&runner);
+    dialog.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&dialog));
+    auto* dots = dialog.findChild<geck::JointMarksWidget*>("jointMarks");
+    auto* preview = dialog.findChild<QPushButton*>("previewButton");
+    auto* make = dialog.findChild<QPushButton*>("makeButton");
+    REQUIRE((dots && preview && make));
+    using Pane = geck::JointMarksWidget::Pane;
+
+    // the mouse as the window gets it: found by where it is, and not delivered to a widget that is switched off
+    const auto drag = [&](const QString& joint, Pane pane, QPoint by) {
+        const QPoint from = dots->mapTo(&dialog, dots->dotAt(joint, pane).toPoint());
+        QTest::mousePress(dialog.windowHandle(), Qt::LeftButton, Qt::NoModifier, from);
+        QTest::mouseMove(dialog.windowHandle(), from + by / 2);
+        QTest::mouseMove(dialog.windowHandle(), from + by);
+        QTest::mouseRelease(dialog.windowHandle(), Qt::LeftButton, Qt::NoModifier, from + by);
+    };
+
+    dialog.loadModel(QDir(tmp.path()).filePath("Vault_Dweller.glb"));
+    // the model is read and its dots are there, while the first preview is still being made
+    REQUIRE(QTest::qWaitFor([&]() { return !dots->joints().isEmpty(); }, 60000));
+    CHECK_FALSE(preview->isEnabled()); // still busy with the preview
+    const QVector3D before = dots->joints().value("L Forearm");
+    drag("L Forearm", Pane::Front, QPoint(18, -24));
+    const QVector3D during = dots->joints().value("L Forearm");
+    CHECK(during != before); // a dot moves the moment it is shown
+
+    // that preview was of the joints as they were: when it comes back, Make still waits for a new one
+    REQUIRE(QTest::qWaitFor([&]() { return preview->isEnabled(); }, 60000));
+    CHECK_FALSE(make->isEnabled());
+    CHECK(dialog.previewArguments().contains("--joints"));
+
+    // and once nothing is running
+    drag("Neck", Pane::Side, QPoint(-12, 0));
+    CHECK(dots->joints().value("Neck").y() < 0.0f);
+    preview->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+}
