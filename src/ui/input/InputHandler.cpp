@@ -122,8 +122,9 @@ void InputHandler::handleMousePressed(const sf::Event::MouseButtonPressed& event
             return;
         }
         // Plain drag-select replaces the selection; Ctrl (TOGGLE) drag removes the covered
-        // items; Alt (ADD) drag adds them. A no-drag release falls back to a single click.
-        const bool modifierAllowsDragSelect = (modifier == SelectionModifier::NONE || modifier == SelectionModifier::TOGGLE || modifier == SelectionModifier::ADD);
+        // items; Alt (ADD) and Shift (ADD_OR_REMOVE) drags add them. A no-drag release falls
+        // back to a single click with the same modifier.
+        const bool modifierAllowsDragSelect = (modifier == SelectionModifier::NONE || modifier == SelectionModifier::TOGGLE || modifier == SelectionModifier::ADD || modifier == SelectionModifier::ADD_OR_REMOVE);
         bool canDragSelect = modifierAllowsDragSelect && (_selectionMode == SelectionMode::ALL || _selectionMode == SelectionMode::FLOOR_TILES || _selectionMode == SelectionMode::ROOF_TILES || _selectionMode == SelectionMode::ROOF_TILES_ALL || _selectionMode == SelectionMode::OBJECTS || _selectionMode == SelectionMode::SCROLL_BLOCKER_RECTANGLE);
 
         if (canDragSelect) {
@@ -467,15 +468,24 @@ void InputHandler::setTilePlacementMode(bool enabled, int tileIndex, bool replac
     _tilePlacementReplaceMode = replaceMode;
 }
 
-InputHandler::SelectionModifier InputHandler::getSelectionModifier() const {
-    if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LControl) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RControl)) {
+InputHandler::SelectionModifier InputHandler::selectionModifierFor(bool control, bool alt, bool shift) {
+    if (control) {
         return SelectionModifier::TOGGLE;
-    } else if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LAlt) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RAlt)) {
+    }
+    if (alt) {
         return SelectionModifier::ADD;
-    } else if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RShift)) {
-        return SelectionModifier::RANGE;
+    }
+    if (shift) {
+        return SelectionModifier::ADD_OR_REMOVE;
     }
     return SelectionModifier::NONE;
+}
+
+InputHandler::SelectionModifier InputHandler::getSelectionModifier() const {
+    using sf::Keyboard::isKeyPressed;
+    using Key = sf::Keyboard::Key;
+    return selectionModifierFor(isKeyPressed(Key::LControl) || isKeyPressed(Key::RControl),
+        isKeyPressed(Key::LAlt) || isKeyPressed(Key::RAlt), isShiftPressed());
 }
 
 sf::Vector2f InputHandler::pixelToWorld(sf::Vector2i pixelPos,

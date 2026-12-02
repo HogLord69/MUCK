@@ -21,11 +21,13 @@ QString hintForContext(EditorMode mode, bool hasSelection, const QString& active
 
     switch (mode) {
         case Select:
-            // Only the keys that genuinely act on a selection: Rotate's "R" toolbar
-            // shortcut (live whenever not stamping) and Delete/Backspace. With nothing
-            // selected neither does anything, so the hint is empty.
+            // Only the keys that genuinely act on a selection: Shift+click to add to it or take
+            // out of it, Rotate's "R" toolbar shortcut (live whenever not stamping) and
+            // Delete/Backspace. With nothing selected none of them does more than a click, so
+            // the hint is empty.
             if (hasSelection) {
-                return joinHints({ QStringLiteral("R: rotate"),
+                return joinHints({ QStringLiteral("Shift+click: add or take out"),
+                    QStringLiteral("R: rotate"),
                     QStringLiteral("Delete: remove") });
             }
             return QString();

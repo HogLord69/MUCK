@@ -406,5 +406,18 @@ TEST_CASE("README pictures of editing", "[.readme]") {
         key(view, Qt::Key_Escape);
     }
 
+    SECTION("erase tiles") {
+        // A path of floor dragged away; then part of a hut's roof, and the next roof square, marked
+        // red, under the cursor.
+        REQUIRE(editor->activateEraseTilesTool(false));
+        drag(view, middle + QPointF(-230, 50), middle + QPointF(110, -40));
+        REQUIRE(editor->activateEraseTilesTool(true));
+        drag(view, middle + QPointF(-170, -170), middle + QPointF(-60, -215));
+        mouse(view, QEvent::MouseMove, middle + QPointF(-20, -185), Qt::NoButton, Qt::NoButton);
+        wait(1200);
+        saveImage(window.grab().toImage(), "erase-tiles.png");
+        key(view, Qt::Key_Escape);
+    }
+
     window.stopGameLoop();
 }

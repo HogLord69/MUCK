@@ -148,6 +148,70 @@ void TilePlacementManager::replaceSelectedTiles(int newTileIndex) {
     }
 }
 
+bool TilePlacementManager::eraseTile(int tileIndex, bool isRoof) {
+    if (!_context.getMap() || tileIndex < 0) {
+        return false;
+    }
+    auto& elevationTiles = _context.ensureElevationTiles(_context.getCurrentElevation());
+    if (tileIndex >= static_cast<int>(elevationTiles.size())) {
+        return false;
+    }
+    const auto empty = static_cast<uint16_t>(Map::EMPTY_TILE);
+    const uint16_t before = isRoof ? elevationTiles[tileIndex].getRoof() : elevationTiles[tileIndex].getFloor();
+    if (before == empty) {
+        return false;
+    }
+    if (isRoof) {
+        elevationTiles[tileIndex].setRoof(empty);
+    } else {
+        elevationTiles[tileIndex].setFloor(empty);
+    }
+    _context.updateTileSprite(tileIndexToHexIndex(tileIndex), isRoof);
+    _context.registerTileEdit(isRoof ? "Erase Roof" : "Erase Floor",
+        { { _context.getCurrentElevation(), tileIndex, isRoof, before, empty } });
+    return true;
+}
+
+int TilePlacementManager::eraseSelectedTiles(bool isRoof) {
+    if (!_context.getMap()) {
+        return 0;
+    }
+    auto* selection = _context.getSelectionManager();
+    const auto& state = selection->getCurrentSelection();
+    const std::vector<int> selected = isRoof ? state.getRoofTileIndices() : state.getFloorTileIndices();
+    if (selected.empty()) {
+        return 0;
+    }
+
+    auto& elevationTiles = _context.ensureElevationTiles(_context.getCurrentElevation());
+    const auto empty = static_cast<uint16_t>(Map::EMPTY_TILE);
+    std::vector<TileChange> changes;
+    changes.reserve(selected.size());
+    for (int tileIdx : selected) {
+        if (tileIdx < 0 || tileIdx >= static_cast<int>(elevationTiles.size())) {
+            continue;
+        }
+        const uint16_t before = isRoof ? elevationTiles[tileIdx].getRoof() : elevationTiles[tileIdx].getFloor();
+        if (before == empty) {
+            continue;
+        }
+        if (isRoof) {
+            elevationTiles[tileIdx].setRoof(empty);
+        } else {
+            elevationTiles[tileIdx].setFloor(empty);
+        }
+        changes.push_back({ _context.getCurrentElevation(), tileIdx, isRoof, before, empty });
+        _context.updateTileSprite(tileIndexToHexIndex(tileIdx), isRoof);
+    }
+
+    // The erased squares leave the selection: an empty square is nothing to act on.
+    selection->removeTilesFromSelection(selected, isRoof);
+    if (!changes.empty()) {
+        _context.registerTileEdit(isRoof ? "Erase Selected Roof" : "Erase Selected Floor", changes);
+    }
+    return static_cast<int>(changes.size());
+}
+
 void TilePlacementManager::setTilePlacementMode(bool enabled, int tileIndex, bool isRoof) {
     _tilePlacementMode = enabled;
     _tilePlacementIndex = tileIndex;

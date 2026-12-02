@@ -19,6 +19,8 @@ struct ToolPreviewSpec {
     struct Tile {
         int tileIndex = -1;
         uint16_t tileId = 0;
+        /// The tile the square would lose (an eraser's hover): drawn tinted red, over everything.
+        bool erase = false;
     };
     struct PlacedObject {
         uint32_t frmPid = 0;
@@ -36,20 +38,24 @@ struct ToolPreviewSpec {
 };
 
 /// The lowered, drawable form of a ToolPreviewSpec: the host resolves art and builds the
-/// sprites; RenderingEngine just draws them (between the object layer and the roofs).
+/// sprites; RenderingEngine just draws them (between the object layer and the roofs). The
+/// overlay (the tiles an eraser would take away) is drawn after the roofs, so a roof marked
+/// for erasing is not hidden by itself.
 struct ToolPreview {
     std::vector<sf::Sprite> floorTiles;
     std::vector<std::shared_ptr<Object>> objects;
     std::vector<sf::Sprite> roofTiles;
+    std::vector<sf::Sprite> overlay;
 
     [[nodiscard]] bool empty() const {
-        return floorTiles.empty() && objects.empty() && roofTiles.empty();
+        return floorTiles.empty() && objects.empty() && roofTiles.empty() && overlay.empty();
     }
 
     void clear() {
         floorTiles.clear();
         objects.clear();
         roofTiles.clear();
+        overlay.clear();
     }
 };
 

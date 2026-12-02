@@ -212,6 +212,15 @@ public:
     bool activateRemoveWallBlockerTool();
     bool activateAddScrollBlockerTool();
     bool activateRemoveScrollBlockerTool();
+    // Activate the tile eraser (EraseTilesTool) for the floor or the roof: click or drag to empty
+    // the squares the cursor crosses on the elevation being shown.
+    bool activateEraseTilesTool(bool roof);
+    // Edit > Erase Selected Floor / Roof: empty every selected square of that layer as one undo
+    // step; the erased squares leave the selection. Returns how many squares lost a tile.
+    int eraseSelectedTiles(bool roof);
+    // True when the selection holds squares of that layer (floor, or roof), which Erase Selected
+    // Floor / Roof would act on.
+    [[nodiscard]] bool hasSelectedTiles(bool roof) const;
     // Activate the black edge line tool (BlackEdgeTool): click corners to lay Fallout 2's black
     // edge wall pieces along the map's edge.
     bool activateBlackEdgeTool();
@@ -541,15 +550,14 @@ private:
 
     // Selection modifiers for multi-selection
     enum class SelectionModifier {
-        NONE,   // Normal single selection (clear and select)
-        ADD,    // Alt+Click / Alt+Drag - add to selection
-        TOGGLE, // Ctrl+Click / Ctrl+Drag - remove from selection
-        RANGE   // Shift+Click - range selection for tiles
+        NONE,         // Normal single selection (clear and select)
+        ADD,          // Alt+Click / Alt+Drag - add to selection
+        TOGGLE,       // Ctrl+Click / Ctrl+Drag - remove from selection
+        ADD_OR_REMOVE // Shift+Click - the item under the cursor goes in or comes out; Shift+Drag adds
     };
 
     bool selectAtPosition(sf::Vector2f worldPos);
     bool selectAtPosition(sf::Vector2f worldPos, SelectionModifier modifier);
-    selection::SelectionResult handleRangeSelection(sf::Vector2f worldPos);
 
     void clearDragPreview();
     // Ctrl+drag un-highlights the covered items (removal preview); Alt+drag tints them as an add;

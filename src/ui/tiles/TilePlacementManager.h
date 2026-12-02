@@ -31,6 +31,12 @@ public:
     void placeTileAtPosition(int tileIndex, sf::Vector2f worldPos, bool isRoof);
     void fillAreaWithTile(int tileIndex, const sf::FloatRect& area, bool isRoof);
     void replaceSelectedTiles(int newTileIndex);
+    /// Empty one square's floor or roof on the elevation being edited (undoable). False when it was
+    /// already empty or is off the map.
+    bool eraseTile(int tileIndex, bool isRoof);
+    /// Empty every selected square of one layer (floor, or roof) as one undo step, and drop those
+    /// squares from the selection. Returns how many squares lost a tile.
+    int eraseSelectedTiles(bool isRoof);
 
     // Tile placement mode control
     void setTilePlacementMode(bool enabled, int tileIndex = -1, bool isRoof = false);
