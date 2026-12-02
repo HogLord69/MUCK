@@ -32,6 +32,7 @@
 #include "editor/helper/ObjectQueries.h"
 #include "ui/tools/AddBlockerTool.h"
 #include "ui/tools/BlackEdgeTool.h"
+#include "ui/tools/EraseTilesTool.h"
 #include "ui/tools/ExitGridPlacementManager.h"
 #include "ui/tools/FillBrushTool.h"
 #include "ui/tools/ITool.h"
@@ -1137,6 +1138,30 @@ void EditorWidget::registerNativeTools() {
         .beginStroke = [this](const std::string& description) { _controller.commandController().beginBatch(description); },
         .endStroke = [this]() { _controller.commandController().endBatch(); },
     }));
+    // Tile erasers, one per layer: empty the floor (or roof) of every square a stroke crosses,
+    // through the same projection and undoable tile edit as placement; one stroke, one undo entry.
+    for (const bool roof : { false, true }) {
+        _toolRegistry->registerTool(std::make_unique<EraseTilesTool>(EraseTilesTool::Host{
+            .resolveTile = [](sf::Vector2f worldPos, bool isRoof) { return screenToTileIndex(worldPos.x, worldPos.y, isRoof); },
+            .tileAt = [this](int tileIndex, bool isRoof) -> uint16_t {
+                const auto empty = static_cast<uint16_t>(Map::EMPTY_TILE);
+                if (!_session.map()) {
+                    return empty;
+                }
+                const auto& tiles = _session.map()->getMapFile().tiles;
+                const auto level = tiles.find(_session.currentElevation());
+                if (level == tiles.end() || tileIndex < 0 || tileIndex >= static_cast<int>(level->second.size())) {
+                    return empty;
+                }
+                const Tile& tile = level->second[static_cast<size_t>(tileIndex)];
+                return isRoof ? tile.getRoof() : tile.getFloor();
+            },
+            .eraseTile = [this](int tileIndex, bool isRoof) { _tilePlacementManager->eraseTile(tileIndex, isRoof); },
+            .beginStroke = [this](const std::string& description) { _controller.commandController().beginBatch(description); },
+            .endStroke = [this]() { _controller.commandController().endBatch(); },
+            .isRoof = roof,
+        }));
+    }
     // Wall blockers: deletes/places the movement-blocking objects on whatever hex the cursor is
     // over (the same set the "Show Wall Blockers" overlay highlights); a drag covers every hex
     // it crosses. Removal reuses the same undoable delete path as regular selection deletion.
@@ -1247,6 +1272,38 @@ bool EditorWidget::activateBlockerTool(std::string_view toolId, const QString& s
     return true;
 }
 
+bool EditorWidget::activateEraseTilesTool(bool roof) {
+    if (!activateRegisteredTool(roof ? EraseTilesTool::ROOF_ID : EraseTilesTool::FLOOR_ID)) {
+        return false;
+    }
+    Q_EMIT statusMessageRequested(roof
+            ? "Erase roof — click a square to empty its roof, drag to erase a path, Esc or right-click to stop"
+            : "Erase floor — click a square to empty its floor, drag to erase a path, Esc or right-click to stop");
+    return true;
+}
+
+int EditorWidget::eraseSelectedTiles(bool roof) {
+    if (!_session.map() || !_tilePlacementManager) {
+        return 0;
+    }
+    const int erased = _tilePlacementManager->eraseSelectedTiles(roof);
+    Q_EMIT selectionChanged(_session.selectionManager()->getCurrentSelection(), _session.currentElevation());
+    Q_EMIT statusMessageRequested(erased == 0
+            ? QString("Nothing to erase: no selected square has a %1").arg(roof ? "roof" : "floor")
+            : QString("Erased the %1 of %2 square%3").arg(roof ? "roof" : "floor").arg(erased).arg(erased == 1 ? "" : "s"));
+    return erased;
+}
+
+bool EditorWidget::hasSelectedTiles(bool roof) const {
+    auto* selectionManager = _session.selectionManager();
+    if (!selectionManager) {
+        return false;
+    }
+    const auto type = roof ? selection::SelectionType::ROOF_TILE : selection::SelectionType::FLOOR_TILE;
+    return std::ranges::any_of(selectionManager->getCurrentSelection().items,
+        [type](const auto& item) { return item.type == type; });
+}
+
 bool EditorWidget::activateAddWallBlockerTool() {
     return activateBlockerTool(BlockerTools::ADD_WALL_ID,
         "Add wall blocker — click a hex to place one, drag to stamp a path, Esc or right-click to stop");
@@ -1348,11 +1405,15 @@ void EditorWidget::updateToolPreview(const ToolMouseEvent& event) {
     }
 
     const auto ghostAlpha = sf::Color(255, 255, 255, ui::constants::sfml::DRAG_PREVIEW_ALPHA);
-    for (const ToolPreviewSpec::Tile& tile : spec.floorTiles) {
-        if (auto sprite = pattern::buildTileSprite(_resources, tile.tileIndex, /*isRoof*/ false, tile.tileId)) {
-            sprite->setColor(ghostAlpha);
-            _toolPreview.floorTiles.push_back(std::move(*sprite));
+    const auto eraseTint = sf::Color(255, 60, 60, 200); // the tile an eraser would take away
+    const auto lowerTile = [&](const ToolPreviewSpec::Tile& tile, bool isRoof, std::vector<sf::Sprite>& layer) {
+        if (auto sprite = pattern::buildTileSprite(_resources, tile.tileIndex, isRoof, tile.tileId)) {
+            sprite->setColor(tile.erase ? eraseTint : ghostAlpha);
+            (tile.erase ? _toolPreview.overlay : layer).push_back(std::move(*sprite));
         }
+    };
+    for (const ToolPreviewSpec::Tile& tile : spec.floorTiles) {
+        lowerTile(tile, /*isRoof*/ false, _toolPreview.floorTiles);
     }
     for (const ToolPreviewSpec::PlacedObject& placed : spec.objects) {
         if (auto object = pattern::buildSpriteObject(_resources, _session.hexgrid(), placed.frmPid, placed.hex, placed.direction)) {
@@ -1361,10 +1422,7 @@ void EditorWidget::updateToolPreview(const ToolMouseEvent& event) {
         }
     }
     for (const ToolPreviewSpec::Tile& tile : spec.roofTiles) {
-        if (auto sprite = pattern::buildTileSprite(_resources, tile.tileIndex, /*isRoof*/ true, tile.tileId)) {
-            sprite->setColor(ghostAlpha);
-            _toolPreview.roofTiles.push_back(std::move(*sprite));
-        }
+        lowerTile(tile, /*isRoof*/ true, _toolPreview.roofTiles);
     }
 }
 
@@ -1392,8 +1450,8 @@ void EditorWidget::bindSelectionCallbacks(InputHandler::Callbacks& callbacks) {
             case InputHandler::SelectionModifier::TOGGLE:
                 selectionModifier = SelectionModifier::TOGGLE;
                 break;
-            case InputHandler::SelectionModifier::RANGE:
-                selectionModifier = SelectionModifier::RANGE;
+            case InputHandler::SelectionModifier::ADD_OR_REMOVE:
+                selectionModifier = SelectionModifier::ADD_OR_REMOVE;
                 break;
             default:
                 selectionModifier = SelectionModifier::NONE;
@@ -1402,16 +1460,20 @@ void EditorWidget::bindSelectionCallbacks(InputHandler::Callbacks& callbacks) {
         selectAtPosition(worldPos, selectionModifier);
     };
 
-    callbacks.onDragSelectionPreview = [this](sf::Vector2f startPos, sf::Vector2f currentPos, InputHandler::SelectionModifier modifier) {
+    // Alt+drag and Shift+drag both add the box to the selection.
+    const auto adds = [](InputHandler::SelectionModifier modifier) {
+        return modifier == InputHandler::SelectionModifier::ADD || modifier == InputHandler::SelectionModifier::ADD_OR_REMOVE;
+    };
+    callbacks.onDragSelectionPreview = [this, adds](sf::Vector2f startPos, sf::Vector2f currentPos, InputHandler::SelectionModifier modifier) {
         updateDragSelectionPreview(startPos, currentPos,
             modifier == InputHandler::SelectionModifier::TOGGLE,
-            modifier == InputHandler::SelectionModifier::ADD);
+            adds(modifier));
     };
 
-    callbacks.onDragSelection = [this](sf::Vector2f startPos, sf::Vector2f endPos, InputHandler::SelectionModifier modifier) {
+    callbacks.onDragSelection = [this, adds](sf::Vector2f startPos, sf::Vector2f endPos, InputHandler::SelectionModifier modifier) {
         commitDragAreaSelection(startPos, endPos,
             modifier == InputHandler::SelectionModifier::TOGGLE,
-            modifier == InputHandler::SelectionModifier::ADD);
+            adds(modifier));
     };
 }
 
@@ -1835,9 +1897,9 @@ bool EditorWidget::selectAtPosition(sf::Vector2f worldPos, SelectionModifier mod
             spdlog::debug("Deselect at ({:.1f}, {:.1f})", worldPos.x, worldPos.y);
             break;
 
-        case SelectionModifier::RANGE:
-            result = handleRangeSelection(worldPos);
-            spdlog::debug("Range selection at ({:.1f}, {:.1f})", worldPos.x, worldPos.y);
+        case SelectionModifier::ADD_OR_REMOVE:
+            result = _session.selectionManager()->toggleAtPosition(worldPos, _currentSelectionMode, _session.currentElevation());
+            spdlog::debug("Add or remove at ({:.1f}, {:.1f})", worldPos.x, worldPos.y);
             break;
     }
 
@@ -3191,56 +3253,6 @@ std::optional<int> EditorWidget::getRoofTileAtPositionIncludingEmpty(sf::Vector2
     }
 
     return screenToTileIndex(worldPos.x, worldPos.y, true);
-}
-
-selection::SelectionResult EditorWidget::handleRangeSelection(sf::Vector2f worldPos) {
-    // Range selection is primarily for tiles. It needs a starting point, so if
-    // nothing is selected, fall back to a normal single selection.
-    const auto& currentSelection = _session.selectionManager()->getCurrentSelection();
-
-    if (currentSelection.isEmpty()) {
-        return _session.selectionManager()->selectAtPosition(worldPos, _currentSelectionMode, _session.currentElevation());
-    }
-
-    // First selected tile becomes the range start point
-    sf::Vector2f startPos;
-    bool hasStartTile = false;
-
-    for (const auto& item : currentSelection.items) {
-        if (item.type == selection::SelectionType::FLOOR_TILE || item.type == selection::SelectionType::ROOF_TILE) {
-            int tileIndex = item.getTileIndex();
-            auto screenPos = indexToScreenPosition(tileIndex);
-            startPos = sf::Vector2f(static_cast<float>(screenPos.x), static_cast<float>(screenPos.y));
-            hasStartTile = true;
-            break;
-        }
-    }
-
-    if (!hasStartTile) {
-        return _session.selectionManager()->selectAtPosition(worldPos, _currentSelectionMode, _session.currentElevation());
-    }
-
-    float left = std::min(startPos.x, worldPos.x);
-    float top = std::min(startPos.y, worldPos.y);
-    float right = std::max(startPos.x, worldPos.x);
-    float bottom = std::max(startPos.y, worldPos.y);
-
-    // Padding ensures we catch tiles at the edges
-    sf::FloatRect selectionArea(
-        { left - AREA_SELECTION_X_PADDING, top - AREA_SELECTION_Y_PADDING },
-        { (right - left) + AREA_SELECTION_X_TOTAL_PADDING, (bottom - top) + AREA_SELECTION_Y_TOTAL_PADDING });
-
-    SelectionMode areaMode = _currentSelectionMode;
-    if (_currentSelectionMode == SelectionMode::ALL) {
-        areaMode = SelectionMode::FLOOR_TILES; // ALL mode defaults to floor tiles for range selection
-    }
-
-    auto result = _session.selectionManager()->selectArea(selectionArea, areaMode, _session.currentElevation());
-
-    spdlog::debug("Range selection: area ({:.1f}, {:.1f}, {:.1f}, {:.1f})",
-        selectionArea.position.x, selectionArea.position.y, selectionArea.size.x, selectionArea.size.y);
-
-    return result;
 }
 
 void EditorWidget::updateDragSelectionPreview(sf::Vector2f startWorldPos, sf::Vector2f currentWorldPos, bool isDeselect, bool isAdditive) {

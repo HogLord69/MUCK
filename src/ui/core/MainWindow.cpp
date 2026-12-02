@@ -26,6 +26,7 @@
 #include "ui/tiles/TilePlacementManager.h"
 #include "ui/tools/ExitGridPlacementManager.h"
 #include "ui/tools/BlackEdgeTool.h"
+#include "ui/tools/EraseTilesTool.h"
 #include "ui/tools/FillBrushTool.h"
 #include "util/Constants.h"
 #include "ui/dialogs/SettingsDialog.h"
@@ -543,6 +544,18 @@ void MainWindow::setupMenuBar() {
     // Every use of _fillSelectionAction below is null-guarded, so leaving it null disables the feature.
     _fillSelectionAction = addMenuAction(_editMenu, ":/icons/actions/paint.svg", "&Fill Selection...", &MainWindow::showFillDialog, QKeySequence(), "Fill the selected area with a Luau fill script");
 #endif
+    // Empty every selected square of one layer at once (drag-select an area, then erase it).
+    const auto addEraseSelected = [this, &addMenuAction](const QString& text, bool roof) {
+        QAction* action = addMenuAction(_editMenu, ":/icons/actions/eraser.svg", text, [this, roof]() {
+            if (_currentEditorWidget) {
+                _currentEditorWidget->eraseSelectedTiles(roof);
+            }
+        }, QKeySequence(), roof ? "Empty the roof of every selected square (one undo step)" : "Empty the floor of every selected square (one undo step)");
+        action->setEnabled(false);
+        return action;
+    };
+    _eraseSelectedFloorAction = addEraseSelected("Erase Selected F&loor", false);
+    _eraseSelectedRoofAction = addEraseSelected("Erase Selected Roo&f", true);
 
     // Draw order, also on the viewport's right-click menu. The keys are handled by InputHandler while
     // the viewport has focus, not as window shortcuts, so palette lists keep Home/End/PgUp/PgDown;
@@ -1027,6 +1040,35 @@ void MainWindow::setupToolModeActions() {
         applyFillBrushTool(checked);
     });
 
+    // Erase Tiles: click or drag to empty the floor (or roof) of the squares crossed; the dropdown
+    // picks the layer, like the Blocker button below.
+    _eraseTilesAction = _mainToolBar->addAction(createIcon(":/icons/actions/eraser.svg"), "Erase Floor");
+    _eraseTilesAction->setStatusTip("Click or drag over squares to empty their floor or roof (one stroke is one undo step)");
+    _eraseTilesAction->setCheckable(true);
+    _eraseTilesMenu = new QMenu(this);
+    for (const bool roof : { false, true }) {
+        QAction* action = _eraseTilesMenu->addAction(createIcon(":/icons/actions/eraser.svg"), roof ? "Erase Roof" : "Erase Floor");
+        action->setCheckable(true);
+        action->setChecked(!roof);
+        action->setData(roof);
+        connect(action, &QAction::triggered, this, [this, action]() {
+            for (QAction* item : _eraseTilesMenu->actions()) {
+                const QSignalBlocker block(item);
+                item->setChecked(item == action);
+            }
+            const QSignalBlocker buttonBlock(_eraseTilesAction);
+            _eraseTilesAction->setChecked(true);
+            applyEraseTilesTool(true);
+        });
+    }
+    _eraseTilesAction->setMenu(_eraseTilesMenu);
+    if (auto* toolButton = qobject_cast<QToolButton*>(_mainToolBar->widgetForAction(_eraseTilesAction))) {
+        toolButton->setPopupMode(QToolButton::MenuButtonPopup);
+    }
+    connect(_eraseTilesAction, &QAction::triggered, this, [this](bool checked) {
+        applyEraseTilesTool(checked);
+    });
+
     // Unified Add/Remove Blocker tool: one checkable button plus a dropdown choosing which of
     // the four registered blocker tools it activates, mirroring the Exit-Grids button above.
     _blockerAction = _mainToolBar->addAction(createIcon(":/icons/actions/add-wall-blocker.svg"), "Add Wall Blocker");
@@ -1100,6 +1142,30 @@ void MainWindow::applyFillBrushTool(bool checked) {
         return;
     }
     updateModeDisplay("Mode: Fill brush", ":/icons/actions/paint.svg");
+}
+
+void MainWindow::applyEraseTilesTool(bool checked) {
+    if (!_currentEditorWidget) {
+        return;
+    }
+    if (!checked) {
+        _currentEditorWidget->setMode(EditorMode::Select);
+        return;
+    }
+    bool roof = false;
+    for (const QAction* item : _eraseTilesMenu->actions()) {
+        if (item->isChecked()) {
+            roof = item->data().toBool();
+            break;
+        }
+    }
+    if (!_currentEditorWidget->activateEraseTilesTool(roof)) {
+        const QSignalBlocker blocker(_eraseTilesAction);
+        _eraseTilesAction->setChecked(false);
+        return;
+    }
+    _eraseTilesAction->setText(roof ? "Erase Roof" : "Erase Floor");
+    updateModeDisplay(roof ? "Mode: Erase roof" : "Mode: Erase floor", ":/icons/actions/eraser.svg");
 }
 
 void MainWindow::applyBlockerTool(bool checked) {
@@ -1188,6 +1254,23 @@ void MainWindow::syncToolModeActions(EditorMode mode) {
         const QSignalBlocker blocker(_blackEdgeAction);
         _blackEdgeAction->setChecked(mode == EditorMode::PluginTool && _currentEditorWidget
             && _currentEditorWidget->activeToolId() == BlackEdgeTool::ID);
+    }
+    // The Erase Tiles button is checked while either eraser runs; its text and dropdown show which.
+    if (_eraseTilesAction) {
+        const std::string activeId = (mode == EditorMode::PluginTool && _currentEditorWidget)
+            ? _currentEditorWidget->activeToolId()
+            : std::string();
+        const bool floor = activeId == EraseTilesTool::FLOOR_ID;
+        const bool roof = activeId == EraseTilesTool::ROOF_ID;
+        const QSignalBlocker blocker(_eraseTilesAction);
+        _eraseTilesAction->setChecked(floor || roof);
+        if (floor || roof) {
+            _eraseTilesAction->setText(roof ? "Erase Roof" : "Erase Floor");
+            for (QAction* item : _eraseTilesMenu->actions()) {
+                const QSignalBlocker itemBlocker(item);
+                item->setChecked(item->data().toBool() == roof);
+            }
+        }
     }
     // The unified Blocker button is checked while any of its four tools is active; the dropdown
     // shows which one, and the button label/icon track it — same pattern as Exit-Grids below.
@@ -2266,8 +2349,12 @@ void MainWindow::connectToEditorWidget() {
 
     // Keep "Fill Selection…" enabled in step with the selection (it needs a fillable layer).
     connect(_currentEditorWidget, &EditorWidget::selectionChanged, this,
-        [this](const selection::SelectionState&, int) { updateFillSelectionAction(); });
+        [this](const selection::SelectionState&, int) {
+            updateFillSelectionAction();
+            updateEraseSelectionActions();
+        });
     updateFillSelectionAction();
+    updateEraseSelectionActions();
 
     if (_tilePalettePanel) {
         _tilePalettePanel->setMap(_currentEditorWidget->getMap());
@@ -3510,6 +3597,16 @@ void MainWindow::updateFillSelectionAction() {
     const bool enabled = _currentEditorWidget && hasActiveMap()
         && _currentEditorWidget->hasFillableSelection();
     _fillSelectionAction->setEnabled(enabled);
+}
+
+void MainWindow::updateEraseSelectionActions() {
+    const bool open = _currentEditorWidget && hasActiveMap();
+    if (_eraseSelectedFloorAction) {
+        _eraseSelectedFloorAction->setEnabled(open && _currentEditorWidget->hasSelectedTiles(false));
+    }
+    if (_eraseSelectedRoofAction) {
+        _eraseSelectedRoofAction->setEnabled(open && _currentEditorWidget->hasSelectedTiles(true));
+    }
 }
 
 void MainWindow::showMapBrowserDialog() {

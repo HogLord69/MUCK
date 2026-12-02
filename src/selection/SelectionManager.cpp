@@ -353,6 +353,34 @@ SelectionResult SelectionManager::deselectAtPosition(sf::Vector2f worldPos, Sele
     return SelectionResult::createNoChange();
 }
 
+SelectionResult SelectionManager::toggleAtPosition(sf::Vector2f worldPos, SelectionMode mode, int currentElevation) {
+    // The candidates come in addToSelection's order (roof when shown, objects topmost first, floor),
+    // so the first one is what a Shift+click would add.
+    const auto candidates = collectDeselectableAtPosition(worldPos, mode, currentElevation);
+    if (!candidates.empty() && isItemSelected(candidates.front())) {
+        removeItemFromSelection(candidates.front());
+        _state.mode = mode;
+        notifySelectionChanged();
+        return SelectionResult::createSuccess("Item removed from selection");
+    }
+    return addToSelection(worldPos, mode, currentElevation);
+}
+
+void SelectionManager::removeTilesFromSelection(const std::vector<int>& tileIndices, bool roof) {
+    const SelectionType type = roof ? SelectionType::ROOF_TILE : SelectionType::FLOOR_TILE;
+    bool changed = false;
+    for (int tileIndex : tileIndices) {
+        const SelectedItem item{ type, tileIndex };
+        if (isItemSelected(item)) {
+            removeItemFromSelection(item);
+            changed = true;
+        }
+    }
+    if (changed) {
+        notifySelectionChanged();
+    }
+}
+
 bool SelectionManager::isPointOnSelection(sf::Vector2f worldPos) const {
     // The same candidates Ctrl+click deselect considers; if any is selected, the point is a valid grab
     // handle for moving the selection.

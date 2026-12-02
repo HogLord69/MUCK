@@ -607,6 +607,52 @@ TEST_CASE("Ctrl+click deselects the selected layer only (single click)", "[selec
     }
 }
 
+// Shift+click adds the item under the cursor to the selection and, on something already selected,
+// takes it out again; the rest of the selection stays either way.
+TEST_CASE("Shift+click adds to the selection or takes out (toggleAtPosition)", "[selection_manager_real]") {
+    MockEditorWidget mockWidget;
+    geck::selection::SelectionManager mgr(mockWidget);
+
+    const sf::Vector2f first{ 32.0f, 24.0f };  // col 1, row 1
+    const sf::Vector2f second{ 96.0f, 24.0f }; // col 3, row 1
+
+    SECTION("FLOOR_TILES: a second square joins the first, and a Shift+click takes it out again") {
+        mgr.selectAtPosition(first, SelectionMode::FLOOR_TILES, 0);
+        mgr.toggleAtPosition(second, SelectionMode::FLOOR_TILES, 0);
+        CHECK(mgr.getCurrentSelection().getFloorTileIndices().size() == 2);
+
+        mgr.toggleAtPosition(second, SelectionMode::FLOOR_TILES, 0);
+        const auto left = mgr.getCurrentSelection().getFloorTileIndices();
+        REQUIRE(left.size() == 1);
+        CHECK(left.front() == 1 * MAP_WIDTH + 1);
+    }
+
+    SECTION("FLOOR_TILES: Shift+click with nothing selected selects") {
+        mgr.toggleAtPosition(first, SelectionMode::FLOOR_TILES, 0);
+        CHECK(mgr.getCurrentSelection().getFloorTileIndices().size() == 1);
+    }
+
+    SECTION("ALL: the topmost item (the roof) goes in, then comes out; the floor beneath is not touched") {
+        mgr.selectAtPosition(second, SelectionMode::FLOOR_TILES, 0);
+        mgr.toggleAtPosition(first, SelectionMode::ALL, 0);
+        CHECK(mgr.getCurrentSelection().getRoofTileIndices().size() == 1);
+        CHECK(mgr.getCurrentSelection().getFloorTileIndices().size() == 1);
+
+        mgr.toggleAtPosition(first, SelectionMode::ALL, 0);
+        CHECK(mgr.getCurrentSelection().getRoofTileIndices().empty());
+        CHECK(mgr.getCurrentSelection().getFloorTileIndices().size() == 1);
+    }
+
+    SECTION("removeTilesFromSelection drops only that layer's squares") {
+        mgr.selectAtPosition(first, SelectionMode::FLOOR_TILES, 0);
+        mgr.toggleAtPosition(second, SelectionMode::FLOOR_TILES, 0);
+        mgr.addToSelection(first, SelectionMode::ROOF_TILES, 0);
+        mgr.removeTilesFromSelection({ 1 * MAP_WIDTH + 1, 1 * MAP_WIDTH + 3 }, /*roof=*/false);
+        CHECK(mgr.getCurrentSelection().getFloorTileIndices().empty());
+        CHECK(mgr.getCurrentSelection().getRoofTileIndices().size() == 1);
+    }
+}
+
 //==============================================================================
 // SECTION: Elevation regression for finishAreaSelection()
 //
