@@ -168,6 +168,13 @@ void RenderingEngine::render(sf::RenderTarget& target,
     // Layer 5: Roof tiles (if enabled)
     renderRoofTiles(target, renderData, visibility.showRoof);
 
+    // An eraser's mark goes over the roofs, so a roof marked for erasing can be seen.
+    if (renderData.toolPreview) {
+        for (const auto& sprite : renderData.toolPreview->overlay) {
+            target.draw(sprite);
+        }
+    }
+
     // Outlines draw on top of roofs so a roof above a selected wall can't clip them; the edge
     // shader paints only the thin border, leaving the scene visible beneath.
     drawSelectedObjectOutlines(target, renderData, visibility);

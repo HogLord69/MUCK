@@ -61,6 +61,11 @@ public:
     SelectionResult addToSelection(sf::Vector2f worldPos, SelectionMode mode, int currentElevation);
     // Ctrl+click: removes the topmost visible selected layer under the cursor; never adds.
     SelectionResult deselectAtPosition(sf::Vector2f worldPos, SelectionMode mode, int currentElevation);
+    // Shift+click: the topmost item under the cursor (the one addToSelection would add) comes out of
+    // the selection if it is in it, and goes in if not; the rest of the selection stays.
+    SelectionResult toggleAtPosition(sf::Vector2f worldPos, SelectionMode mode, int currentElevation);
+    // Drop these squares of one layer from the selection (after they were erased); notifies once.
+    void removeTilesFromSelection(const std::vector<int>& tileIndices, bool roof);
 
     // Area selection (for tiles in FLOOR/ROOF modes, objects in OBJECTS mode)
     bool startAreaSelection(sf::Vector2f startPos, SelectionMode mode);

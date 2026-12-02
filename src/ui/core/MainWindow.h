@@ -245,6 +245,9 @@ private:
     // blocker tools the dropdown currently has checked (Add/Remove x Wall/Scroll), off = back
     // to Select. Updates the toolbar button text/icon to match. See setupToolModeActions.
     void applyBlockerTool(bool checked);
+    // Erase Tiles toggle: on = activate the eraser for the layer the dropdown has checked (Floor
+    // or Roof), off = back to Select. The button's text tracks the layer.
+    void applyEraseTilesTool(bool checked);
     void syncToolModeActions(EditorMode mode);
     void setupDockWidgets();
 #ifdef GECK_SCRIPTING_ENABLED
@@ -261,6 +264,8 @@ private:
     // Enables "Fill Selection…" only when a map is open and the selection has a fillable layer
     // (floor/roof tiles or hexes). Hooked to selectionChanged and re-seeded on map switch.
     void updateFillSelectionAction();
+    // Enables Edit > Erase Selected Floor / Roof while the selection holds squares of that layer.
+    void updateEraseSelectionActions();
     /// Sets the window title to the current map's name (plus the modified "[*]" marker).
     void updateWindowTitle();
     /// Records whether the current map has unsaved edits and reflects it in the title bar.
@@ -368,6 +373,11 @@ private:
     // which of the four registered blocker tools (Add/Remove x Wall/Scroll) the button activates.
     QAction* _blockerAction = nullptr;
     QMenu* _blockerMenu = nullptr;
+    // Erase Tiles: one checkable toolbar button plus a dropdown picking the layer (Floor or Roof).
+    QAction* _eraseTilesAction = nullptr;
+    QMenu* _eraseTilesMenu = nullptr;
+    QAction* _eraseSelectedFloorAction = nullptr;
+    QAction* _eraseSelectedRoofAction = nullptr;
     // Black edge line tool (BlackEdgeTool): checked while it is the active registered tool.
     QAction* _blackEdgeAction = nullptr;
     QMenu* _exitGridsMenu = nullptr;

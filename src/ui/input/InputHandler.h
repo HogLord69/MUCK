@@ -26,11 +26,14 @@ public:
      * @brief Input state and modifiers
      */
     enum class SelectionModifier {
-        NONE,   // Normal single selection (clear and select)
-        ADD,    // Alt+Click - add to selection
-        TOGGLE, // Ctrl+Click - toggle selection
-        RANGE   // Shift+Click - range selection for tiles
+        NONE,         // Normal single selection (clear and select)
+        ADD,          // Alt+Click - add to selection
+        TOGGLE,       // Ctrl+Click - take out of the selection
+        ADD_OR_REMOVE // Shift+Click - the item under the cursor goes in, or comes out; Shift+Drag adds
     };
+
+    /// The modifier a click or drag-select takes from the keys held (Ctrl before Alt before Shift).
+    static SelectionModifier selectionModifierFor(bool control, bool alt, bool shift);
 
     enum class EditorAction {
         NONE,

@@ -38,6 +38,7 @@ TEST_CASE("Select mode with a selection advertises R and Delete", "[hints]") {
     REQUIRE(hint.contains("R"));
     REQUIRE(hint.contains("rotate"));
     REQUIRE(hint.contains("Delete"));
+    REQUIRE(hint.contains("Shift+click"));
 }
 
 TEST_CASE("Select mode with nothing selected is empty", "[hints]") {

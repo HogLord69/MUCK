@@ -126,6 +126,16 @@ The **Black Edge** tool lays Fallout 2's black map edge: click to start and at e
 
 **Add / Remove Blocker** place or remove wall blockers and scroll blockers: click a hex for one, or drag to stamp a path. Each object is also drawn at its own pixel offset, as the game draws it.
 
+### Erase Floor and Erase Roof
+
+![A path of floor erased across Arroyo, and part of a hut's roof, with the next roof square marked red](docs/hoglord/erase-tiles.png)
+
+**Erase Floor / Erase Roof** (one toolbar button; its arrow picks the layer) empty the floor or the roof of a square: click one, or drag to erase a path, as one undo step. The square under the cursor is marked red, over the roofs too. For a bigger area, select it and use **Edit > Erase Selected Floor** or **Erase Selected Roof**.
+
+### Selecting more than one thing
+
+**Shift+click** adds what is under the cursor to the selection, and takes it out again if it is already selected; **Shift+drag** adds everything in the box. Ctrl+click and Ctrl+drag take things out; Alt+click and Alt+drag only add.
+
 ### Smaller changes
 
 - New items hold what the game gives them: an ammo box has its rounds, a weapon its ammo, and a container is saved with room for its items. Ammo amounts are entered in rounds, as they are shown.
