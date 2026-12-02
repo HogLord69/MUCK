@@ -1,0 +1,155 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include "ui/assets/ModToolsRunner.h"
+#include "ui/dialogs/MakeCritterDialog.h"
+
+#include <QComboBox>
+#include <QDir>
+#include <QFile>
+#include <QImage>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <filesystem>
+#include <fstream>
+
+namespace {
+
+std::string joined(const QStringList& list) {
+    return list.join(" | ").toStdString();
+}
+
+void writeText(const std::filesystem::path& path, const std::string& text) {
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary) << text;
+}
+
+// A stand-in for the mod's tools/gecko_assets.py: answers the critter commands, and notes each one's arguments.
+const char* FAKE_TOOLS = R"PY(import json, os, sys
+kit = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+with open(os.path.join(kit, "calls.txt"), "a", encoding="utf-8") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\n")
+cmd = sys.argv[1]
+if cmd == "critter-load":
+    out = {"ok": True, "work": os.path.join(kit, "work"), "rigged": False, "pose": "arms down", "notes": [],
+           "marks": os.path.join(kit, "marks.png")}
+elif cmd == "critter-preview":
+    out = {"ok": True, "sheet": os.path.join(kit, "sheet.png"), "walk": os.path.join(kit, "walk.gif")}
+elif cmd == "critter-name":
+    i = sys.argv.index("--base")
+    base = sys.argv[i + 1] or "hmvalt"
+    out = {"ok": True, "base": base, "problem": "There is already a critter called hmtake." if base == "hmtake" else None,
+           "name_problem": None}
+else:
+    out = {"ok": False, "error": "not this command"}
+print(json.dumps(out))
+)PY";
+
+} // namespace
+
+TEST_CASE("Make Critter reads a model, previews it and asks for a free sprite name", "[qt][critter]") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const std::filesystem::path kit(tmp.path().toStdU16String());
+    writeText(kit / "tools" / "gecko_assets.py", FAKE_TOOLS);
+    QImage marks(200, 100, QImage::Format_RGB32);
+    marks.fill(QColor(90, 90, 90));
+    REQUIRE(marks.save(QDir(tmp.path()).filePath("marks.png")));
+    QImage sheet(540, 220, QImage::Format_RGB32);
+    sheet.fill(QColor(96, 92, 84));
+    REQUIRE(sheet.save(QDir(tmp.path()).filePath("sheet.png")));
+    const QString model = QDir(tmp.path()).filePath("Vault_Dweller.glb");
+    writeText(kit / "Vault_Dweller.glb", "glTF");
+
+    geck::ModToolsRunner runner(kit, "python");
+    if (!runner.runAndWait({ "critter-name", "--base", "" }, 60000).ok) {
+        SKIP("no python on this machine's PATH");
+    }
+    geck::MakeCritterDialog dialog(&runner);
+    auto* make = dialog.findChild<QPushButton*>("makeButton");
+    auto* preview = dialog.findChild<QPushButton*>("previewButton");
+    auto* name = dialog.findChild<QLineEdit*>("nameEdit");
+    auto* base = dialog.findChild<QLineEdit*>("baseEdit");
+    auto* height = dialog.findChild<QSpinBox*>("heightSpin");
+    auto* colour = dialog.findChild<QSpinBox*>("colourSpin");
+    auto* sex = dialog.findChild<QComboBox*>("sexCombo");
+    REQUIRE((make && preview && name && base && height && colour && sex));
+    CHECK_FALSE(make->isEnabled());
+    CHECK_FALSE(preview->isEnabled()); // nothing read yet
+
+    // reading the model runs the preview by itself, and the file's name is offered as the critter's
+    dialog.loadModel(model);
+    CHECK(name->text() == "Vault Dweller");
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    CHECK(base->text() == "hmvalt");
+    const QString work = QDir::toNativeSeparators(QDir(tmp.path()).filePath("work")); // as the tools say it
+    CHECK(joined(dialog.previewArguments()) == joined(QStringList{ work, "--height", "61", "--sex", "m", "--strength", "0.75" }));
+    CHECK(joined(dialog.makeArguments()) == joined(QStringList{ work, "hmvalt", "Vault Dweller", "--height", "61", "--sex", "m", "--strength", "0.75" }));
+
+    // a new height or colour needs a new preview before Make
+    height->setValue(65);
+    CHECK_FALSE(make->isEnabled());
+    CHECK(preview->isEnabled());
+    colour->setValue(50);
+    preview->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    CHECK(joined(dialog.previewArguments()) == joined(QStringList{ work, "--height", "65", "--sex", "m", "--strength", "0.5" }));
+
+    // a sprite name that is taken is said, and Make waits for another
+    base->setText("hmtake");
+    emit base->textEdited(base->text()); // as if typed
+    REQUIRE(QTest::qWaitFor([&]() {
+        const auto labels = dialog.findChildren<QLabel*>();
+        for (const QLabel* label : labels) {
+            if (label->text().contains("already a critter called hmtake")) {
+                return true;
+            }
+        }
+        return false;
+    }, 60000));
+    CHECK_FALSE(make->isEnabled());
+
+    // a woman: her own moves; the arguments say so
+    base->clear();
+    emit base->textEdited(QString());
+    sex->setCurrentIndex(1);
+    preview->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    CHECK(joined(dialog.makeArguments().mid(5, 2)) == joined(QStringList{ "--sex", "f" }));
+    CHECK(dialog.crittersStarted() == 0); // Make itself opens a window of its own: not pressed here
+
+    QFile calls(QDir(tmp.path()).filePath("calls.txt"));
+    REQUIRE(calls.open(QIODevice::ReadOnly));
+    const QString log = QString::fromUtf8(calls.readAll());
+    CHECK(log.contains("\"critter-load\""));
+    CHECK(log.count("\"critter-preview\"") == 3);
+}
+
+// Hidden: the dialog on the mod's real tools, off screen, from a model to its preview, saved as a picture.
+//   GECKO_CRITTER_ROOT=<mod folder> GECKO_CRITTER_MODEL=<a model> GECKO_SHOTS_DIR=<folder> qt_tests "[.critter-live]"
+TEST_CASE("Make Critter on the mod's own tools, from a model to its preview", "[.critter-live]") {
+    const QString root = qEnvironmentVariable("GECKO_CRITTER_ROOT");
+    const QString model = qEnvironmentVariable("GECKO_CRITTER_MODEL");
+    const QString shots = qEnvironmentVariable("GECKO_SHOTS_DIR");
+    if (root.isEmpty() || model.isEmpty() || shots.isEmpty()) {
+        SKIP("set GECKO_CRITTER_ROOT, GECKO_CRITTER_MODEL and GECKO_SHOTS_DIR");
+    }
+    geck::ModToolsRunner runner(std::filesystem::path(root.toStdU16String()), "python");
+    geck::MakeCritterDialog dialog(&runner);
+    dialog.resize(1180, 760);
+    dialog.show();
+    auto* name = dialog.findChild<QLineEdit*>("nameEdit");
+    REQUIRE(name != nullptr);
+    name->setText("Vault Dweller"); // an AI model's file name is hex: no name is offered from it
+    emit name->textEdited(name->text());
+    dialog.loadModel(model);
+    auto* make = dialog.findChild<QPushButton*>("makeButton");
+    REQUIRE(make != nullptr);
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 600000));
+    QTest::qWait(400); // a few frames of the walk
+    REQUIRE(dialog.grab().save(QDir(shots).filePath("make-critter.png")));
+}

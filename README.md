@@ -58,6 +58,14 @@ The **Tools** menu makes new art for your mod with the [map workflow](#the-map-w
 
 Every new tile takes one line of `tiles.lst`, and the game reads a tile's number as 12 bits, so there are 4,096 lines in all and Fallout 2 with the Restoration Project uses 4,077. The free ones are the lines that only repeat another tile's picture and the 19 numbers past the list's end: about 320 for a new mod. The dialog says how many are left.
 
+### Critters from a 3D model
+
+![Make Critter from 3D Model: a model with its joints marked, and the preview walking beside Fallout 2's own man](docs/hoglord/make-critter.png)
+
+**Tools > Make Critter from 3D Model** turns a 3D model of a person (.glb, .gltf, .fbx, .obj, .dae or .blend, rigged or not) into a critter with every animation: standing, walking, running, each weapon and the deaths. A model with a rig of its own keeps its own weights; one without is bound by where each point is, and its joints are found from its shape, arms hanging or held out. The preview draws it standing in the six facings and walking, beside Fallout 2's own man or woman, at the height you set. **Colours** pulls its colours toward Fallout 2's own sprites: each colour keeps its hue, and its brightness and saturation are spread the way the originals' are. **Make Critter** builds it in a window of its own (about half an hour), then Apply New Art puts it in the game and the critter palette.
+
+It runs on a mod folder that has its own 3D critter pipeline and Blender 4.4; the map workflow in the zip doesn't include one, and the menu item says so.
+
 ### Apply New Art
 
 **Tools > Apply New Art** saves the map, closes gecko, deploys the mod in a window that numbers the steps, says FINISHED and closes itself, and opens gecko again on the map. The steps run on their own, so closing the window early stops nothing. The window, with each step's own output left out:
