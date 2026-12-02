@@ -141,6 +141,8 @@ set(GECK_APP_SOURCES
     ui/dialogs/MakeTilesDialog.cpp
     ui/dialogs/MakeCritterDialog.h
     ui/dialogs/MakeCritterDialog.cpp
+    ui/dialogs/JointMarksWidget.h
+    ui/dialogs/JointMarksWidget.cpp
 
     # Mod tools (Tools menu): runs the mod's tools/gecko_assets.py
     ui/assets/ModAssetAction.h

@@ -1,9 +1,11 @@
 #include "MakeCritterDialog.h"
 
 #include "ui/QtDialogs.h"
+#include "ui/dialogs/JointMarksWidget.h"
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/theme/ThemeManager.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -12,7 +14,9 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
+#include <QSaveFile>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMovie>
@@ -33,8 +37,8 @@ using namespace ui::constants;
 
 namespace {
 
-    constexpr int MARKS_W = 420;
-    constexpr int MARKS_H = 210;
+    constexpr int MARKS_W = 560;
+    constexpr int MARKS_H = 430;
     constexpr int SHEET_W = 600;
     constexpr int NAME_DELAY_MS = 350;
 
@@ -88,19 +92,39 @@ void MakeCritterDialog::setupUI() {
 
     auto* marksBox = new QGroupBox("The model and its joints");
     auto* marksLayout = new QVBoxLayout(marksBox);
-    _marksLabel = new QLabel("Choose a model to see it here.");
-    _marksLabel->setAlignment(Qt::AlignCenter);
-    _marksLabel->setWordWrap(true);
-    _marksLabel->setFixedSize(MARKS_W, MARKS_H);
-    _marksLabel->setStyleSheet(QString("QLabel { background: %1; color: #ddd; }").arg(PANE_BACKGROUND.name()));
-    marksLayout->addWidget(_marksLabel);
+    _joints = new JointMarksWidget();
+    _joints->setObjectName("jointMarks");
+    _joints->setFixedSize(MARKS_W, MARKS_H);
+    marksLayout->addWidget(_joints);
+    auto* jointRow = new QHBoxLayout();
+    _mirrorCheck = new QCheckBox("Left and right together");
+    _mirrorCheck->setObjectName("mirrorCheck");
+    _mirrorCheck->setChecked(true);
+    _mirrorCheck->setToolTip("Moving a joint on one side moves its twin on the other as its mirror image");
+    jointRow->addWidget(_mirrorCheck);
+    _resetButton = new QPushButton("Back to the Guess");
+    _resetButton->setObjectName("resetJointsButton");
+    _resetButton->setToolTip("Put every joint back where it was found");
+    jointRow->addWidget(_resetButton);
+    _jointLabel = new QLabel();
+    _jointLabel->setObjectName("jointLabel");
+    jointRow->addWidget(_jointLabel, 1);
+    marksLayout->addLayout(jointRow);
     auto* hint = new QLabel("Seen from the front and from its right side. Each dot is a joint the skeleton is fitted "
-                            "to (red: its left side, blue: its right). A model with a rig of its own keeps its own "
-                            "weights; one without is bound by where each point is.");
+                            "to (red: its left side, blue: its right). Drag a dot to where the joint really is, in "
+                            "either view, then press Preview. A model with a rig of its own keeps its own weights; "
+                            "one without is bound by where each point is.");
     hint->setWordWrap(true);
     hint->setMaximumWidth(MARKS_W);
     marksLayout->addWidget(hint);
     marksLayout->addStretch();
+    connect(_joints, &JointMarksWidget::jointsEdited, this, &MakeCritterDialog::jointsMoved);
+    connect(_joints, &JointMarksWidget::hovered, _jointLabel, &QLabel::setText);
+    connect(_mirrorCheck, &QCheckBox::toggled, _joints, &JointMarksWidget::setMirror);
+    connect(_resetButton, &QPushButton::clicked, this, [this]() {
+        _joints->setJoints(_guess);
+        jointsMoved();
+    });
     panes->addWidget(marksBox);
 
     auto* previewBox = new QGroupBox("Preview: Fallout 2's own above, the new critter below");
@@ -150,10 +174,11 @@ void MakeCritterDialog::setupUI() {
     _colourSpin->setObjectName("colourSpin");
     _colourSpin->setRange(0, 100);
     _colourSpin->setSingleStep(25);
-    _colourSpin->setValue(75);
+    _colourSpin->setValue(100);
     _colourSpin->setSuffix("% toward Fallout 2's");
     _colourSpin->setToolTip("How far the colours are pulled toward Fallout 2's own sprites: each colour keeps its hue, "
-                            "its brightness and saturation spread as the originals'. 0%: the render's own colours.");
+                            "and is made as light and as colourful as the same part of Fallout 2's own people. "
+                            "100%: no brighter than they are. 0%: the render's own colours.");
     lookRow->addWidget(_colourSpin);
     _previewButton = new QPushButton("Preview");
     _previewButton->setObjectName("previewButton");
@@ -228,7 +253,7 @@ void MakeCritterDialog::setupUI() {
         scheduleNameCheck();
     });
 
-    resize(1120, 720);
+    resize(1260, 860);
 }
 
 void MakeCritterDialog::setBusy(const QString& text) {
@@ -257,10 +282,10 @@ void MakeCritterDialog::loadModel(const QString& path) {
     _modelPath = path;
     _work.clear();
     _previewOk = false;
-    _marks = QImage();
+    _jointsMoved = false;
+    _guess.clear();
+    _joints->clear();
     _modelEdit->setText(QDir::toNativeSeparators(path));
-    _marksLabel->setPixmap(QPixmap());
-    _marksLabel->setText("Reading the model...");
     // the file's name is offered as the critter's when it reads as one (an AI model's is a string of hex)
     const QString stem = QFileInfo(path).completeBaseName().replace('_', ' ').simplified();
     if (_nameEdit->text().isEmpty() && QRegularExpression("^[A-Za-z][A-Za-z '-]{1,29}$").match(stem).hasMatch()) {
@@ -274,18 +299,42 @@ void MakeCritterDialog::loadModel(const QString& path) {
 void MakeCritterDialog::showLoaded(const ModToolResult& result) {
     _busy = false;
     if (!result.ok) {
-        _marksLabel->setText("Not read.");
-        setInfo(result.error, true);
+        setInfo("Not read.\n" + result.error, true);
         updateButtons();
         return;
     }
     _work = result.json.value("work").toString();
-    _marks = QImage(result.json.value("marks").toString());
-    if (!_marks.isNull()) {
-        _marksLabel->setText(QString());
-        _marksLabel->setPixmap(QPixmap::fromImage(
-            _marks.scaled(MARKS_W, MARKS_H, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+    const QJsonObject view = result.json.value("view").toObject();
+    const auto point = [](const QJsonValue& v) {
+        const QJsonArray a = v.toArray();
+        return QVector3D(static_cast<float>(a.at(0).toDouble()), static_cast<float>(a.at(1).toDouble()),
+            static_cast<float>(a.at(2).toDouble()));
+    };
+    JointMarksWidget::View frame;
+    frame.size = view.value("size").toDouble();
+    frame.scale = view.value("scale").toDouble();
+    frame.centre = QVector3D(static_cast<float>(view.value("cx").toDouble()),
+        static_cast<float>(view.value("cy").toDouble()), static_cast<float>(view.value("cz").toDouble()));
+    frame.lo = point(view.value("lo"));
+    frame.hi = point(view.value("hi"));
+    _guess.clear();
+    const QJsonObject joints = result.json.value("joints").toObject();
+    for (auto it = joints.constBegin(); it != joints.constEnd(); ++it) {
+        _guess.insert(it.key(), point(it.value()));
     }
+    QList<QPair<QString, QString>> bones;
+    for (const auto& bone : result.json.value("bones").toArray()) {
+        bones.append({ bone.toArray().at(0).toString(), bone.toArray().at(1).toString() });
+    }
+    QHash<QString, QString> labels;
+    const QJsonObject names = result.json.value("labels").toObject();
+    for (auto it = names.constBegin(); it != names.constEnd(); ++it) {
+        labels.insert(it.key(), it.value().toString());
+    }
+    _joints->setBones(bones);
+    _joints->setLabels(labels);
+    _joints->setModel(QImage(result.json.value("front").toString()), QImage(result.json.value("side").toString()), frame);
+    _joints->setJoints(_guess);
     QString text = result.json.value("rigged").toBool()
         ? QString("Read with its own rig: its own weights are kept.")
         : QString("Read with no rig of its own (%1): it is bound by where each point is.")
@@ -300,12 +349,41 @@ void MakeCritterDialog::showLoaded(const ModToolResult& result) {
 }
 
 QStringList MakeCritterDialog::previewArguments() const {
-    return { _work, "--height", QString::number(_heightSpin->value()), "--sex", _sexCombo->currentData().toString(),
-        "--strength", QString::number(_colourSpin->value() / 100.0) };
+    QStringList args{ _work, "--height", QString::number(_heightSpin->value()), "--sex",
+        _sexCombo->currentData().toString(), "--strength", QString::number(_colourSpin->value() / 100.0) };
+    if (_jointsMoved) {
+        args << "--joints" << jointsFile();
+    }
+    return args;
+}
+
+QString MakeCritterDialog::jointsFile() const {
+    return QDir::toNativeSeparators(QDir(_work).filePath("joints_moved.json"));
+}
+
+bool MakeCritterDialog::writeJoints() {
+    QJsonObject out;
+    const auto& joints = _joints->joints();
+    for (auto it = joints.constBegin(); it != joints.constEnd(); ++it) {
+        out.insert(it.key(), QJsonArray{ it.value().x(), it.value().y(), it.value().z() });
+    }
+    QSaveFile file(jointsFile());
+    return file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(out).toJson()) > 0 && file.commit();
+}
+
+void MakeCritterDialog::jointsMoved() {
+    _jointsMoved = true;
+    _previewOk = false;
+    setInfo("A joint was moved: press Preview to fit the skeleton to the joints as they are now.");
+    updateButtons();
 }
 
 void MakeCritterDialog::runPreview() {
     if (_busy || _work.isEmpty()) {
+        return;
+    }
+    if (_jointsMoved && !writeJoints()) {
+        setInfo("The joints could not be saved to " + jointsFile(), true);
         return;
     }
     setBusy("Making the preview: the model on the rigging, standing and walking (about two minutes)...");
@@ -382,6 +460,8 @@ QStringList MakeCritterDialog::makeArguments() const {
 void MakeCritterDialog::updateButtons() {
     _chooseButton->setEnabled(!_busy);
     _previewButton->setEnabled(!_busy && !_work.isEmpty());
+    _joints->setEnabled(!_busy && !_work.isEmpty());
+    _resetButton->setEnabled(!_busy && _jointsMoved);
     const bool ready = !_busy && _previewOk && _nameOk;
     _makeButton->setEnabled(ready);
     QString why;

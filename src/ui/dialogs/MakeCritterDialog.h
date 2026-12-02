@@ -1,10 +1,13 @@
 #pragma once
 
 #include <QDialog>
+#include <QHash>
 #include <QImage>
 #include <QString>
 #include <QStringList>
+#include <QVector3D>
 
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -15,6 +18,7 @@ class QTimer;
 
 namespace geck {
 
+class JointMarksWidget;
 class ModToolsRunner;
 struct ModToolResult;
 
@@ -25,7 +29,8 @@ struct ModToolResult;
  * point is), every animation is rendered on the mod's rigging, the colours are pulled toward Fallout 2's own
  * sprites, and the critter goes into the mod with a proto of its own.
  *
- * Left: the model as it was read, with its joints. Right: the preview, standing (six facings) and walking, beside
+ * Left: the model as it was read, with its joints as dots that can be dragged to where they belong (the
+ * skeleton is fitted to them, and the next Preview uses them). Right: the preview, standing (six facings) and walking, beside
  * Fallout 2's own man or woman. Make Critter builds every sprite in a window of its own (about half an hour).
  */
 class MakeCritterDialog : public QDialog {
@@ -36,7 +41,7 @@ public:
     ~MakeCritterDialog() override;
     /// Read a model as Choose... does, without the file dialog (tests use it).
     void loadModel(const QString& path);
-    /// What the preview is asked for, without the command.
+    /// What the preview is asked for, without the command: with the joints' file once a joint was moved.
     [[nodiscard]] QStringList previewArguments() const;
     /// What the build is asked for, without the command.
     [[nodiscard]] QStringList makeArguments() const;
@@ -47,6 +52,9 @@ private:
     void setupUI();
     void chooseModel();
     void showLoaded(const ModToolResult& result);
+    void jointsMoved();
+    [[nodiscard]] QString jointsFile() const;
+    bool writeJoints();
     void runPreview();
     void showPreview(const ModToolResult& result);
     void scheduleNameCheck();
@@ -60,19 +68,23 @@ private:
 
     QString _modelPath;
     QString _work;      ///< the tools' working folder for this model
-    QImage _marks;
+    QHash<QString, QVector3D> _guess; ///< the joints as the tools found them
     QImage _sheet;
     bool _busy = false;
     bool _previewOk = false;
     bool _nameOk = false;
     bool _baseEdited = false;
+    bool _jointsMoved = false;
     int _started = 0;
     QTimer* _nameTimer = nullptr;
     QMovie* _walk = nullptr;
 
     QLineEdit* _modelEdit = nullptr;
     QPushButton* _chooseButton = nullptr;
-    QLabel* _marksLabel = nullptr;
+    JointMarksWidget* _joints = nullptr;
+    QLabel* _jointLabel = nullptr;
+    QCheckBox* _mirrorCheck = nullptr;
+    QPushButton* _resetButton = nullptr;
     QLabel* _sheetLabel = nullptr;
     QLabel* _walkLabel = nullptr;
     QComboBox* _sexCombo = nullptr;
