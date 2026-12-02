@@ -5,10 +5,12 @@
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/theme/ThemeManager.h"
 
+#include <QBuffer>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -211,6 +213,7 @@ void MakeCritterDialog::setupUI() {
     main->addLayout(form);
 
     _infoLabel = new QLabel();
+    _infoLabel->setObjectName("infoLabel");
     _infoLabel->setWordWrap(true);
     _infoLabel->setStyleSheet(ui::theme::styles::statusInfo());
     main->addWidget(_infoLabel);
@@ -410,15 +413,26 @@ void MakeCritterDialog::showPreview(const ModToolResult& result) {
         _sheetLabel->setText(QString());
         _sheetLabel->setPixmap(QPixmap::fromImage(_sheet.scaledToWidth(SHEET_W, Qt::FastTransformation)));
     }
-    delete _walk;
-    _walk = new QMovie(result.json.value("walk").toString(), QByteArray(), this);
-    if (_walk->isValid()) {
-        const QImage first(_walk->fileName());
-        if (!first.isNull()) {
-            _walk->setScaledSize(QSize(SHEET_W, first.height() * SHEET_W / std::max(1, first.width())));
+    // The walk is read whole and played from memory. Played from its file, the file stayed open for as long as
+    // it showed, and the next preview, which clears the last one away first, was refused it by Windows.
+    stopWalk();
+    QFile walkFile(result.json.value("walk").toString());
+    if (walkFile.open(QIODevice::ReadOnly)) {
+        _walkBytes = walkFile.readAll();
+        walkFile.close();
+    }
+    if (!_walkBytes.isEmpty()) {
+        _walkBuffer = new QBuffer(&_walkBytes, this);
+        _walkBuffer->open(QIODevice::ReadOnly);
+        _walk = new QMovie(_walkBuffer, "gif", this);
+        if (_walk->isValid()) {
+            const QImage first = QImage::fromData(_walkBytes, "gif");
+            if (!first.isNull()) {
+                _walk->setScaledSize(QSize(SHEET_W, first.height() * SHEET_W / std::max(1, first.width())));
+            }
+            _walkLabel->setMovie(_walk);
+            _walk->start();
         }
-        _walkLabel->setMovie(_walk);
-        _walk->start();
     }
     if (_jointsSerial != _previewSerial) {
         // a dot was dragged while this was being made: it shows the joints as they were
@@ -430,6 +444,15 @@ void MakeCritterDialog::showPreview(const ModToolResult& result) {
                     .arg(_heightSpin->value()));
     }
     updateButtons();
+}
+
+void MakeCritterDialog::stopWalk() {
+    _walkLabel->setMovie(nullptr);
+    delete _walk;
+    _walk = nullptr;
+    delete _walkBuffer;
+    _walkBuffer = nullptr;
+    _walkBytes.clear();
 }
 
 void MakeCritterDialog::scheduleNameCheck() {

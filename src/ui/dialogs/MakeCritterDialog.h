@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QDialog>
 #include <QHash>
 #include <QImage>
@@ -7,6 +8,7 @@
 #include <QStringList>
 #include <QVector3D>
 
+class QBuffer;
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -57,6 +59,7 @@ private:
     bool writeJoints();
     void runPreview();
     void showPreview(const ModToolResult& result);
+    void stopWalk();
     void scheduleNameCheck();
     void checkName();
     void make();
@@ -80,6 +83,8 @@ private:
     int _started = 0;
     QTimer* _nameTimer = nullptr;
     QMovie* _walk = nullptr;
+    QByteArray _walkBytes;          ///< the walk's GIF, read whole: the file itself is never kept open
+    QBuffer* _walkBuffer = nullptr; ///< _walkBytes as the device the movie plays from
 
     QLineEdit* _modelEdit = nullptr;
     QPushButton* _chooseButton = nullptr;

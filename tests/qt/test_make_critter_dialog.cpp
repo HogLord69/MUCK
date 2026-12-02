@@ -57,7 +57,17 @@ elif cmd == "critter-preview":
     if "--joints" in sys.argv:                       # kept, for the test to read what the dots were left at
         import shutil
         shutil.copy(sys.argv[sys.argv.index("--joints") + 1], os.path.join(kit, "joints_seen.json"))
-    out = {"ok": True, "sheet": os.path.join(kit, "sheet.png"), "walk": os.path.join(kit, "walk.gif")}
+    # the last walk is cleared away first, under the same name: Windows refuses that while a window has it open
+    walk = os.path.join(kit, "walk.gif")
+    try:
+        if os.path.exists(walk):
+            os.remove(walk)
+        with open(walk, "wb") as f:                  # a GIF of one white pixel
+            f.write(b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,"
+                    b"\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;")
+        out = {"ok": True, "sheet": os.path.join(kit, "sheet.png"), "walk": walk}
+    except OSError as e:
+        out = {"ok": False, "error": "the last walk is still open: " + str(e)}
 elif cmd == "critter-name":
     i = sys.argv.index("--base")
     base = sys.argv[i + 1] or "hmvalt"
@@ -226,6 +236,24 @@ TEST_CASE("Make Critter on the mod's own tools, from a model to its preview", "[
     REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 600000));
     QTest::qWait(400); // a few frames of the walk
     REQUIRE(dialog.grab().save(QDir(shots).filePath("make-critter.png")));
+
+    // a joint moved, and a second preview while the first one's walk is playing: the real tools clear the last
+    // preview away first, which Windows refused them while the dialog kept that walk's file open
+    auto* dots = dialog.findChild<geck::JointMarksWidget*>("jointMarks");
+    auto* preview = dialog.findChild<QPushButton*>("previewButton");
+    REQUIRE((dots && preview));
+    const QPoint from = dots->dotAt("L Forearm", geck::JointMarksWidget::Pane::Front).toPoint();
+    QTest::mousePress(dots, Qt::LeftButton, Qt::NoModifier, from);
+    QTest::mouseMove(dots, from + QPoint(6, 4));
+    QTest::mouseRelease(dots, Qt::LeftButton, Qt::NoModifier, from + QPoint(6, 4));
+    CHECK_FALSE(make->isEnabled());
+    preview->click();
+    REQUIRE(QTest::qWaitFor([&]() { return preview->isEnabled(); }, 600000));
+    const auto* said = dialog.findChild<QLabel*>("infoLabel");
+    const std::string saidText = said ? said->text().toStdString() : std::string();
+    INFO(saidText);
+    CHECK(make->isEnabled()); // the second preview was made
+    REQUIRE(dialog.grab().save(QDir(shots).filePath("make-critter-2.png")));
 }
 
 TEST_CASE("Make Critter's dots can be dragged with the mouse, through the window, even while a preview is made",
