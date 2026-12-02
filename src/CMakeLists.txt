@@ -55,6 +55,8 @@ set(GECK_APP_SOURCES
     # Qt6 UI Core
     ui/core/MainWindow.h
     ui/core/MainWindow.cpp
+    ui/core/GuardedApplication.h
+    ui/core/GuardedApplication.cpp
     editor/TileChange.h
     ui/core/VisibilitySettings.h
     ui/core/EditorWidget.h

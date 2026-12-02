@@ -1,5 +1,6 @@
 #define QT_NO_EMIT
 #include "Application.h"
+#include "ui/core/GuardedApplication.h"
 
 #include <spdlog/sinks/rotating_file_sink.h>
 #include <spdlog/spdlog.h>
@@ -34,7 +35,7 @@
 namespace geck {
 
 Application::Application(int argc, char** argv)
-    : _qtApp(std::make_unique<QApplication>(argc, argv))
+    : _qtApp(std::make_unique<GuardedApplication>(argc, argv)) // an exception in an event is caught, not fatal
     , _settings(std::make_shared<Settings>())
     , _mainWindow(nullptr)
     , _resources(std::make_shared<resource::GameResources>()) {
