@@ -808,6 +808,10 @@ void MainWindow::setupMenuBar() {
         QKeySequence(), "Turn a top-down picture of a surface into new floor or roof tiles, and a stamp that lays a patch");
     addMenuAction(_toolsMenu, QString(), "Make &Critter from 3D Model...", &MainWindow::showMakeCritterDialog,
         QKeySequence(), "Turn a 3D model of a person into a critter with every animation, on the mod's 3D rigging");
+    addMenuAction(_toolsMenu, QString(), "Make &World Map from Picture...", &MainWindow::showMapMaker,
+        QKeySequence(),
+        "Open the Fallout Map Maker: a picture of a map painted as a Fallout world map, with towns, craters and "
+        "the game's circles set by clicking, saved as a picture and as the game's worldmap tiles");
     addMenuAction(_toolsMenu, QString(), "&Apply New Art...", &MainWindow::applyNewArt, QKeySequence(),
         "Save the map, close gecko, deploy the mod with the new art, and open gecko again on this map");
     _toolsMenu->addSeparator();
@@ -3102,6 +3106,27 @@ void MainWindow::showMakeCritterDialog() {
                                   "New Art puts them in the game.")
                               .arg(dialog.crittersStarted()));
     }
+}
+
+void MainWindow::showMapMaker() {
+    auto runner = makeModToolsRunner();
+    if (!runner) {
+        return;
+    }
+    const QString title = "Make World Map from Picture";
+    const ModToolResult info = runWithWaitCursor(*runner, { "map-maker-info" });
+    if (!info.ok || !info.json.value("available").toBool()) {
+        QtDialogs::showWarning(this, title,
+            info.ok ? info.json.value("problem").toString()
+                    : "The mod tools didn't answer:\n\n" + info.error);
+        return;
+    }
+    QString error;
+    if (!runner->startWindow({ "map-maker" }, &error)) {
+        QtDialogs::showError(this, title, error);
+        return;
+    }
+    showStatusMessage("The Fallout Map Maker is opening in a window of its own.");
 }
 
 void MainWindow::applyNewArt() {

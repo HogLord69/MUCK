@@ -620,6 +620,15 @@ TEST_CASE("The tools run with the Python that comes with gecko unless Preference
     // a gecko with no Python of its own keeps PATH's
     CHECK(geck::ModToolsRunner::effectivePython("", build) == "python");
     CHECK(geck::ModToolsRunner::effectivePython("python.exe", build) == "python.exe");
+
+    // a tool with a window of its own (the Map Maker) runs with pythonw when the Python has one beside it
+    CHECK(geck::ModToolsRunner::windowedPython(bundled) == bundled); // none beside it yet
+    write(dir / "gecko" / "python" / "pythonw.exe", "");
+    CHECK(geck::ModToolsRunner::windowedPython(bundled) == QDir::toNativeSeparators(QDir(release).filePath("python/pythonw.exe")));
+    CHECK(geck::ModToolsRunner::windowedPython("python") == "python"); // PATH's: started with no console instead
+    write(dir / "gecko" / "python" / "py.exe", "");
+    const QString launcher = QDir::toNativeSeparators(QDir(release).filePath("python/py.exe"));
+    CHECK(geck::ModToolsRunner::windowedPython(launcher) == launcher); // only a python.exe is known to have one
 }
 
 TEST_CASE("The working copy's data paths follow the game's load order, as foc.py edit sets them", "[qt][othergames]") {

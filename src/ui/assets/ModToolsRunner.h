@@ -103,6 +103,12 @@ public:
     /// Starts a command in a console window of its own, independent of gecko (Make Critter's build, which
     /// takes about half an hour and shows its progress there).
     bool startInConsole(const QStringList& args, QString* error) const;
+    /// Starts a command that opens a window of its own (the Map Maker), independent of gecko and with no
+    /// console: with pythonw beside the Python when there is one (windowedPython).
+    bool startWindow(const QStringList& args, QString* error) const;
+    /// The Python that runs a windowed tool with no console: pythonw.exe beside @p python when that is a
+    /// python.exe with one beside it, else @p python itself (started with no console window).
+    static QString windowedPython(const QString& python);
 
     /// The answer in a finished command's output: the last line of stdout that is a JSON object.
     static ModToolResult parseOutput(int exitCode, const QByteArray& standardOutput, const QByteArray& standardError);
@@ -120,6 +126,8 @@ public:
 
 private:
     QStringList scriptArguments(const QStringList& args) const;
+    /// startInConsole() and startWindow(): @p python run on the script, detached from gecko.
+    bool startDetached(const QString& python, const QStringList& args, bool console, QString* error) const;
     /// The environment the tools' Python runs in: UTF-8 output, and with the Python that comes with gecko,
     /// no user site-packages (another Python 3.13's pip install --user would shadow its own packages).
     QProcessEnvironment pythonEnvironment() const;

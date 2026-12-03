@@ -187,6 +187,7 @@ private slots:
     void showCutBuildingDialog();
     void showMakeTilesDialog();
     void showMakeCritterDialog();
+    void showMapMaker();
     /// Save the map, start the deploy in its own console (it waits for gecko to exit and opens
     /// gecko again on the map), and close gecko.
     void applyNewArt();
