@@ -689,14 +689,19 @@ ModToolResult ModToolsRunner::parseOutput(int exitCode, const QByteArray& standa
 }
 
 bool ModToolsRunner::startApply(qint64 geckoPid, const QString& geckoExe, const QString& mapPath, QString* error) const {
-    QStringList arguments = scriptArguments(
-        { QStringLiteral("apply"), QStringLiteral("--wait-pid"), QString::number(geckoPid), QStringLiteral("--gecko"), geckoExe });
+    QStringList arguments{ QStringLiteral("apply"), QStringLiteral("--wait-pid"), QString::number(geckoPid),
+        QStringLiteral("--gecko"), geckoExe };
     if (!mapPath.isEmpty()) {
         arguments << QStringLiteral("--map") << mapPath;
     }
+    return startInConsole(arguments, error);
+}
+
+bool ModToolsRunner::startInConsole(const QStringList& args, QString* error) const {
+    const QStringList arguments = scriptArguments(args);
 
 #ifdef _WIN32
-    // CreateProcess directly: the deploy has to show in a console window of its own that outlives
+    // CreateProcess directly: the command has to show in a console window of its own that outlives
     // gecko, and QProcess::startDetached gives a GUI parent's child no console at all.
     QString commandLine = quoteArgument(_python);
     for (const QString& argument : arguments) {

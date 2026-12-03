@@ -39,6 +39,7 @@
 #include "ui/dialogs/AddSceneryDialog.h"
 #include "ui/dialogs/CutBuildingDialog.h"
 #include "ui/dialogs/MakeTilesDialog.h"
+#include "ui/dialogs/MakeCritterDialog.h"
 #include "ui/assets/ModAssetAction.h"
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/theme/ThemeManager.h"
@@ -805,6 +806,8 @@ void MainWindow::setupMenuBar() {
         QKeySequence(), "Cut a building render into wall pieces, one per hex, and a stamp that lays them down");
     addMenuAction(_toolsMenu, QString(), "Make &Tiles from Picture...", &MainWindow::showMakeTilesDialog,
         QKeySequence(), "Turn a top-down picture of a surface into new floor or roof tiles, and a stamp that lays a patch");
+    addMenuAction(_toolsMenu, QString(), "Make &Critter from 3D Model...", &MainWindow::showMakeCritterDialog,
+        QKeySequence(), "Turn a 3D model of a person into a critter with every animation, on the mod's 3D rigging");
     addMenuAction(_toolsMenu, QString(), "&Apply New Art...", &MainWindow::applyNewArt, QKeySequence(),
         "Save the map, close gecko, deploy the mod with the new art, and open gecko again on this map");
     _toolsMenu->addSeparator();
@@ -3077,6 +3080,27 @@ void MainWindow::showMakeTilesDialog() {
     if (dialog.tilesMade() > 0) {
         showStatusMessage(QString("%1 new tile(s) made. Tools > Apply New Art puts them in the tile palette and the game.")
                               .arg(dialog.tilesMade()));
+    }
+}
+
+void MainWindow::showMakeCritterDialog() {
+    auto runner = makeModToolsRunner();
+    if (!runner) {
+        return;
+    }
+    const ModToolResult info = runWithWaitCursor(*runner, { "critter-info" });
+    if (!info.ok || !info.json.value("available").toBool()) {
+        QtDialogs::showWarning(this, "Make Critter from 3D Model",
+            info.ok ? info.json.value("problem").toString()
+                    : "The mod tools didn't answer:\n\n" + info.error);
+        return;
+    }
+    MakeCritterDialog dialog(runner.get(), this);
+    dialog.exec();
+    if (dialog.crittersStarted() > 0) {
+        showStatusMessage(QString("%1 critter(s) building in their own window. When it says FINISHED, Tools > Apply "
+                                  "New Art puts them in the game.")
+                              .arg(dialog.crittersStarted()));
     }
 }
 

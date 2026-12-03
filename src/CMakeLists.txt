@@ -55,6 +55,8 @@ set(GECK_APP_SOURCES
     # Qt6 UI Core
     ui/core/MainWindow.h
     ui/core/MainWindow.cpp
+    ui/core/GuardedApplication.h
+    ui/core/GuardedApplication.cpp
     editor/TileChange.h
     ui/core/VisibilitySettings.h
     ui/core/EditorWidget.h
@@ -139,6 +141,10 @@ set(GECK_APP_SOURCES
     ui/dialogs/CutBuildingDialog.cpp
     ui/dialogs/MakeTilesDialog.h
     ui/dialogs/MakeTilesDialog.cpp
+    ui/dialogs/MakeCritterDialog.h
+    ui/dialogs/MakeCritterDialog.cpp
+    ui/dialogs/JointMarksWidget.h
+    ui/dialogs/JointMarksWidget.cpp
 
     # Mod tools (Tools menu): runs the mod's tools/gecko_assets.py
     ui/assets/ModAssetAction.h

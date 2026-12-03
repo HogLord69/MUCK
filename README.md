@@ -58,6 +58,14 @@ The **Tools** menu makes new art for your mod with the [map workflow](#the-map-w
 
 Every new tile takes one line of `tiles.lst`, and the game reads a tile's number as 12 bits, so there are 4,096 lines in all and Fallout 2 with the Restoration Project uses 4,077. The free ones are the lines that only repeat another tile's picture and the 19 numbers past the list's end: about 320 for a new mod. The dialog says how many are left.
 
+### Critters from a 3D model
+
+![Make Critter from 3D Model: a model with its joints as dots to drag, and the preview standing and walking beside Fallout 2's own man](docs/hoglord/make-critter.png)
+
+**Tools > Make Critter from 3D Model** turns a 3D model of a person (.glb, .gltf, .fbx, .obj, .dae or .blend, rigged or not) into a critter with every animation: standing, walking, running, each weapon and the deaths. A model with a rig of its own keeps its own weights; one without is bound by where each point is, and its joints are found from its shape, arms hanging or held out. The left pane shows the model from the front and the side with every joint as a dot: **drag a dot** to where the joint really is and press **Preview** again, and the skeleton is fitted to the joints as you left them (a left joint's twin on the right follows as its mirror; **Back to the Guess** undoes it). The preview draws it standing in the six facings and walking, beside Fallout 2's own man or woman, at the height you set. **Colours** pulls its colours toward Fallout 2's own sprites: each colour keeps its hue and is made as light and as colourful as the same part of Fallout 2's own people, so at 100% it is no brighter than they are. **Make Critter** builds it in a window of its own (about half an hour), then Apply New Art puts it in the game and the critter palette.
+
+It needs a 3D critter kit (a `critter_kit` folder beside `gecko.exe`, or a mod folder with the pipeline in it); the zip doesn't include one, and the menu item says so.
+
 ### Apply New Art
 
 **Tools > Apply New Art** saves the map, closes gecko, deploys the mod in a window that numbers the steps, says FINISHED and closes itself, and opens gecko again on the map. The steps run on their own, so closing the window early stops nothing. The window, with each step's own output left out:

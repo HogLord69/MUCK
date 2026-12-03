@@ -100,6 +100,9 @@ public:
     /// Starts `apply` in a console window of its own, independent of gecko: it waits for
     /// @p geckoPid to exit, deploys the mod, and opens @p geckoExe again (on @p mapPath if given).
     bool startApply(qint64 geckoPid, const QString& geckoExe, const QString& mapPath, QString* error) const;
+    /// Starts a command in a console window of its own, independent of gecko (Make Critter's build, which
+    /// takes about half an hour and shows its progress there).
+    bool startInConsole(const QStringList& args, QString* error) const;
 
     /// The answer in a finished command's output: the last line of stdout that is a JSON object.
     static ModToolResult parseOutput(int exitCode, const QByteArray& standardOutput, const QByteArray& standardError);
