@@ -97,6 +97,8 @@ private:
     QComboBox* _sexCombo = nullptr;
     QSpinBox* _heightSpin = nullptr;
     QSpinBox* _colourSpin = nullptr;
+    QSpinBox* _shouldersSpin = nullptr;
+    QSpinBox* _widthSpin = nullptr;
     QPushButton* _previewButton = nullptr;
     QLineEdit* _nameEdit = nullptr;
     QLineEdit* _baseEdit = nullptr;

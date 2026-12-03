@@ -131,6 +131,24 @@ TEST_CASE("Make Critter reads a model, previews it and asks for a free sprite na
     REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
     CHECK(joined(dialog.previewArguments()) == joined(QStringList{ work, "--height", "65", "--sex", "m", "--strength", "0.5" }));
 
+    // its build: wider shoulders and a wider body go to the preview, which Make then builds; 100% sends nothing
+    auto* shoulders = dialog.findChild<QSpinBox*>("shouldersSpin");
+    auto* width = dialog.findChild<QSpinBox*>("widthSpin");
+    REQUIRE((shoulders && width));
+    CHECK(shoulders->value() == 100);
+    CHECK(width->value() == 100);
+    shoulders->setValue(125);
+    CHECK_FALSE(make->isEnabled()); // the body on the rigging is the last preview's
+    width->setValue(115);
+    CHECK(joined(dialog.previewArguments()) == joined(QStringList{ work, "--height", "65", "--sex", "m", "--strength", "0.5", "--shoulders", "1.25", "--width", "1.15" }));
+    CHECK_FALSE(dialog.makeArguments().contains("--shoulders"));
+    preview->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    shoulders->setValue(100);
+    width->setValue(100);
+    preview->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+
     // a sprite name that is taken is said, and Make waits for another
     base->setText("hmtake");
     emit base->textEdited(base->text()); // as if typed
@@ -211,7 +229,9 @@ TEST_CASE("Make Critter reads a model, previews it and asks for a free sprite na
     REQUIRE(calls.open(QIODevice::ReadOnly));
     const QString log = QString::fromUtf8(calls.readAll());
     CHECK(log.contains("\"critter-load\""));
-    CHECK(log.count("\"critter-preview\"") == 4);
+    // the model as read, the new height and colour, the wider build, the build put back, the moved joints, ...
+    CHECK(log.count("\"critter-preview\"") == 6);
+    CHECK(log.count("\"--shoulders\"") == 1); // only the preview that asked for a wider build says so
 }
 
 // Hidden: the dialog on the mod's real tools, off screen, from a model to its preview, saved as a picture.
@@ -237,11 +257,21 @@ TEST_CASE("Make Critter on the mod's own tools, from a model to its preview", "[
     QTest::qWait(400); // a few frames of the walk
     REQUIRE(dialog.grab().save(QDir(shots).filePath("make-critter.png")));
 
-    // a joint moved, and a second preview while the first one's walk is playing: the real tools clear the last
-    // preview away first, which Windows refused them while the dialog kept that walk's file open
+    // a broader build, previewed by the real tools: wider shoulders and a wider body
     auto* dots = dialog.findChild<geck::JointMarksWidget*>("jointMarks");
     auto* preview = dialog.findChild<QPushButton*>("previewButton");
-    REQUIRE((dots && preview));
+    auto* shoulders = dialog.findChild<QSpinBox*>("shouldersSpin");
+    auto* width = dialog.findChild<QSpinBox*>("widthSpin");
+    REQUIRE((dots && preview && shoulders && width));
+    shoulders->setValue(125);
+    width->setValue(115);
+    preview->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 600000));
+    QTest::qWait(400);
+    REQUIRE(dialog.grab().save(QDir(shots).filePath("make-critter-wide.png")));
+
+    // a joint moved, and a second preview while the first one's walk is playing: the real tools clear the last
+    // preview away first, which Windows refused them while the dialog kept that walk's file open
     const QPoint from = dots->dotAt("L Forearm", geck::JointMarksWidget::Pane::Front).toPoint();
     QTest::mousePress(dots, Qt::LeftButton, Qt::NoModifier, from);
     QTest::mouseMove(dots, from + QPoint(6, 4));

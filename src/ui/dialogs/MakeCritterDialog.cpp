@@ -190,6 +190,33 @@ void MakeCritterDialog::setupUI() {
     lookRow->addStretch();
     form->addRow("It is:", lookRow);
 
+    // its build: every critter is laid on the same skeleton, so a model's own shoulders are lost on the way
+    auto* buildRow = new QHBoxLayout();
+    buildRow->addWidget(new QLabel("Shoulders:"));
+    _shouldersSpin = new QSpinBox();
+    _shouldersSpin->setObjectName("shouldersSpin");
+    _shouldersSpin->setRange(80, 150);
+    _shouldersSpin->setSingleStep(5);
+    _shouldersSpin->setValue(100);
+    _shouldersSpin->setSuffix("%");
+    _shouldersSpin->setToolTip("How far apart its shoulders stand. 100%: as the rigging has them, the same on every "
+                               "critter. Fallout 2's own man is broad in the shoulder: a slim model often wants 115 "
+                               "to 130%.");
+    buildRow->addWidget(_shouldersSpin);
+    buildRow->addWidget(new QLabel("Width:"));
+    _widthSpin = new QSpinBox();
+    _widthSpin->setObjectName("widthSpin");
+    _widthSpin->setRange(80, 140);
+    _widthSpin->setSingleStep(5);
+    _widthSpin->setValue(100);
+    _widthSpin->setSuffix("%");
+    _widthSpin->setToolTip("How wide the whole body is from side to side: its trunk, its arms and its legs, with its "
+                           "shoulders and hips moved apart to match. Front to back it stays as deep as it is, and its "
+                           "head, hands and feet keep their size.");
+    buildRow->addWidget(_widthSpin);
+    buildRow->addStretch();
+    form->addRow("Its build:", buildRow);
+
     auto* nameRow = new QHBoxLayout();
     _nameEdit = new QLineEdit();
     _nameEdit->setObjectName("nameEdit");
@@ -239,7 +266,7 @@ void MakeCritterDialog::setupUI() {
         scheduleNameCheck();
         updateButtons();
     });
-    for (QSpinBox* spin : { _heightSpin, _colourSpin }) {
+    for (QSpinBox* spin : { _heightSpin, _colourSpin, _shouldersSpin, _widthSpin }) {
         connect(spin, &QSpinBox::valueChanged, this, [this]() {
             _previewOk = false;
             updateButtons();
@@ -354,6 +381,13 @@ void MakeCritterDialog::showLoaded(const ModToolResult& result) {
 QStringList MakeCritterDialog::previewArguments() const {
     QStringList args{ _work, "--height", QString::number(_heightSpin->value()), "--sex",
         _sexCombo->currentData().toString(), "--strength", QString::number(_colourSpin->value() / 100.0) };
+    // the body's build is the preview's: Make Critter builds the body the last preview put on the rigging
+    if (_shouldersSpin->value() != 100) {
+        args << "--shoulders" << QString::number(_shouldersSpin->value() / 100.0);
+    }
+    if (_widthSpin->value() != 100) {
+        args << "--width" << QString::number(_widthSpin->value() / 100.0);
+    }
     if (_jointsMoved) {
         args << "--joints" << jointsFile();
     }
