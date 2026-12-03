@@ -631,6 +631,38 @@ TEST_CASE("The tools run with the Python that comes with gecko unless Preference
     CHECK(geck::ModToolsRunner::windowedPython(launcher) == launcher); // only a python.exe is known to have one
 }
 
+TEST_CASE("A tool with a window of its own is started apart from gecko and told its command", "[qt][othergames]") {
+    QTemporaryDir temp;
+    REQUIRE(temp.isValid());
+    const std::filesystem::path kit(temp.path().toStdU16String());
+    // a stand-in for the tools: notes what it was started with, and answers like them
+    write(kit / "tools" / "gecko_assets.py",
+        "import json, os, sys\n"
+        "kit = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n"
+        "with open(os.path.join(kit, 'started.tmp'), 'w') as f:\n"
+        "    f.write(' '.join(sys.argv[1:]) + '|' + os.getcwd())\n"
+        "os.replace(os.path.join(kit, 'started.tmp'), os.path.join(kit, 'started.txt'))\n"
+        "if sys.stdout is not None:\n"
+        "    print(json.dumps({'ok': True}))\n");
+    geck::ModToolsRunner runner(kit, "python");
+    if (!runner.runAndWait({ "probe" }, 60000).ok) {
+        SKIP("no python on this machine's PATH");
+    }
+    const std::filesystem::path started = kit / "started.txt";
+    std::filesystem::remove(started);
+
+    QString error;
+    REQUIRE(runner.startWindow({ "map-maker" }, &error));
+    CHECK(error.isEmpty());
+    REQUIRE(QTest::qWaitFor([&]() { return std::filesystem::exists(started); }, 30000));
+    QFile file(QString::fromStdU16String(started.u16string()));
+    REQUIRE(file.open(QIODevice::ReadOnly));
+    const QStringList said = QString::fromUtf8(file.readAll()).split('|');
+    REQUIRE(said.size() == 2);
+    CHECK(said[0] == "map-maker");
+    CHECK(QDir(said[1]) == QDir(temp.path())); // it runs in the mod's folder, as every tool does
+}
+
 TEST_CASE("The working copy's data paths follow the game's load order, as foc.py edit sets them", "[qt][othergames]") {
     QTemporaryDir temp;
     REQUIRE(temp.isValid());

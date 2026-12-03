@@ -1384,15 +1384,25 @@ def map_maker_folders() -> dict:
     return out
 
 
-def cmd_map_maker(_args) -> int:
+def cmd_map_maker(args) -> int:
     """The Fallout Map Maker's own window (tools/map_maker.py), opened by gecko with no console: what goes wrong is
-    written to build/gecko_assets/map_maker.log and shown."""
+    written to build/gecko_assets/map_maker.log and shown. --check: the window is made unseen and closed again, and
+    the answer says what it opened with."""
     try:
         import tkinter as tk
         import map_maker as mm
         f = map_maker_folders()
         root = tk.Tk()
-        mm.App(root, game=mm.Game(f.get("fallout2"), f.get("sonora")))
+        if args.check:
+            root.withdraw()
+        game = mm.Game(f.get("fallout2"), f.get("sonora"))
+        mm.App(root, hidden=args.check, game=game)
+        if args.check:
+            root.update()
+            root.destroy()
+            print(json.dumps({"ok": True, "fallout2": game.fallout2, "sonora": game.sonora,
+                              "colours": game.pal is not None, "circles": game.circles is not None}))
+            return 0
         root.mainloop()
         return 0
     except Exception:                                           # noqa: BLE001 - there is no console to read it in
@@ -1793,7 +1803,8 @@ def main() -> int:
     p.add_argument("--strength", type=float, default=1.0)
     p.add_argument("--desc", default="")
     sub.add_parser("map-maker-info")
-    sub.add_parser("map-maker")                        # opened by gecko: the Map Maker's own window
+    p = sub.add_parser("map-maker")                    # opened by gecko: the Map Maker's own window
+    p.add_argument("--check", action="store_true", help="make the window unseen, close it and say what it opened with")
     p = sub.add_parser("apply-worker")                 # started by apply, with no window
     p.add_argument("--gecko", default="")
     p.add_argument("--map", default="")
