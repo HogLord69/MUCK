@@ -71,11 +71,7 @@ MSG_FILE_FOR_TYPE = {
 # Base names the mod renames in place, by file and message id. A vanilla proto
 # that the mod uses for one named character shows that character's name in the
 # party and combat text.
-BASE_MSG_OVERRIDES = {
-    "pro_crit.msg": {
-        9500: "Kilgore",        # male Trapper, proto 95: only Kilgore wears it
-    },
-}
+BASE_MSG_OVERRIDES = {}      # (file: {message id: text}); a new mod renames nothing of the base game's
 # Comfortably above the highest ID any of these files use today (max observed:
 # scenery 233400) - not tied to base's own range the way proto/art indices are,
 # since message ids are looked up by exact key, not by array position, so no
