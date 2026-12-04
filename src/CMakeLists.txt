@@ -133,6 +133,8 @@ set(GECK_APP_SOURCES
     ui/dialogs/PatternBrowserDialog.cpp
     ui/dialogs/FillDialog.h
     ui/dialogs/FillDialog.cpp
+    ui/dialogs/FillParams.h
+    ui/dialogs/FillParams.cpp
     ui/dialogs/MapBrowserDialog.h
     ui/dialogs/MapBrowserDialog.cpp
     ui/dialogs/AddSceneryDialog.h
@@ -227,6 +229,9 @@ set(GECK_APP_SOURCES
     ui/tools/ExitGridPlacementManager.h
     ui/tools/ExitGridPlacementManager.cpp
     ui/tools/FillBrushTool.h
+    ui/tools/EraserBrushTool.h
+    ui/tools/RoadBrushTool.h
+    ui/tools/SprayTool.h
     ui/tools/ITool.h
     ui/tools/PluginToolHost.h
     ui/tools/ToolRegistry.h

@@ -126,6 +126,10 @@ add_executable(qt_tests
     qt/test_input_handler.cpp
     qt/test_tool_registry.cpp
     qt/test_fill_brush_tool.cpp
+    # A fill script's own controls (-- param: / -- choice: lines) for the Fill dialog.
+    qt/test_fill_params.cpp
+    # The road, spray and eraser brushes (after the FOnline mapper's).
+    qt/test_brush_tools.cpp
     qt/test_erase_tiles.cpp
     qt/test_make_critter_dialog.cpp
     qt/test_guarded_application.cpp

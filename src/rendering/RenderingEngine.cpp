@@ -173,6 +173,11 @@ void RenderingEngine::render(sf::RenderTarget& target,
         for (const auto& sprite : renderData.toolPreview->overlay) {
             target.draw(sprite);
         }
+        // a brush's reach (the hexes an eraser or a spray covers)
+        if (!renderData.toolPreview->markHexes.empty() && renderData.hexGrid) {
+            _hexRenderer.renderHexOverlay(target, view, *renderData.hexGrid, renderData.toolPreview->markHexes,
+                renderData.toolPreview->markColor);
+        }
     }
 
     // Outlines draw on top of roofs so a roof above a selected wall can't clip them; the edge

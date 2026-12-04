@@ -283,6 +283,12 @@ sf::Keyboard::Key SFMLWidget::convertQtKeyToSf(int qtKey) const {
     switch (qtKey) {
         case Qt::Key_Escape:
             return Key::Escape;
+        case Qt::Key_BracketLeft:
+        case Qt::Key_BraceLeft: // Shift+[ on a US keyboard
+            return Key::LBracket;
+        case Qt::Key_BracketRight:
+        case Qt::Key_BraceRight:
+            return Key::RBracket;
         case Qt::Key_Tab:
             return Key::Tab;
         case Qt::Key_Backspace:

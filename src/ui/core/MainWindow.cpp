@@ -27,7 +27,10 @@
 #include "ui/tools/ExitGridPlacementManager.h"
 #include "ui/tools/BlackEdgeTool.h"
 #include "ui/tools/EraseTilesTool.h"
+#include "ui/tools/EraserBrushTool.h"
 #include "ui/tools/FillBrushTool.h"
+#include "ui/tools/RoadBrushTool.h"
+#include "ui/tools/SprayTool.h"
 #include "util/Constants.h"
 #include "ui/dialogs/SettingsDialog.h"
 #include "ui/dialogs/AboutDialog.h"
@@ -64,6 +67,7 @@
 #include "editor/Object.h"
 #include "ui/IconHelper.h"
 
+#include <array>
 #include <chrono>
 #include <functional>
 
@@ -1076,6 +1080,41 @@ void MainWindow::setupToolModeActions() {
         applyEraseTilesTool(checked);
     });
 
+    // Brushes, after the FOnline mapper's: Road lays Fallout 2's road and joins it to road already there,
+    // Spray scatters the object palette's piece, Eraser removes what is shown under it. [ and ] size them.
+    _brushAction = _mainToolBar->addAction(createIcon(":/icons/actions/paint.svg"), "Road Brush");
+    _brushAction->setStatusTip("Drag to lay road, spray the palette's piece, or erase what is shown (one stroke is one undo step)");
+    _brushAction->setCheckable(true);
+    _brushMenu = new QMenu(this);
+    const std::array<std::pair<const char*, std::string_view>, 3> brushes = { {
+        { "Road Brush", RoadBrushTool::ID },
+        { "Spray", SprayTool::ID },
+        { "Eraser Brush", EraserBrushTool::ID },
+    } };
+    for (const auto& [label, toolId] : brushes) {
+        QAction* action = _brushMenu->addAction(
+            createIcon(toolId == EraserBrushTool::ID ? ":/icons/actions/eraser.svg" : ":/icons/actions/paint.svg"), label);
+        action->setCheckable(true);
+        action->setChecked(toolId == RoadBrushTool::ID);
+        action->setData(QString::fromUtf8(toolId.data(), static_cast<qsizetype>(toolId.size())));
+        connect(action, &QAction::triggered, this, [this, action]() {
+            for (QAction* item : _brushMenu->actions()) {
+                const QSignalBlocker block(item);
+                item->setChecked(item == action);
+            }
+            const QSignalBlocker buttonBlock(_brushAction);
+            _brushAction->setChecked(true);
+            applyBrushTool(true);
+        });
+    }
+    _brushAction->setMenu(_brushMenu);
+    if (auto* toolButton = qobject_cast<QToolButton*>(_mainToolBar->widgetForAction(_brushAction))) {
+        toolButton->setPopupMode(QToolButton::MenuButtonPopup);
+    }
+    connect(_brushAction, &QAction::triggered, this, [this](bool checked) {
+        applyBrushTool(checked);
+    });
+
     // Unified Add/Remove Blocker tool: one checkable button plus a dropdown choosing which of
     // the four registered blocker tools it activates, mirroring the Exit-Grids button above.
     _blockerAction = _mainToolBar->addAction(createIcon(":/icons/actions/add-wall-blocker.svg"), "Add Wall Blocker");
@@ -1173,6 +1212,53 @@ void MainWindow::applyEraseTilesTool(bool checked) {
     }
     _eraseTilesAction->setText(roof ? "Erase Roof" : "Erase Floor");
     updateModeDisplay(roof ? "Mode: Erase roof" : "Mode: Erase floor", ":/icons/actions/eraser.svg");
+}
+
+void MainWindow::applyBrushTool(bool checked) {
+    if (!_currentEditorWidget) {
+        return;
+    }
+    if (!checked) {
+        _currentEditorWidget->setMode(EditorMode::Select);
+        return;
+    }
+    QString toolId = QString::fromUtf8(RoadBrushTool::ID.data(), static_cast<qsizetype>(RoadBrushTool::ID.size()));
+    QString label = QStringLiteral("Road Brush");
+    for (const QAction* item : _brushMenu->actions()) {
+        if (item->isChecked()) {
+            toolId = item->data().toString();
+            label = item->text();
+            break;
+        }
+    }
+    bool ok = false;
+    if (toolId == QLatin1String(SprayTool::ID.data(), static_cast<qsizetype>(SprayTool::ID.size()))) {
+        // the object palette's piece; another game's piece comes into the mod first, by placing one
+        const ObjectInfo* info = _objectPalettePanel && _objectPalettePanel->hasSelectedObject()
+            ? _objectPalettePanel->getObjectInfo(_objectPalettePanel->getSelectedObjectIndex(), _objectPalettePanel->getCurrentCategory())
+            : nullptr;
+        if (!info || !info->pro) {
+            statusBar()->showMessage(QStringLiteral("Spray: pick a piece in the Object Palette first"), 6000);
+        } else if (!info->sourceGame.isEmpty()) {
+            statusBar()->showMessage(QStringLiteral("Spray: that piece is another game's. Drop one on the map to bring it in, then spray it"), 8000);
+        } else {
+            ok = _currentEditorWidget->activateSprayTool(static_cast<uint32_t>(info->pro->header.PID));
+        }
+    } else if (toolId == QLatin1String(EraserBrushTool::ID.data(), static_cast<qsizetype>(EraserBrushTool::ID.size()))) {
+        ok = _currentEditorWidget->activateEraserBrush();
+    } else {
+        ok = _currentEditorWidget->activateRoadBrush();
+    }
+    if (!ok) {
+        const QSignalBlocker blocker(_brushAction);
+        _brushAction->setChecked(false);
+        return;
+    }
+    _brushAction->setText(label);
+    updateModeDisplay(QStringLiteral("Mode: ") + label,
+        toolId == QLatin1String(EraserBrushTool::ID.data(), static_cast<qsizetype>(EraserBrushTool::ID.size()))
+            ? ":/icons/actions/eraser.svg"
+            : ":/icons/actions/paint.svg");
 }
 
 void MainWindow::applyBlockerTool(bool checked) {
@@ -1276,6 +1362,27 @@ void MainWindow::syncToolModeActions(EditorMode mode) {
             for (QAction* item : _eraseTilesMenu->actions()) {
                 const QSignalBlocker itemBlocker(item);
                 item->setChecked(item->data().toBool() == roof);
+            }
+        }
+    }
+    // The Brushes button is checked while any of its three brushes runs; its text and dropdown show which.
+    if (_brushAction) {
+        const QString activeId = (mode == EditorMode::PluginTool && _currentEditorWidget)
+            ? QString::fromStdString(_currentEditorWidget->activeToolId())
+            : QString();
+        QAction* shown = nullptr;
+        for (QAction* item : _brushMenu->actions()) {
+            if (!activeId.isEmpty() && item->data().toString() == activeId) {
+                shown = item;
+            }
+        }
+        const QSignalBlocker blocker(_brushAction);
+        _brushAction->setChecked(shown != nullptr);
+        if (shown) {
+            _brushAction->setText(shown->text());
+            for (QAction* item : _brushMenu->actions()) {
+                const QSignalBlocker itemBlocker(item);
+                item->setChecked(item == shown);
             }
         }
     }
@@ -2192,6 +2299,18 @@ void MainWindow::connectPanelSignals() {
     }
 
     // TilePalettePanel signals → current editor widget
+    if (_objectPalettePanel) {
+        // picking another piece while the spray runs sprays that one
+        connect(_objectPalettePanel, &ObjectPalettePanel::objectSelected, this, [this](int objectIndex, ObjectCategory category) {
+            if (!_currentEditorWidget || _currentEditorWidget->activeToolId() != SprayTool::ID) {
+                return;
+            }
+            const ObjectInfo* info = _objectPalettePanel->getObjectInfo(objectIndex, category);
+            if (info && info->pro && info->sourceGame.isEmpty()) {
+                _currentEditorWidget->activateSprayTool(static_cast<uint32_t>(info->pro->header.PID));
+            }
+        });
+    }
     if (_tilePalettePanel) {
         connect(_tilePalettePanel, &TilePalettePanel::tileSelected,
             this, [this](int tileIndex, bool isRoof) {
