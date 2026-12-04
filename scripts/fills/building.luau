@@ -4344,7 +4344,7 @@ local SETS = {
         },
         roof = {
           family = "ruf",
-          box = { 0, -1, 1, 1 },
+          box = { 0, -1, 1, 0 },
           grid = {
             { "ruf1001", "ruf1000", "ruf1001", "ruf1000", "ruf1001", "ruf1000", "ruf1001", "ruf1000" },
             { "ruf1000", "ruf2002", "ruf2001", "ruf2001", "ruf2001", "ruf2000", "ruf1000", "ruf1001" },
@@ -4354,7 +4354,6 @@ local SETS = {
             { "ruf1000", "ruf2002", "ruf2000", "ruf1001", "ruf1000", "ruf1001", "ruf1000", "ruf1001" },
             { "ruf1001", "ruf2005", "ruf2003", "ruf1000", "ruf1001", "ruf1000", "ruf1001", "ruf1000" },
             { "ruf1000", "ruf2008", "ruf2006", "ruf1001", "ruf1000", "ruf1001", "ruf1000", "ruf1001" },
-            { "ruf4000", "ruf3001", "ruf3000", "ruf3001", "ruf3000", "ruf3001", "ruf3000", "ruf3001" },
           },
         },
       },
@@ -4816,7 +4815,7 @@ local SETS = {
         },
         roof = {
           family = "plk",
-          box = { 0, -1, 1, 1 },
+          box = { 0, -1, 1, 0 },
           grid = {
             { "plk4000", "plk2000", "plk1000", "plk3000", "plk2000", "plk1000" },
             { "plk3000", "plk3000", "plk1000", "plk3001", "plk2000", "plk1000" },
@@ -4824,9 +4823,8 @@ local SETS = {
             { "plk1000", "plk4000", "plk1000", "plk1000", "plk2000", "plk1000" },
             { "plk1000", "plk1000", "plk3000", "plk1000", "plk2000", "plk1000" },
             { "plk1000", "plk1000", "plk3001", "plk5000", "plk6000", "plk5000" },
-            { "plk1000", "plk2000", "plk2000", ".", ".", "." },
-            { "plk1000", "plk2000", "plk2000", ".", ".", "." },
-            { "plk7000", "plk7000", "plk5000", ".", ".", "." },
+            { "plk1000", "plk2000", "plk2000", ".", ".", "tp028" },
+            { "plk1000", "plk2000", "plk2000", ".", ".", "tp029" },
           },
         },
       },
@@ -6508,9 +6506,8 @@ local SETS = {
         },
         roof = {
           family = "tp",
-          box = { -1, 0, -1, 1 },
+          box = { -1, 0, 0, 1 },
           grid = {
-            { ".", ".", ".", ".", "tp021", "tp021", "tp021", "tp021", "tp021", "tp021", "tp021", "tp021", "tp021", "tp021", "tp021", "tp021", "." },
             { "tp028", "tp024", "tp023", "tp024", "tp023", "tp027", "tp023", "tp027", "tp023", "tp027", "tp023", "tp027", "tp023", "tp027", "tp024", "tp023", "." },
             { "tp084", "tp083", "tp082", "tp081", "tp080", "tp079", "tp078", "tp079", "tp080", "tp081", "tp082", "tp081", "tp080", "tp079", "tp078", "tp077", "tp033" },
             { "tp092", "tp091", "tp090", "tp089", "tp088", "tp087", "tp086", "tp087", "tp088", "tp089", "tp090", "tp091", "tp090", "tp089", "tp088", "tp085", "tp033" },
@@ -7806,12 +7803,12 @@ local SETS = {
             { "tp030", "tp158", "tp155", "tp155", "tp155", "tp155", "tp155", "tp155", "tp155", "tp155", "tp155", "tp155", "tp155", "tp155", "tp155", "tp155", "tp160", "tp031" },
             { "tp029", "tp158", "tp156", "tp156", "tp156", "tp156", "tp156", "tp156", "tp156", "tp156", "tp156", "tp156", "tp156", "tp156", "tp154", "tp154", "tp160", "tp031" },
             { "tp030", "tp158", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp160", "tp031" },
-            { "tp029", "tp158", "tp154", "tp154", ".", ".", "tp153", ".", ".", "tp153", "tp154", "tp154", "tp154", "tp154", "tp154", "tp154", "tp160", "tp031" },
+            { "tp029", "tp158", "tp154", "tp154", "wroof14", "wroof13", "tp153", "wroof14", "wroof13", "tp153", "tp154", "tp154", "tp154", "tp154", "tp154", "tp154", "tp160", "tp031" },
             { "tp030", "tp158", "tp155", "tp155", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp155", "tp155", "tp155", "tp155", "tp154", "tp154", "tp160", "tp031" },
             { "tp029", "tp158", "tp155", "tp155", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp155", "tp155", "tp155", "tp155", "tp155", "tp155", "tp160", "tp031" },
             { "tp030", "tp158", "tp155", "tp155", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp155", "tp155", "tp155", "tp155", "tp154", "tp154", "tp160", "tp031" },
             { "tp029", "tp158", "tp156", "tp156", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp156", "tp156", "tp156", "tp156", "tp156", "tp156", "tp160", "tp031" },
-            { "tp030", "tp158", "tp155", "tp155", ".", ".", "tp153", ".", ".", "tp153", "tp153", "tp155", "tp155", "tp155", "tp155", "tp155", "tp160", "tp031" },
+            { "tp030", "tp158", "tp155", "tp155", "wroof14", "wroof13", "tp153", "wroof14", "wroof13", "tp153", "tp153", "tp155", "tp155", "tp155", "tp155", "tp155", "tp160", "tp031" },
             { "tp029", "tp158", "tp154", "tp154", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp154", "tp154", "tp154", "tp154", "tp154", "tp154", "tp160", "tp031" },
             { "tp030", "tp158", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp153", "tp154", "tp154", "tp154", "tp160", "tp031" },
             { "tp029", "tp158", "tp154", "tp154", "tp154", "tp154", "tp154", "tp154", "tp154", "tp154", "tp154", "tp154", "tp154", "tp154", "tp154", "tp154", "tp160", "tp031" },
@@ -9355,17 +9352,17 @@ local SETS = {
         },
         roof = {
           family = "tp",
-          box = { -1, -1, 0, 0 },
+          box = { 0, -1, 0, 0 },
           grid = {
-            { "tp076", "tp020", "tp019", "tp024", "tp023", "tp020", "tp019", "tp024", "tp023", "tp019", "tp069" },
-            { "tp100", "tp083", "tp082", "tp081", "tp080", "tp082", "tp081", "tp080", "tp079", "tp078", "tp077" },
-            { "tp100", "tp095", "tp094", "tp098", "tp097", "tp099", "tp098", "tp097", "tp096", "tp095", "tp085" },
-            { "tp100", "tp096", "tp095", "tp099", "tp098", "tp094", "tp095", "tp096", "tp097", "tp095", "tp190" },
-            { "tp092", "tp097", "tp096", "tp098", "tp099", "tp096", "tp094", "tp094", "tp094", "tp096", "tp190" },
-            { "tp100", "tp098", "tp097", "tp097", "tp095", "tp094", "tp094", "tp095", "tp095", "tp097", "tp085" },
-            { "tp092", "tp099", "tp098", "tp097", "tp096", "tp095", "tp095", "tp096", "tp096", "tp098", "tp188" },
-            { "tp100", "tp098", "tp097", "tp096", "tp107", "tp094", "tp097", "tp097", "tp097", "tp099", "tp189" },
-            { "tp116", "tp114", "tp110", "tp111", "tp112", "tp113", "tp112", "tp115", "tp114", "tp115", "tp109" },
+            { "tp020", "tp019", "tp024", "tp023", "tp020", "tp019", "tp024", "tp023", "tp019", "tp069" },
+            { "tp083", "tp082", "tp081", "tp080", "tp082", "tp081", "tp080", "tp079", "tp078", "tp077" },
+            { "tp095", "tp094", "tp098", "tp097", "tp099", "tp098", "tp097", "tp096", "tp095", "tp085" },
+            { "tp096", "tp095", "tp099", "tp098", "tp094", "tp095", "tp096", "tp097", "tp095", "tp190" },
+            { "tp097", "tp096", "tp098", "tp099", "tp096", "tp094", "tp094", "tp094", "tp096", "tp190" },
+            { "tp098", "tp097", "tp097", "tp095", "tp094", "tp094", "tp095", "tp095", "tp097", "tp085" },
+            { "tp099", "tp098", "tp097", "tp096", "tp095", "tp095", "tp096", "tp096", "tp098", "tp188" },
+            { "tp098", "tp097", "tp096", "tp107", "tp094", "tp097", "tp097", "tp097", "tp099", "tp189" },
+            { "tp114", "tp110", "tp111", "tp112", "tp113", "tp112", "tp115", "tp114", "tp115", "tp109" },
           },
         },
       },
@@ -14430,9 +14427,14 @@ if not xa or xb - xa < 6 or yb - ya < 6 then
     error("select an area at least 7 hexes each way for a building")
 end
 -- the left edge on a column of the same parity as the original's: Fallout 2's odd columns sit half a hex lower
--- than its even ones, so a building moved by an odd number of columns no longer meets itself
+-- than its even ones, so a building moved by an odd number of columns no longer meets itself; and the top on a row of
+-- the same parity, since two rows of hexes make one row of roof squares: moved by an odd number of rows, its roof
+-- would sit a row off its walls
 if (xa - T.x0) % 2 ~= 0 then
     xa += 1
+end
+if (ya - T.y0) % 2 ~= 0 then
+    ya += 1
 end
 
 -- Each wall of the building is a line: E the column at the box's smallest x (and the hex either side), W its largest,
