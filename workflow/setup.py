@@ -4,7 +4,7 @@ setup.py - one-time setup for the map workflow. Run it, answer a few questions.
 
     python setup.py                       interactive: finds your games, asks about the rest
     python setup.py --yes                 take every default, ask nothing
-    python setup.py --build-base          also copy Fallout 2 + RPU into workflow/base (1.2 GB)
+    python setup.py --build-base          also copy Fallout 2 (+ RPU if installed) into workflow/base (1.2 GB)
 
 Everything it decides is written to workflow/config.json, a small text file you can read and
 edit. Nothing in any game install is ever written to: games are only read, and the one thing
@@ -291,9 +291,9 @@ def main() -> int:
     if fo2:
         cfg["fallout2"] = str(fo2)
         if not (fo2 / "mods" / "rpu.dat").is_file():
-            say("  ! mods\\rpu.dat is missing. The tools expect the Restoration Project Unofficial\n"
-                "    (it carries the 4077-entry tile list and the map fixes). Install it into Fallout 2\n"
-                "    first: https://github.com/BGforge/fallout2-rpu  - then run setup again.")
+            say("  Note: the Restoration Project Unofficial is not installed (no mods\\rpu.dat). Everything\n"
+                "    works on plain Fallout 2. Maps and stamps made with the Restoration Project's art show that\n"
+                "    art only where it is installed: https://github.com/BGforgeNet/Fallout2_Restoration_Project")
     else:
         say("  Fallout 2 not set. The workflow needs it; everything else is optional.")
 

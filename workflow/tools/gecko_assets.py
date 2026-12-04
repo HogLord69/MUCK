@@ -455,7 +455,8 @@ def missing_working_copy() -> dict | None:
             "setup": str(setup) if setup.is_file() else "",
             "error": f"The map tools have no working copy of Fallout 2 yet ({base}): they read the game from it "
                      f"and put new pieces into it. Make it once with: python setup.py --build-base (in "
-                     f"{ROOT}), giving it your Fallout 2 folder with the Restoration Project Unofficial in it."}
+                     f"{ROOT}), giving it your Fallout 2 folder (the Restoration Project Unofficial in it, if "
+                     f"you have it)."}
 
 
 def cmd_info(_args) -> dict:
@@ -1193,8 +1194,8 @@ def critter_env() -> dict:
     if (base / "master.dat").is_file() and (base / "critter.dat").is_file():
         env["FALLOUT2_DIR"] = str(base)
     flamer = base / "mods" / "rpu_extended_flamer.dat"
-    if flamer.is_file():
-        env["FLAMER_DAT"] = str(flamer)
+    # the Restoration Project's longer flame where it is installed; empty: Fallout 2's own (orig.py)
+    env["FLAMER_DAT"] = str(flamer) if flamer.is_file() else ""
     env["CRITTER_MOD_ROOT"] = str(ROOT)
     return env
 
@@ -1208,10 +1209,10 @@ def critter_problem() -> str | None:
         return f"Make Critter needs Blender 4.4, which isn't in the critter kit or at {CRITTER_BLENDER}."
     # Fallout 2's own sprites are what a new critter is timed, coloured and (its burnt deaths) finished from
     base = working_copy()
-    lacking = [f for f in ("master.dat", "critter.dat", "mods/rpu_extended_flamer.dat") if not (base / f).is_file()]
+    lacking = [f for f in ("master.dat", "critter.dat") if not (base / f).is_file()]
     if lacking:
         return (f"Make Critter reads Fallout 2's own sprites from the working copy of the game ({base}), which "
-                f"lacks {', '.join(lacking)}. It needs Fallout 2 with the Restoration Project installed.")
+                f"lacks {', '.join(lacking)}.")
     return None
 
 
