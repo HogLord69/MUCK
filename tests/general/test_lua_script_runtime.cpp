@@ -245,13 +245,14 @@ TEST_CASE("The Building fill copies a Fallout 2 building piece for piece and str
     buffer << file.rdbuf();
     const std::string source = buffer.str();
 
-    const auto build = [&source](const std::string& x1, const std::string& y1, pattern::FillPlan& plan) {
+    const auto build = [&source](const std::string& x1, const std::string& y1, pattern::FillPlan& plan,
+                           const std::string& variant = "1") {
         ControllerFixture fx;
         MapScriptApi api(fx.resources, fx.hexgrid, fx.controller, *fx.map, ELEV, /*buildSprites*/ false);
         api.setPlanSink(&plan);
         LuaScriptRuntime rt;
         return rt.run(source, api, fx.controller, "building",
-            { { "style", "Plank shack" }, { "variant", "1" }, { "roof", "Off" }, { "x0", "90" }, { "y0", "90" },
+            { { "style", "Plank shack" }, { "variant", variant }, { "roof", "Off" }, { "x0", "90" }, { "y0", "90" },
                 { "x1", x1 }, { "y1", y1 } });
     };
 
@@ -274,6 +275,15 @@ TEST_CASE("The Building fill copies a Fallout 2 building piece for piece and str
     pattern::FillPlan bigger;
     REQUIRE(build("130", "130", bigger).ok);
     CHECK(bigger.objects.size() > own.objects.size()); // its plain walls repeated
+
+    // an L-shaped building (variant 4, from broken2) is not a plain rectangle: stretched, its inner corner would be
+    // left behind, so it keeps its own size
+    pattern::FillPlan ownL;
+    pattern::FillPlan biggerL;
+    REQUIRE(build("97", "97", ownL, "4").ok);
+    REQUIRE(build("130", "130", biggerL, "4").ok);
+    REQUIRE_FALSE(ownL.objects.empty());
+    CHECK(biggerL.objects.size() == ownL.objects.size());
 
     pattern::FillPlan tooSmall;
     const auto small = build("93", "93", tooSmall);

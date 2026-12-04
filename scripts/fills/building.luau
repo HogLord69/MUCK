@@ -2723,7 +2723,23 @@ local SETS = {
             r = 0,
           },
         },
-        roof = "None",
+        roof = {
+          family = "plk",
+          box = { 0, -1, 1, 1 },
+          grid = {
+            { "plk2000", "plk2000", "plk1000", "plk2000", "plk2000", "plk2000", "plk1000", "plk2000", "plk2000" },
+            { "plk2000", "plk1000", "plk2000", "plk4000", "plk2000", "plk1000", "plk2000", "plk2000", "plk1000" },
+            { "plk1000", "plk2000", "plk2000", "plk1000", "plk2000", "plk3000", "plk2000", "plk1000", "plk2000" },
+            { "plk2000", "plk2000", "plk1000", "plk2000", "plk2000", "plk3001", "plk1000", "plk2000", "plk2000" },
+            { "plk2000", "plk1000", "plk2000", "plk2000", "plk1000", "plk2000", "plk2000", "plk1000", "plk2000" },
+            { "plk2000", "plk2000", "plk1000", "plk2000", "plk2000", "plk1000", "plk2000", "plk2000", "plk2000" },
+            { "plk1000", "plk2000", "plk2000", "plk1000", "plk2000", "plk2000", "plk2000", "plk2000", "plk1000" },
+            { "plk2000", "plk2000", "plk1000", "plk2000", "plk4000", "plk2000", "plk1000", "plk2000", "plk2000" },
+            { "plk2000", "plk1000", "plk2000", "plk2000", "plk2000", "plk1000", "plk2000", "plk1000", "plk2000" },
+            { "plk2000", "plk2000", "plk2000", "plk1000", "plk2000", "plk2000", "plk2000", "plk2000", "plk1000" },
+            { "plk7000", "plk6000", "plk5000", "plk6000", "plk5000", "plk6000", "plk5000", "plk6000", "plk5000" },
+          },
+        },
       },
       {
         map = "redment",
@@ -4798,7 +4814,21 @@ local SETS = {
             r = 0,
           },
         },
-        roof = "None",
+        roof = {
+          family = "plk",
+          box = { 0, -1, 1, 1 },
+          grid = {
+            { "plk4000", "plk2000", "plk1000", "plk3000", "plk2000", "plk1000" },
+            { "plk3000", "plk3000", "plk1000", "plk3001", "plk2000", "plk1000" },
+            { "plk1000", "plk3001", "plk1000", "plk4000", "plk2000", "plk1000" },
+            { "plk1000", "plk4000", "plk1000", "plk1000", "plk2000", "plk1000" },
+            { "plk1000", "plk1000", "plk3000", "plk1000", "plk2000", "plk1000" },
+            { "plk1000", "plk1000", "plk3001", "plk5000", "plk6000", "plk5000" },
+            { "plk1000", "plk2000", "plk2000", ".", ".", "." },
+            { "plk1000", "plk2000", "plk2000", ".", ".", "." },
+            { "plk7000", "plk7000", "plk5000", ".", ".", "." },
+          },
+        },
       },
       {
         map = "vctyctyd",
@@ -5528,7 +5558,20 @@ local SETS = {
             r = 0,
           },
         },
-        roof = "None",
+        roof = {
+          family = "plk",
+          box = { 0, -1, 1, 1 },
+          grid = {
+            { "plk2000", "plk2000", "plk1000", "plk2000", "plk2000", "plk1000", "plk2000", "plk2000" },
+            { "plk2000", "plk1000", "plk2000", "plk4000", "plk2000", "plk2000", "plk3000", "plk1000" },
+            { "plk1000", "plk2000", "plk2000", "plk2000", "plk1000", "plk2000", "plk3001", "plk2000" },
+            { "plk2000", "plk2000", "plk1000", "plk2000", "plk2000", "plk1000", "plk2000", "plk2000" },
+            { "plk7000", "plk2000", "plk2000", "plk1000", "plk2000", "plk2000", "plk2000", "plk1000" },
+            { ".", "plk2000", "plk2000", "plk2000", "plk2000", "plk1000", "plk2000", "plk2000" },
+            { ".", "plk2000", "plk1000", "plk2000", "plk1000", "plk2000", "plk4000", "plk2000" },
+            { ".", "plk7000", "plk6000", "plk5000", "plk6000", "plk5000", "plk6000", "plk5000" },
+          },
+        },
       },
     },
   },
@@ -10078,7 +10121,21 @@ local SETS = {
             r = 0,
           },
         },
-        roof = "None",
+        roof = {
+          family = "grof",
+          box = { 0, -1, 1, 0 },
+          grid = {
+            { "grof032", "grof032", "grof032", "grof032", "grof032", "grof032", "grof032", "grof032", "grof032" },
+            { "grof031", "grof031", "grof031", "grof031", "grof031", "grof031", "grof031", "grof031", "grof031" },
+            { "grof030", "grof030", "grof030", "grof030", "grof030", "grof030", "grof030", "grof030", "grof030" },
+            { "grof034", "grof034", "grof030", "grof034", "grof034", "grof034", "grof034", "grof034", "grof034" },
+            { "grof033", "grof033", "grof033", "grof033", "grof033", "grof033", "grof033", "grof033", "grof033" },
+            { "grof032", "grof032", "grof032", "grof032", "grof032", "grof032", "grof032", "grof032", "grof032" },
+            { "grof031", "grof031", "grof031", "grof031", "grof031", "grof031", "grof031", "grof031", "grof031" },
+            { "grof030", "grof030", "grof030", "grof030", "grof030", "grof030", "grof030", "grof030", "grof030" },
+            { "grof027", "grof027", "grof027", "grof027", "grof027", "grof027", "grof027", "grof027", "grof027" },
+          },
+        },
       },
       {
         map = "kladwtwn",
@@ -10792,7 +10849,17 @@ local SETS = {
             r = 0,
           },
         },
-        roof = "None",
+        roof = {
+          family = "enfl",
+          box = { 0, -1, 1, 0 },
+          grid = {
+            { "enfl047", "enfl045", "enfl047", "enfl045", "enfl047", "enfl045", "enfl047", "enfl045", "enfl047", "enfl045" },
+            { "enfl046", "enfl047", "enfl046", "enfl047", "enfl046", "enfl047", "enfl046", "enfl047", "enfl046", "enfl047" },
+            { "enfl047", "enfl045", "enfl047", "enfl045", "enfl047", "enfl045", "enfl047", "enfl045", "enfl047", "enfl045" },
+            { "enfl046", "enfl047", "enfl046", "enfl047", "enfl046", "enfl047", "enfl046", "enfl047", "enfl046", "enfl047" },
+            { "enfl047", "enfl045", "enfl047", "enfl045", "enfl047", "enfl045", "enfl047", "enfl045", "enfl047", "enfl045" },
+          },
+        },
       },
     },
   },
@@ -14469,8 +14536,29 @@ local function axis(lines, want, w, step)
     return delta, maps
 end
 
-local dx, xmaps = axis({ "N", "S" }, xb - xa, T.w, 2)
-local dy, ymaps = axis({ "E", "W" }, yb - ya, T.h, 1)
+-- Only a plain rectangle stretches: each of its four walls runs (doorways and blockers included) along most of
+-- its side. An L-shaped building's inner corner is inside walls, which a stretch would leave behind.
+local function fullLine(line, length)
+    local seen, n = {}, 0
+    for _, o in ipairs(T.objects) do
+        if lineOf(o) == line then
+            local at = (line == "N" or line == "S") and o.dx or o.dy
+            if not seen[at] then
+                seen[at] = true
+                n += 1
+            end
+        end
+    end
+    return n >= 0.65 * (length + 1)
+end
+local plain = fullLine("N", T.w) and fullLine("S", T.w) and fullLine("E", T.h) and fullLine("W", T.h)
+local dx, xmaps, dy, ymaps = 0, {}, 0, {}
+if plain then
+    dx, xmaps = axis({ "N", "S" }, xb - xa, T.w, 2)
+    dy, ymaps = axis({ "E", "W" }, yb - ya, T.h, 1)
+elseif xb - xa > T.w or yb - ya > T.h then
+    print("this building is not a plain rectangle: it keeps its own size")
+end
 local nx, ny = T.w + dx, T.h + dy
 xb, yb = xa + nx, ya + ny
 print(("walls on hexes %d..%d across, %d..%d down"):format(xa, xb, ya, yb))
