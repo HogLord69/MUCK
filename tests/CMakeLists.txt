@@ -66,6 +66,7 @@ add_executable(general_tests
     general/test_floor_synth.cpp
     general/test_map_script_api.cpp
     general/test_map_completeness.cpp
+    general/test_unseen_tiles.cpp
     general/test_resource_repository.cpp
     general/test_script_names.cpp
     general/test_script_source_locator.cpp

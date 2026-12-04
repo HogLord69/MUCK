@@ -20,11 +20,14 @@ python foc.py
 |---|---|
 | **Windows 10 or 11** | gecko and the game are Windows programs |
 | **Fallout 2** (GOG or Steam) | your own copy. Nothing from the game is in this repo |
-| **[Restoration Project Unofficial](https://github.com/BGforge/fallout2-rpu)** installed into it | the tools expect its tile list and map fixes (`mods\rpu.dat`) |
 | **gecko** | the zip from [Releases](https://github.com/HogLord69/gecko/releases/latest). Unzip it into a new folder |
 | **Python 3.10+** | comes in the zip, with the packages the tools need (gecko's `python` folder). Building gecko yourself: [python.org](https://www.python.org/downloads/), tick "Add python.exe to PATH" |
 
-**Optional:** any other Fallout-engine games you own, to borrow buildings from. Setup finds
+**Optional:** the [Restoration Project Unofficial](https://github.com/BGforgeNet/Fallout2_Restoration_Project)
+installed into your Fallout 2 (`mods\rpu.dat`). Everything works on plain Fallout 2; with it, maps
+and stamps made with its art show that art, and the working copy takes it along.
+
+Also optional: any other Fallout-engine games you own, to borrow buildings from. Setup finds
 Fallout 1, Fallout: Sonora, Fallout: Nevada, Nevada Mod (Extended), Olympus 2207, Fallout 1.5:
 Resurrection, Story of the Jackal and Fallout: Yesterday by themselves; any other game or mod
 (Et Tu, say) it takes by its folder: give the folder when it asks for another game, or run
@@ -39,10 +42,10 @@ Game list (object palette) and in **File > Browse Maps**, and gets a launcher in
    stamps and this `workflow` folder in one download. Unzip it into a new folder. (Or clone
    this repo, if you build gecko yourself.)
 2. Run `gecko.exe` and give it your Fallout 2 folder when Preferences asks. The first time
-   a tool needs it, gecko offers to make the **working copy**: a copy of Fallout 2 + RPU in
-   `workflow\base` (about 1.2 GB). Your real install is only read, and the copy step
-   re-counts it afterwards and stops if anything changed. Once it's made, gecko offers to
-   read the game from it, with RPU.
+   a tool needs it, gecko offers to make the **working copy**: a copy of your Fallout 2 (with
+   the Restoration Project, where it is installed) in `workflow\base` (about 1.2 GB). Your
+   real install is only read, and the copy step re-counts it afterwards and stops if anything
+   changed. Once it's made, gecko offers to read the game from it.
 3. For other games to borrow from, double-click `Set up other games.bat` beside `gecko.exe`.
    It finds your games (press Enter to accept what it finds, or type a folder) and asks
    where `gecko.exe` is.

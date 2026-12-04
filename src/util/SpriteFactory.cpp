@@ -5,6 +5,8 @@
 #include "format/lst/Lst.h"
 #include "format/map/Map.h"
 
+#include <spdlog/spdlog.h>
+
 namespace geck {
 
 sf::Sprite SpriteFactory::createTileSprite(
@@ -29,18 +31,34 @@ sf::Sprite SpriteFactory::createEmptyTileSprite(
     return createTileSprite(resources, BLANK_TILE_PATH, screenPos, yOffset, color);
 }
 
+std::optional<std::string> SpriteFactory::drawableTilePath(resource::GameResources& resources, uint16_t tileId) {
+    if (tileId == Map::EMPTY_TILE) {
+        return std::nullopt;
+    }
+    const auto* lst = resources.repository().load<Lst>("art/tiles/tiles.lst");
+    if (lst == nullptr || tileId >= lst->list().size()) {
+        return std::nullopt;
+    }
+    std::string path = TILES_PATH_PREFIX + lst->list()[tileId];
+    try {
+        (void)resources.textures().get(path);
+    } catch (const std::exception& e) {
+        spdlog::debug("SpriteFactory: tile {} ({}) has no art here: {}", tileId, path, e.what());
+        return std::nullopt;
+    }
+    return path;
+}
+
 sf::Sprite SpriteFactory::createFloorTileSprite(
     resource::GameResources& resources,
     uint16_t tileId,
     const ScreenPosition& screenPos) {
 
-    if (tileId == Map::EMPTY_TILE) {
+    const auto path = drawableTilePath(resources, tileId);
+    if (!path) {
         return createEmptyTileSprite(resources, screenPos);
     }
-
-    const auto* lst = resources.repository().load<Lst>("art/tiles/tiles.lst");
-    const std::string texturePath = TILES_PATH_PREFIX + lst->at(tileId);
-    return createTileSprite(resources, texturePath, screenPos);
+    return createTileSprite(resources, *path, screenPos);
 }
 
 sf::Sprite SpriteFactory::createRoofTileSprite(
@@ -48,13 +66,11 @@ sf::Sprite SpriteFactory::createRoofTileSprite(
     uint16_t tileId,
     const ScreenPosition& screenPos) {
 
-    if (tileId == Map::EMPTY_TILE) {
+    const auto path = drawableTilePath(resources, tileId);
+    if (!path) {
         return createEmptyTileSprite(resources, screenPos, ROOF_OFFSET, TileColors::transparent());
     }
-
-    const auto* lst = resources.repository().load<Lst>("art/tiles/tiles.lst");
-    const std::string texturePath = TILES_PATH_PREFIX + lst->at(tileId);
-    return createTileSprite(resources, texturePath, screenPos, ROOF_OFFSET);
+    return createTileSprite(resources, *path, screenPos, ROOF_OFFSET);
 }
 
 } // namespace geck

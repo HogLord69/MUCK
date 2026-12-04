@@ -19,10 +19,15 @@ layout.
 Only one gecko can run at a time, because they all share one settings file. Close the
 other window first.
 
-**gecko crashes loading a map ("invalid vector subscript").**
-gecko is missing `rpu.dat`. Fallout 2's own tile list has 3102 entries and RPU's has 4077,
-so a map that uses a tile above 3101 crashes gecko without RPU, while the game runs it
-fine. `python foc.py edit` mounts RPU and its add-ons in the game's own order.
+**A map's floor has empty squares, or the map won't open ("its object tail length is unknown").**
+The map was made with the Restoration Project Unofficial (RPU), which your Fallout 2 doesn't
+have. Fallout 2's own tile list has 3102 entries and RPU's has 4077: the squares that use
+RPU's tiles are left empty, as the game leaves them, and keep their numbers. A map that holds
+RPU's own items or scenery can't be read at all, because a map file only says how long such an
+object's record is through its proto. Install RPU into your Fallout 2 (`mods\rpu.dat`), then
+copy your Fallout 2's `mods` folder into `workflow\base`, or delete `workflow\base` and let
+gecko make the working copy again. `python foc.py edit` mounts RPU and its add-ons in the
+game's own order.
 
 **A total conversion won't open: "LST file contains non-text data".**
 That game's `.lst` files have Cyrillic comments in them. The launchers fix this on the fly

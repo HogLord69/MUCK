@@ -4,7 +4,6 @@
 #include "editor/Object.h"
 #include "editor/helper/ObjectQueries.h"
 #include "format/frm/Frm.h"
-#include "format/lst/Lst.h"
 #include "format/map/Map.h"
 #include "format/map/MapObject.h"
 #include "format/map/Tile.h"
@@ -216,7 +215,10 @@ void MapSpriteLoader::updateTileSprite(
     int tileId = isRoof ? tile.getRoof() : tile.getFloor();
     auto& sprites = isRoof ? roofSprites : floorSprites;
 
-    if (tileId == Map::EMPTY_TILE) {
+    // The empty tile, and one the mounted game can't draw (past the end of its tiles.lst, or no art), show as an
+    // empty square, as a whole map's load shows them (SpriteFactory::drawableTilePath)
+    const auto tilePath = SpriteFactory::drawableTilePath(_resources, static_cast<uint16_t>(tileId));
+    if (!tilePath) {
         auto screenPos = indexToScreenPosition(*tileIndex, isRoof);
         sprites[*tileIndex].setTexture(blankTexture());
         sprites[*tileIndex].setColor(TileColors::transparent());
@@ -226,14 +228,8 @@ void MapSpriteLoader::updateTileSprite(
     }
 
     try {
-        const auto* tileList = _resources.repository().find<Lst>("art/tiles/tiles.lst");
-        if (!tileList || tileId >= static_cast<int>(tileList->list().size())) {
-            return;
-        }
-
-        const std::string tileName = tileList->list()[tileId];
-        const std::string tilePath = "art/tiles/" + tileName;
-        const auto& texture = _resources.textures().get(tilePath);
+        const std::string& tileName = *tilePath;
+        const auto& texture = _resources.textures().get(*tilePath);
 
         sprites[*tileIndex].setTexture(texture);
         sprites[*tileIndex].setColor(sf::Color::White);
