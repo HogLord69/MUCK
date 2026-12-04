@@ -1,5 +1,6 @@
 #pragma once
 
+#include <SFML/Graphics/Color.hpp>
 #include <SFML/Graphics/Sprite.hpp>
 
 #include <cstdint>
@@ -31,9 +32,12 @@ struct ToolPreviewSpec {
     std::vector<Tile> floorTiles;
     std::vector<PlacedObject> objects;
     std::vector<Tile> roofTiles;
+    /// The hexes a brush covers (an eraser's or a spray's reach), drawn as tinted hexes over everything.
+    std::vector<int> markHexes;
+    bool markErase = false; ///< the marked hexes lose what is on them: red, else the editor's highlight
 
     [[nodiscard]] bool empty() const {
-        return floorTiles.empty() && objects.empty() && roofTiles.empty();
+        return floorTiles.empty() && objects.empty() && roofTiles.empty() && markHexes.empty();
     }
 };
 
@@ -46,9 +50,11 @@ struct ToolPreview {
     std::vector<std::shared_ptr<Object>> objects;
     std::vector<sf::Sprite> roofTiles;
     std::vector<sf::Sprite> overlay;
+    std::vector<int> markHexes; ///< drawn after the overlay, as tinted hexes
+    sf::Color markColor;
 
     [[nodiscard]] bool empty() const {
-        return floorTiles.empty() && objects.empty() && roofTiles.empty() && overlay.empty();
+        return floorTiles.empty() && objects.empty() && roofTiles.empty() && overlay.empty() && markHexes.empty();
     }
 
     void clear() {
@@ -56,6 +62,7 @@ struct ToolPreview {
         objects.clear();
         roofTiles.clear();
         overlay.clear();
+        markHexes.clear();
     }
 };
 

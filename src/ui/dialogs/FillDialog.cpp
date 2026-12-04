@@ -1,6 +1,8 @@
 #include "ui/dialogs/FillDialog.h"
 
 #include <QCheckBox>
+#include <QComboBox>
+#include <QSlider>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
@@ -101,8 +103,15 @@ void FillDialog::buildUi() {
     _summary = new QLabel(QStringLiteral("Select a fill script."), this);
     _summary->setWordWrap(true);
 
+    // the selected script's own controls (its `-- param:` and `-- choice:` lines)
+    _paramsBox = new QWidget(this);
+    _paramsBox->setObjectName(QStringLiteral("fillParams"));
+    _paramsForm = new QFormLayout(_paramsBox);
+    _paramsForm->setContentsMargins(0, 0, 0, 0);
+
     auto* controls = new QVBoxLayout; // NOSONAR: Qt owns this layout once it is added to the widget tree
     controls->addLayout(optionsForm);
+    controls->addWidget(_paramsBox);
     controls->addWidget(_summary);
     controls->addStretch(1);
 
@@ -165,7 +174,53 @@ void FillDialog::onScriptActivated(const QListWidgetItem* item) {
     }
     _scriptSource = file.readAll().toStdString();
     _selectedName = item->text();
+    buildParamControls();
     schedulePreview();
+}
+
+void FillDialog::buildParamControls() {
+    while (_paramsForm->rowCount() > 0) {
+        _paramsForm->removeRow(0);
+    }
+    _paramControls.clear();
+    for (const FillParam& param : parseFillParams(QString::fromStdString(_scriptSource))) {
+        ParamControl control{ param };
+        if (param.kind == FillParam::Kind::Slider) {
+            auto* row = new QWidget(_paramsBox);
+            auto* layout = new QHBoxLayout(row);
+            layout->setContentsMargins(0, 0, 0, 0);
+            control.slider = new QSlider(Qt::Horizontal, row);
+            control.slider->setObjectName(QStringLiteral("param_") + param.key);
+            control.slider->setRange(param.minimum, param.maximum);
+            control.slider->setValue(param.value);
+            auto* shown = new QLabel(QString::number(param.value), row);
+            shown->setMinimumWidth(32);
+            layout->addWidget(control.slider, 1);
+            layout->addWidget(shown);
+            connect(control.slider, &QSlider::valueChanged, this, [this, shown](int value) {
+                shown->setText(QString::number(value));
+                schedulePreview();
+            });
+            _paramsForm->addRow(param.label, row);
+        } else {
+            control.combo = new QComboBox(_paramsBox);
+            control.combo->setObjectName(QStringLiteral("param_") + param.key);
+            control.combo->addItems(param.choices);
+            connect(control.combo, &QComboBox::currentIndexChanged, this, &FillDialog::schedulePreview);
+            _paramsForm->addRow(param.label, control.combo);
+        }
+        _paramControls.push_back(control);
+    }
+}
+
+std::map<std::string, std::string> FillDialog::paramValues() const {
+    std::map<std::string, std::string> values;
+    for (const ParamControl& control : _paramControls) {
+        values[control.param.key.toStdString()] = control.slider
+            ? std::to_string(control.slider->value())
+            : control.combo->currentText().toStdString();
+    }
+    return values;
 }
 
 void FillDialog::onRandomizeSeed() {
@@ -199,7 +254,7 @@ void FillDialog::runPreview() {
 
 #ifdef GECK_SCRIPTING_ENABLED
     if (const ScriptResult result
-        = _editor->previewLuaFill(_area, _scriptSource, static_cast<uint32_t>(_seed->value()));
+        = _editor->previewLuaFill(_area, _scriptSource, static_cast<uint32_t>(_seed->value()), paramValues());
         !result.ok) {
         // previewLuaFill already posted the error to the status bar and cleared the ghost.
         _summary->setText(QStringLiteral("Script error: %1").arg(QString::fromStdString(result.error)));

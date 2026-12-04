@@ -146,6 +146,23 @@ The **Black Edge** tool lays Fallout 2's black map edge: click to start and at e
 
 **Erase Floor / Erase Roof** (one toolbar button; its arrow picks the layer) empty the floor or the roof of a square: click one, or drag to erase a path, as one undo step. The square under the cursor is marked red, over the roofs too. For a bigger area, select it and use **Edit > Erase Selected Floor** or **Erase Selected Roof**.
 
+### Road, Spray and Eraser brushes
+
+One toolbar button; its arrow picks the brush. Each stroke is one undo step, and **[** and **]** change the brush's size while it is in use.
+
+- **Road Brush** lays Fallout 2's road: drag, and every floor square the brush covers becomes road, with the asphalt meeting the dirt in Fallout 2's own edge, corner and bend tiles (road22 to road33, and road10, 13, 16 and 19 at the bends, the tiles Fallout 2's own maps lay there). Road already on the map is laid again where the new road meets it, so the two join, and a gap one square wide beside a stroke is filled, since no tile draws a road that narrow.
+- **Spray** scatters the piece picked in the Object Palette around the cursor: each dab puts a few copies on random hexes within its spread, and a hex that already holds something is passed over, so it never stacks. **[** and **]** change the spread, **Shift+[** and **Shift+]** how many each dab lays.
+- **Eraser Brush** removes the objects under a round brush, marked red under the cursor. It takes only what is shown: hide walls, critters or the other layers in the View menu and it leaves them alone.
+
+### Ground and buildings from Fill Selection
+
+**Edit > Fill Selection** runs a fill script over the selected area with a live preview, and a script can now ask for its own sliders and choices, shown in the dialog (a line `-- param: key | Label | min | max | default`, or `-- choice: key | Label | First; Second`, reaches the script as `args.key`). Two new fills use them:
+
+- **Desert (generated)** lays Fallout 2's desert ground with its edge tiles blended the way its own maps blend them, smooth and rough in patches, and scatters trees, rocks, brush, grass, cactus and junk in clumps; sliders set how much of each.
+- **Building** draws one of Fallout 2's own buildings over the selection, copied piece for piece from the map it stands in (wall pieces, blockers, doors and windows with their own art and facing, and its roof tile for tile): tents, plank shacks, brick, warehouses, fences, the military base and the vault, with several buildings of each. A larger selection stretches it by repeating a stretch of its own plain wall, so its doors, windows and corners come once and whole.
+
+Both also run from the command line, e.g. `gecko-cli map generate --script scripts/fills/building.luau --in in.map --out out.map --arg style="Plank shack" --arg x0=90 --arg y0=90 --arg x1=104 --arg y1=100 --data master.dat`.
+
 ### Selecting more than one thing
 
 **Shift+click** adds what is under the cursor to the selection, and takes it out again if it is already selected; **Shift+drag** adds everything in the box. Ctrl+click and Ctrl+drag take things out; Alt+click and Alt+drag only add.
@@ -173,4 +190,4 @@ It builds exactly as gecko does: see [gecko's README](https://github.com/JanSime
 
 ## Credits
 
-gecko is Jan Simek's, under the Apache 2.0 licence ([LICENSE](LICENSE)); this build's changes are under the same licence. Fallout is a trademark of Bethesda Softworks LLC. The stamps carry the credits of the games they were cut from. The Map Maker paints with the world map of *Fallout: Sonora* (2020-2021), the work of Alexander "BLACK DESIGNER" Poshelyuzhin, Alexander "Red888guns" Berezin and their team, used with their permission: credit them when you share a map made with it.
+gecko is Jan Simek's, under the Apache 2.0 licence ([LICENSE](LICENSE)); this build's changes are under the same licence. Fallout is a trademark of Bethesda Softworks LLC. The stamps carry the credits of the games they were cut from. The Map Maker paints with the world map of *Fallout: Sonora* (2020-2021), the work of Alexander "BLACK DESIGNER" Poshelyuzhin, Alexander "Red888guns" Berezin and their team, used with their permission: credit them when you share a map made with it. The road, spray and eraser brushes and the desert generator follow Lucek's brushes and MapGen for the FOnline mapper ([FOffline/FOnline-rev412-engine-mods](https://github.com/FOffline/FOnline-rev412-engine-mods)), which their author made free to use: the road brush's rules are ported from them, the rest is written afresh.

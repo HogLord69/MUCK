@@ -1,7 +1,9 @@
 #pragma once
 
 #include <SFML/Graphics.hpp>
+#include <cstdint>
 #include <memory>
+#include <string>
 
 #include "TilePlacementContext.h"
 
@@ -34,6 +36,9 @@ public:
     /// Empty one square's floor or roof on the elevation being edited (undoable). False when it was
     /// already empty or is off the map.
     bool eraseTile(int tileIndex, bool isRoof);
+    /// Lay one tile id on one square's floor or roof on the elevation being edited (undoable, under
+    /// @p description). False when the square already has it or is off the map.
+    bool setTile(int tileIndex, uint16_t tileId, bool isRoof, const std::string& description);
     /// Empty every selected square of one layer (floor, or roof) as one undo step, and drop those
     /// squares from the selection. Returns how many squares lost a tile.
     int eraseSelectedTiles(bool isRoof);
