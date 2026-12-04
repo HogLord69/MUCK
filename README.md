@@ -169,7 +169,7 @@ Both also run from the command line, e.g. `gecko-cli map generate --script scrip
 
 ### Plain Fallout 2 or the Restoration Project
 
-gecko and its tools work on plain Fallout 2, and on Fallout 2 with the [Restoration Project Unofficial](https://github.com/BGforgeNet/Fallout2_Restoration_Project). What can't work without it is its art: a map or stamp made with the Restoration Project's tiles and pieces shows a black floor and missing pieces on plain Fallout 2, and some of Fallout 2's own art as red "UNUSED ART" boxes, which is what plain Fallout 2 ships in the places the Restoration Project restores. gecko says so once when such a map opens, and the Pattern Library marks such stamps in orange and asks before placing one.
+gecko and its tools work on plain Fallout 2, and on Fallout 2 with the [Restoration Project Unofficial](https://github.com/BGforgeNet/Fallout2_Restoration_Project). What can't work without it is its art. A map that uses its floor and roof tiles opens on plain Fallout 2 with those squares empty, as the game itself leaves them, and keeps their numbers, so they draw again where the Restoration Project is installed. A map that holds its own items or scenery can't be opened without it at all: a map file only says how long such an object's record is through the object's proto. Some of Fallout 2's own art shows as red "UNUSED ART" boxes, which is what plain Fallout 2 ships in the places the Restoration Project restores. gecko says so once when such a map opens, and the Pattern Library marks stamps made with its pieces in orange and asks before placing one.
 
 ### Smaller changes
 
