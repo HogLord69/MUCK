@@ -429,7 +429,7 @@ def missing_packages() -> list[str]:
 # The working copy of Fallout 2 the tools read the game from and deploy into (the deployed layer's
 # game folder). The map workflow kit makes it with setup.py --build-base; without it most commands
 # can't run, and the answer says so (needs_base) so gecko can offer to make it.
-NO_BASE_NEEDED = {"info", "sources", "stamp-games", "pending", "own-pieces"}
+NO_BASE_NEEDED = {"info", "sources", "stamp-games", "pending", "own-pieces", "map-maker-info"}
 
 
 def working_copy() -> Path:
@@ -455,7 +455,8 @@ def missing_working_copy() -> dict | None:
             "setup": str(setup) if setup.is_file() else "",
             "error": f"The map tools have no working copy of Fallout 2 yet ({base}): they read the game from it "
                      f"and put new pieces into it. Make it once with: python setup.py --build-base (in "
-                     f"{ROOT}), giving it your Fallout 2 folder with the Restoration Project Unofficial in it."}
+                     f"{ROOT}), giving it your Fallout 2 folder (the Restoration Project Unofficial in it, if "
+                     f"you have it)."}
 
 
 def cmd_info(_args) -> dict:
@@ -625,12 +626,74 @@ def cmd_own_pieces(_args) -> dict:
 
 OVERLAY = WORK / "overlay"
 NO_SCRIPT = 0xFFFFFFFF
-IMPORTABLE_TYPES = {0: "items", 2: "scenery", 3: "walls", 5: "misc"}
+IMPORTABLE_TYPES = {0: "items", 1: "critters", 2: "scenery", 3: "walls", 5: "misc"}
 IMPORTABLE_ITEM_TYPES = {1: "container", 5: "misc item", 6: "key"}
 ITEM_TYPE_NAMES = {0: "armor", 1: "container", 2: "drug", 3: "weapon", 4: "ammo", 5: "misc item", 6: "key"}
 PROTO_SID_OFFSET = 28        # pid, message id, fid, light distance, light intensity, flags, extended flags
 ITEM_TYPE_OFFSET = 32        # (fallout2-ce proto.cc protoRead)
 ITEM_INVENTORY_FID_OFFSET = 52
+# a critter's (fallout2-ce proto.cc protoRead, critter.cc protoCritterDataRead): script 28, talking head, AI packet,
+# team, then its own flags, 35 base and 35 bonus stats, 18 skills, body type, experience, kill type
+CRITTER_HEAD_OFFSET = 32
+CRITTER_AI_OFFSET = 36
+CRITTER_KILL_TYPE_OFFSET = 408
+KILL_TYPES = 19              # KILL_TYPE_COUNT: man, woman, child ... big bad boss
+AI_FALLBACK = "Tough Citizen"   # for a packet the game has none of by that name: fights back, doesn't run
+
+
+def ai_packets(vfs) -> dict[int, str]:
+    """{packet_num: name} of a game's data/ai.txt"""
+    try:
+        text = vfs.read("data\\ai.txt").decode("cp1252", "replace")
+    except (FileNotFoundError, OSError):
+        return {}
+    out, name = {}, None
+    for line in text.splitlines():
+        m = re.match(r"\s*\[(.+?)\]", line)
+        if m:
+            name = m.group(1).strip()
+            continue
+        m = re.match(r"\s*packet_num\s*=\s*(-?\d+)", line)
+        if m and name is not None:
+            out[int(m.group(1))] = name
+    return out
+
+
+def critter_across(data: bytearray, label: str, src_vfs, gi) -> list[str]:
+    """What another game's numbers in a critter proto mean here: its script and talking head are that game's, so they
+    are left behind; its AI packet is matched by name; a kill type this game has no name for is a man's. Changes
+    `data` and says what it did."""
+    notes = []
+    sid = int.from_bytes(data[PROTO_SID_OFFSET:PROTO_SID_OFFSET + 4], "big")
+    if sid != NO_SCRIPT:
+        data[PROTO_SID_OFFSET:PROTO_SID_OFFSET + 4] = NO_SCRIPT.to_bytes(4, "big")
+        notes.append(f"Its script ({sid & 0xFFFFFF} in {label}'s scripts.lst) was left behind: that number means "
+                     f"another script here, so it stands, walks and fights but says nothing until you give it one.")
+    head = int.from_bytes(data[CRITTER_HEAD_OFFSET:CRITTER_HEAD_OFFSET + 4], "big")
+    if head != NO_SCRIPT:
+        data[CRITTER_HEAD_OFFSET:CRITTER_HEAD_OFFSET + 4] = NO_SCRIPT.to_bytes(4, "big")
+        notes.append(f"Its talking head was left behind ({label}'s head art).")
+    theirs, ours = ai_packets(src_vfs), ai_packets(gi.vfs)
+    num = int.from_bytes(data[CRITTER_AI_OFFSET:CRITTER_AI_OFFSET + 4], "big", signed=True)
+    name = theirs.get(num)
+    by_name = {n.lower(): k for k, n in ours.items()}
+    if ours and name is not None and name.lower() in by_name:
+        new = by_name[name.lower()]
+        if new != num:
+            notes.append(f"Its AI ({name}) is number {new} here, {num} in {label}.")
+    elif ours:
+        new = by_name.get(AI_FALLBACK.lower(), min(ours))
+        notes.append(f"Its AI, {name or f'packet {num}'}, has no match here: it fights as {ours[new]} (set another "
+                     f"in its proto).")
+    else:
+        new = num
+    data[CRITTER_AI_OFFSET:CRITTER_AI_OFFSET + 4] = new.to_bytes(4, "big", signed=True)
+    if len(data) >= CRITTER_KILL_TYPE_OFFSET + 4:
+        kill = int.from_bytes(data[CRITTER_KILL_TYPE_OFFSET:CRITTER_KILL_TYPE_OFFSET + 4], "big", signed=True)
+        if not 0 <= kill < KILL_TYPES:
+            data[CRITTER_KILL_TYPE_OFFSET:CRITTER_KILL_TYPE_OFFSET + 4] = (0).to_bytes(4, "big")
+            notes.append(f"Its kill type ({kill}) is one of {label}'s own: it counts as a man here.")
+    return notes
 
 
 def source_label(entry: dict, name: str) -> str:
@@ -830,11 +893,8 @@ def ported_row(source: str, pid: int) -> dict | None:
 def importable(pid: int, data: bytes, label: str) -> None:
     """Refuse what other games' numbers reach further into than the proto and its picture."""
     t = pid >> 24
-    if t == 1:
-        raise Refused(f"Critters can't be brought in from {label} this way yet: a critter carries that "
-                      f"game's script, talking head and AI packet numbers, which mean something else here.")
     if t not in IMPORTABLE_TYPES:
-        raise Refused(f"Only scenery, walls, misc pieces and some items can be brought in (this is type {t}).")
+        raise Refused(f"Only critters, scenery, walls, misc pieces and some items can be brought in (this is type {t}).")
     if t == 0:
         item_type = int.from_bytes(data[ITEM_TYPE_OFFSET:ITEM_TYPE_OFFSET + 4], "big")
         if item_type not in IMPORTABLE_ITEM_TYPES:
@@ -1050,7 +1110,10 @@ def cmd_port(args) -> dict:
             raise Refused(f"port.py did not bring 0x{pid:08X} in from {label}; its report is in gecko's log.")
         proto_file = portmod.ROOT / row["dest_path"]
         data = bytearray(proto_file.read_bytes())
-        if pid >> 24 in (0, 2, 3):
+        if pid >> 24 == 1:
+            notes += critter_across(data, label, src.vfs, GameIndex(pristine=False))
+            proto_file.write_bytes(bytes(data))
+        elif pid >> 24 in (0, 2, 3):
             sid = int.from_bytes(data[PROTO_SID_OFFSET:PROTO_SID_OFFSET + 4], "big")
             if sid != NO_SCRIPT:
                 data[PROTO_SID_OFFSET:PROTO_SID_OFFSET + 4] = NO_SCRIPT.to_bytes(4, "big")
@@ -1159,6 +1222,262 @@ def cmd_tiles_create(args) -> dict:
     add_pending({"pid": f"tile {first['tile']}", "name": names,
                  "what": f"{len(out['made'])} {'roof' if args.roof else 'floor'} tile(s) from {args.picture.name}"})
     return out
+
+
+# ------------------------------------------------------------------------------ critters from a 3D model
+# Tools > Make Critter from 3D Model: art/critter_maker_src/scripts/critter.py reads the model and puts it on New
+# Vegas's skeleton, the Hog rigging (art/hog_rigging_src/build_critter.sh) makes every sprite, tools/new_critter.py
+# puts it into the mod. A mod folder without those (the map workflow kit) says so instead.
+
+CRITTER_WORK = WORK / "critters"
+CRITTER_BLENDER = os.environ.get("BLENDER", r"C:\Program Files\Blender Foundation\Blender 4.4\blender.exe")
+
+
+def critter_home() -> Path:
+    """Where the critter pipeline is: gecko's own kit (a critter_kit folder beside gecko.exe, made by
+    tools/critter_kit.py, with its own Blender and everything a build reads) when there is one, else this folder."""
+    spots = [ROOT.parent / "critter_kit", ROOT / "reference" / "gecko" / "build" / "critter_kit"]
+    if os.environ.get("GECKO_DIR"):
+        spots.insert(0, Path(os.environ["GECKO_DIR"]) / "critter_kit")
+    for kit in spots:
+        if (kit / "kit.json").is_file() and (kit / "art" / "critter_maker_src" / "scripts" / "critter.py").is_file():
+            return kit
+    return ROOT
+
+
+def critter_maker() -> Path:
+    return critter_home() / "art" / "critter_maker_src" / "scripts" / "critter.py"
+
+
+def critter_env() -> dict:
+    """What the pipeline is told of this mod: Fallout 2's own files (the working copy's) and where the critter goes."""
+    env = dict(os.environ)
+    base = working_copy()
+    if (base / "master.dat").is_file() and (base / "critter.dat").is_file():
+        env["FALLOUT2_DIR"] = str(base)
+    flamer = base / "mods" / "rpu_extended_flamer.dat"
+    # the Restoration Project's longer flame where it is installed; empty: Fallout 2's own (orig.py)
+    env["FLAMER_DAT"] = str(flamer) if flamer.is_file() else ""
+    env["CRITTER_MOD_ROOT"] = str(ROOT)
+    return env
+
+
+def critter_problem() -> str | None:
+    home = critter_home()
+    if not critter_maker().exists() or not (home / "art" / "hog_rigging_src" / "scripts").is_dir():
+        return ("Make Critter needs the 3D critter kit (a critter_kit folder beside gecko.exe), "
+                "which this gecko doesn't have.")
+    if not (home / "blender" / "blender.exe").exists() and not Path(CRITTER_BLENDER).exists():
+        return f"Make Critter needs Blender 4.4, which isn't in the critter kit or at {CRITTER_BLENDER}."
+    # Fallout 2's own sprites are what a new critter is timed, coloured and (its burnt deaths) finished from
+    base = working_copy()
+    lacking = [f for f in ("master.dat", "critter.dat") if not (base / f).is_file()]
+    if lacking:
+        return (f"Make Critter reads Fallout 2's own sprites from the working copy of the game ({base}), which "
+                f"lacks {', '.join(lacking)}.")
+    return None
+
+
+def run_critter(args: list[str]) -> str:
+    problem = critter_problem()
+    if problem:
+        raise Refused(problem)
+    r = subprocess.run([sys.executable, "-I", str(critter_maker())] + args, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", cwd=critter_home(), env=critter_env())
+    if r.returncode != 0:
+        lines = (r.stderr.strip() or r.stdout.strip() or "it stopped with no message").splitlines()
+        raise Refused("\n".join(lines[-12:]))
+    return r.stdout
+
+
+def cmd_critter_info(_args) -> dict:
+    problem = critter_problem()
+    home = critter_home()
+    return {"available": problem is None, "problem": problem, "home": str(home), "kit": home != ROOT}
+
+
+def cmd_critter_load(args) -> dict:
+    model = Path(args.model).resolve()
+    if not model.is_file():
+        raise Refused(f"There is no file {model}.")
+    if model.suffix.lower() not in (".glb", ".gltf", ".fbx", ".obj", ".dae", ".blend"):
+        raise Refused("Make Critter reads .glb, .gltf, .fbx, .obj, .dae and .blend models.")
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", model.stem)[:40].strip("_") or "model"
+    work = CRITTER_WORK / stem
+    out = run_critter(["load", str(model), str(work)])
+    j = json.loads((work / "joints.json").read_text(encoding="utf-8"))
+    return {"work": str(work), "rigged": j["rigged"], "pose": j["pose"], "notes": j["notes"],
+            "marks": str(work / "marks.png"), "front": str(work / "view_front.png"),
+            "side": str(work / "view_side.png"),
+            "view": json.loads((work / "view.json").read_text(encoding="utf-8")),
+            "joints": j["joints"], "bones": j["bones"], "labels": j["labels"],
+            "log": out.strip().splitlines()[-4:]}
+
+
+def take_joints(work: Path, edited: Path) -> None:
+    """The joints as the dialog's dots were left (a file {joint: [x, y, z]}) written into the work folder's
+    joints.json, for `body` to fit the skeleton to."""
+    try:
+        moved = json.loads(edited.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise Refused(f"The joints could not be read: {e}")
+    path = work / "joints.json"
+    j = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(moved, dict) or set(moved) != set(j["joints"]):
+        raise Refused("The joints sent are not this model's.")
+    for name, p in moved.items():
+        if not (isinstance(p, list) and len(p) == 3 and all(isinstance(c, (int, float)) and c == c for c in p)):
+            raise Refused(f"The joint {name} has no place.")
+        j["joints"][name] = [float(c) for c in p]
+    for a, b in (("Neck", "Head"), ("L Foot", "L Thigh"), ("R Foot", "R Thigh")):
+        if j["joints"][b][2] <= j["joints"][a][2]:
+            la, lb = j["labels"][a], j["labels"][b]
+            raise Refused(f"The {lb} has to be above the {la}.")
+    path.write_text(json.dumps(j, indent=1), encoding="utf-8")
+
+
+def cmd_critter_preview(args) -> dict:
+    work = Path(args.work).resolve()                 # the pipeline runs from its own folder
+    if not (work / "fit.npz").exists():
+        raise Refused("Load the model first.")
+    if args.joints:
+        take_joints(work, Path(args.joints))
+    body = run_critter(["body", str(work), "--shoulders", str(args.shoulders), "--width", str(args.width)])
+    out = run_critter(["preview", str(work), "--height", str(args.height), "--sex", args.sex,
+                       "--strength", str(args.strength)])
+    shown = {"sheet": str(work / "preview" / "sheet.png"), "walk": str(work / "preview" / "walk.gif")}
+    for line in out.splitlines():
+        if line.startswith("preview-files: "):               # this run's own names (critter.py cmd_preview)
+            shown = json.loads(line[len("preview-files: "):])
+    if not Path(shown["sheet"]).is_file():
+        raise Refused("The preview made no picture:\n" + "\n".join(out.strip().splitlines()[-6:]))
+    return {"sheet": shown["sheet"], "walk": shown["walk"],
+            "log": (body.strip().splitlines() + [ln for ln in out.strip().splitlines()
+                                                 if not ln.startswith("preview-files: ")])[-8:]}
+
+
+def cmd_critter_name(args) -> dict:
+    import new_critter as nc
+    base = args.base.strip().lower()
+    if not base:
+        word = re.sub(r"[^a-z0-9]", "", args.name.lower()) or "crit"
+        stem = ("hf" if args.sex == "f" else "hm") + word[:4]
+        base = stem
+        n = 1
+        while nc.base_problem(base) and n < 100:
+            base = stem[:6 - len(str(n))] + str(n)
+            n += 1
+    taken = args.name.strip() in port_names() if args.name.strip() else False
+    return {"base": base, "problem": nc.base_problem(base),
+            "name_problem": f"There is already a critter named {args.name.strip()!r}." if taken else None}
+
+
+def port_names() -> list[str]:
+    import port
+    return port.registry_entries(port.IDS / "msg_critters.txt")
+
+
+def cmd_critter_make(args) -> int:
+    """The window gecko opens for the whole build: the Hog rigging's sprites (about half an hour), the recolour,
+    then into the mod. Closing the window stops it."""
+    set_title(f"Make Critter: {args.name} - closing this window stops it")
+    say = Tee(CRITTER_WORK / "make.log")
+    say(f"Make Critter: {args.name} ({args.base})")
+    say("=" * 44)
+    problem = critter_problem()
+    if problem:
+        banner(say, "NOT DONE", problem)
+        input("Press Enter to close this window.")
+        return 1
+    cmd = [sys.executable, "-I", str(critter_maker()), "make", str(Path(args.work).resolve()), args.base, args.name,
+           "--height", str(args.height), "--sex", args.sex, "--strength", str(args.strength), "--desc", args.desc]
+    pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                          errors="replace", cwd=critter_home(), env=critter_env())
+    for line in pr.stdout:
+        say(line.rstrip())
+    pr.wait()
+    if pr.returncode != 0:
+        banner(say, "FAILED", "The build stopped; the lines above say where.")
+        input("Press Enter to close this window.")
+        return 1
+    add_pending({"pid": f"critter {args.base}", "name": args.name, "what": "a critter made from a 3D model"})
+    banner(say, "FINISHED", "Tools > Apply New Art puts it in the game and in gecko's critter list.")
+    say.close()
+    input("Press Enter to close this window.")
+    return 0
+
+
+# ------------------------------------------------------------------------------ the Map Maker
+
+MAP_MAKER = TOOLS / "map_maker.py"
+
+
+def map_maker_problem() -> str | None:
+    if not MAP_MAKER.is_file():
+        return "These map tools have no Map Maker (tools/map_maker.py)."
+    try:
+        import tkinter  # noqa: F401
+    except ImportError:
+        return (f"The Map Maker's window needs tkinter, which the Python running the map tools ({sys.executable}) "
+                "doesn't have.")
+    return None
+
+
+def cmd_map_maker_info(_args) -> dict:
+    problem = map_maker_problem()
+    return {"available": problem is None, "problem": problem}
+
+
+def map_maker_folders() -> dict:
+    """The game folders the Map Maker opens with: this mod's working copy of Fallout 2 and its Sonora
+    (tools/sources.json), then whatever the Map Maker itself finds and remembers, which wins."""
+    import map_maker as mm
+    out = {}
+    base = working_copy()
+    if (base / "master.dat").is_file():
+        out["fallout2"] = str(base)
+    try:
+        from port import load_sources
+        sonora = load_sources().get("sonora", {}).get("path")
+        if sonora and Path(sonora).is_dir():
+            out["sonora"] = str(sonora)
+    except Exception:                                           # noqa: BLE001 - no games list: the Map Maker's own
+        pass
+    out.update(mm.found_folders())
+    return out
+
+
+def cmd_map_maker(args) -> int:
+    """The Fallout Map Maker's own window (tools/map_maker.py), opened by gecko with no console: what goes wrong is
+    written to build/gecko_assets/map_maker.log and shown. --check: the window is made unseen and closed again, and
+    the answer says what it opened with."""
+    try:
+        import tkinter as tk
+        import map_maker as mm
+        f = map_maker_folders()
+        root = tk.Tk()
+        if args.check:
+            root.withdraw()
+        game = mm.Game(f.get("fallout2"), f.get("sonora"))
+        mm.App(root, hidden=args.check, game=game)
+        if args.check:
+            root.update()
+            root.destroy()
+            print(json.dumps({"ok": True, "fallout2": game.fallout2, "sonora": game.sonora,
+                              "colours": game.pal is not None, "circles": game.circles is not None}))
+            return 0
+        root.mainloop()
+        return 0
+    except Exception:                                           # noqa: BLE001 - there is no console to read it in
+        said = traceback.format_exc()
+        try:
+            WORK.mkdir(parents=True, exist_ok=True)
+            (WORK / "map_maker.log").write_text(said, encoding="utf-8")
+            from tkinter import messagebox
+            messagebox.showerror("Fallout Map Maker", "The Map Maker stopped:\n\n" + said[-900:])
+        except Exception:                                       # noqa: BLE001
+            pass
+        return 1
 
 
 # ------------------------------------------------------------------------------ apply
@@ -1523,6 +1842,32 @@ def main() -> int:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--fake-steps", action="store_true", help=argparse.SUPPRESS)      # the self-test's
     p.add_argument("--no-close-wait", action="store_true", help=argparse.SUPPRESS)   # the self-test's
+    sub.add_parser("critter-info")
+    p = sub.add_parser("critter-load")
+    p.add_argument("model")
+    p = sub.add_parser("critter-preview")
+    p.add_argument("work")
+    p.add_argument("--joints", default="", help="a file of the joints as moved: {joint: [x, y, z]}")
+    p.add_argument("--shoulders", type=float, default=1.0, help="how far apart its shoulders stand (1: the rigging's)")
+    p.add_argument("--width", type=float, default=1.0, help="how wide the whole body is (1: the model's own)")
+    p.add_argument("--height", type=float, default=61.0)
+    p.add_argument("--sex", choices=("m", "f"), default="m")
+    p.add_argument("--strength", type=float, default=1.0)
+    p = sub.add_parser("critter-name")
+    p.add_argument("--name", default="")
+    p.add_argument("--base", default="")
+    p.add_argument("--sex", choices=("m", "f"), default="m")
+    p = sub.add_parser("critter-make")                 # opened by gecko in a window of its own
+    p.add_argument("work")
+    p.add_argument("base")
+    p.add_argument("name")
+    p.add_argument("--height", type=float, default=61.0)
+    p.add_argument("--sex", choices=("m", "f"), default="m")
+    p.add_argument("--strength", type=float, default=1.0)
+    p.add_argument("--desc", default="")
+    sub.add_parser("map-maker-info")
+    p = sub.add_parser("map-maker")                    # opened by gecko: the Map Maker's own window
+    p.add_argument("--check", action="store_true", help="make the window unseen, close it and say what it opened with")
     p = sub.add_parser("apply-worker")                 # started by apply, with no window
     p.add_argument("--gecko", default="")
     p.add_argument("--map", default="")
@@ -1531,6 +1876,15 @@ def main() -> int:
 
     if args.cmd == "apply-worker":
         return cmd_apply_worker(args)
+    if args.cmd == "map-maker":
+        return cmd_map_maker(args)
+    if args.cmd == "critter-make":
+        try:
+            return cmd_critter_make(args)
+        except Exception:                                       # keep the window open to read it
+            traceback.print_exc()
+            input("\nMake Critter failed. Press Enter to close this window.")
+            return 1
     if args.cmd == "apply":
         try:
             return cmd_apply(args)
@@ -1545,7 +1899,10 @@ def main() -> int:
                 "sources": cmd_sources, "source": cmd_source, "port": cmd_port,
                 "stamp-games": cmd_stamp_games, "stamp-convert": cmd_stamp_convert,
                 "building-preview": cmd_building_preview, "building-create": cmd_building_create,
-                "tiles-preview": cmd_tiles_preview, "tiles-create": cmd_tiles_create}
+                "tiles-preview": cmd_tiles_preview, "tiles-create": cmd_tiles_create,
+                "critter-info": cmd_critter_info, "critter-load": cmd_critter_load,
+                "critter-preview": cmd_critter_preview, "critter-name": cmd_critter_name,
+                "map-maker-info": cmd_map_maker_info}
     missing = missing_packages() if args.cmd != "info" else []
     if missing:
         result = {"ok": False, "missing": missing, "python_path": sys.executable,

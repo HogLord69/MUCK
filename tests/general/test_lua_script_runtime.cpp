@@ -236,6 +236,61 @@ TEST_CASE("The bundled biome fills paint the selection's floor by tile id, headl
     }
 }
 
+TEST_CASE("The Building fill copies a Fallout 2 building piece for piece and stretches it, headlessly", "[scripting][lua][fill]") {
+    // Its walls, doors and windows are placed by PID and art id (no data needed); the roof is laid by tile name,
+    // which needs tiles.lst, so it is turned off here.
+    std::ifstream file(std::string(GECK_SCRIPTS_DIR) + "/fills/building.luau");
+    REQUIRE(file.is_open());
+    std::stringstream buffer;
+    buffer << file.rdbuf();
+    const std::string source = buffer.str();
+
+    const auto build = [&source](const std::string& x1, const std::string& y1, pattern::FillPlan& plan,
+                           const std::string& variant = "1") {
+        ControllerFixture fx;
+        MapScriptApi api(fx.resources, fx.hexgrid, fx.controller, *fx.map, ELEV, /*buildSprites*/ false);
+        api.setPlanSink(&plan);
+        LuaScriptRuntime rt;
+        return rt.run(source, api, fx.controller, "building",
+            { { "style", "Plank shack" }, { "variant", variant }, { "roof", "Off" }, { "x0", "90" }, { "y0", "90" },
+                { "x1", x1 }, { "y1", y1 } });
+    };
+
+    pattern::FillPlan own;
+    const auto r = build("97", "97", own); // smaller than the building: it keeps its own size
+    INFO("script error: " << r.error);
+    REQUIRE(r.ok);
+    REQUIRE_FALSE(own.objects.empty());
+    CHECK(own.tiles.empty());
+    for (const auto& entry : own.objects) {
+        const uint32_t type = entry.mapObject->pro_pid >> 24;
+        CHECK((type == 2 || type == 3)); // scenery (doors, windows) or walls
+        CHECK(entry.mapObject->frm_pid != 0);
+    }
+
+    pattern::FillPlan again;
+    REQUIRE(build("97", "97", again).ok);
+    CHECK(again.objects.size() == own.objects.size()); // the same building every time
+
+    pattern::FillPlan bigger;
+    REQUIRE(build("130", "130", bigger).ok);
+    CHECK(bigger.objects.size() > own.objects.size()); // its plain walls repeated
+
+    // an L-shaped building (variant 4, from broken2) is not a plain rectangle: stretched, its inner corner would be
+    // left behind, so it keeps its own size
+    pattern::FillPlan ownL;
+    pattern::FillPlan biggerL;
+    REQUIRE(build("97", "97", ownL, "4").ok);
+    REQUIRE(build("130", "130", biggerL, "4").ok);
+    REQUIRE_FALSE(ownL.objects.empty());
+    CHECK(biggerL.objects.size() == ownL.objects.size());
+
+    pattern::FillPlan tooSmall;
+    const auto small = build("93", "93", tooSmall);
+    CHECK_FALSE(small.ok);
+    CHECK(small.error.find("at least 7 hexes") != std::string::npos);
+}
+
 TEST_CASE("The bundled quilt fills synthesize the selection's floor from a reference", "[scripting][lua][fill]") {
     // Unlike the palette fills, the quilt fills learn from a reference MAP, so mount one (the
     // shared checkerboard) and point args.ref at it. No tiles.lst is mounted: the bld2043

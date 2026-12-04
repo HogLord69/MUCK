@@ -172,6 +172,28 @@ bool TilePlacementManager::eraseTile(int tileIndex, bool isRoof) {
     return true;
 }
 
+bool TilePlacementManager::setTile(int tileIndex, uint16_t tileId, bool isRoof, const std::string& description) {
+    if (!_context.getMap() || tileIndex < 0) {
+        return false;
+    }
+    auto& elevationTiles = _context.ensureElevationTiles(_context.getCurrentElevation());
+    if (tileIndex >= static_cast<int>(elevationTiles.size())) {
+        return false;
+    }
+    const uint16_t before = isRoof ? elevationTiles[tileIndex].getRoof() : elevationTiles[tileIndex].getFloor();
+    if (before == tileId) {
+        return false;
+    }
+    if (isRoof) {
+        elevationTiles[tileIndex].setRoof(tileId);
+    } else {
+        elevationTiles[tileIndex].setFloor(tileId);
+    }
+    _context.updateTileSprite(tileIndexToHexIndex(tileIndex), isRoof);
+    _context.registerTileEdit(QString::fromStdString(description), { { _context.getCurrentElevation(), tileIndex, isRoof, before, tileId } });
+    return true;
+}
+
 int TilePlacementManager::eraseSelectedTiles(bool isRoof) {
     if (!_context.getMap()) {
         return 0;

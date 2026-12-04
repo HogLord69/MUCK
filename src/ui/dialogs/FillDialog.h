@@ -3,11 +3,18 @@
 #include <QDialog>
 #include <QPointer>
 
+#include <map>
 #include <string>
+#include <vector>
 
 #include "scripting/EditArea.h"
+#include "ui/dialogs/FillParams.h"
 
 class QCheckBox;
+class QComboBox;
+class QFormLayout;
+class QSlider;
+class QWidget;
 class QLabel;
 class QListWidget;
 class QListWidgetItem;
@@ -33,6 +40,9 @@ public:
     explicit FillDialog(EditorWidget& editor, QWidget* parent = nullptr);
     ~FillDialog() override;
 
+    /// The selected script's controls as the script receives them (key -> value).
+    [[nodiscard]] std::map<std::string, std::string> paramValues() const;
+
 private slots:
     void onScriptActivated(const QListWidgetItem* item);
     void onRandomizeSeed();
@@ -43,6 +53,8 @@ private:
     void populateBrowser();
     void schedulePreview();
     void runPreview();
+    /// The selected script's declared controls (-- param: / -- choice:), rebuilt when a script is picked.
+    void buildParamControls();
 
     // QPointer (not a reference): the editor is owned by MainWindow and could in principle be
     // deleteLater()'d while this dialog's nested event loop runs; QPointer auto-nulls on its
@@ -58,6 +70,14 @@ private:
     QLabel* _summary = nullptr;
     QPushButton* _applyButton = nullptr;
     QTimer* _previewTimer = nullptr;
+    QWidget* _paramsBox = nullptr;
+    QFormLayout* _paramsForm = nullptr;
+    struct ParamControl {
+        FillParam param;
+        QSlider* slider = nullptr;
+        QComboBox* combo = nullptr;
+    };
+    std::vector<ParamControl> _paramControls;
 
     QString _selectedName;     ///< display name of the chosen fill, used in the undo description
     std::string _scriptSource; ///< source of the selected Luau fill script (empty until one is picked)

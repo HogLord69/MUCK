@@ -443,8 +443,9 @@ bool ModToolsRunner::offerToMakeWorkingCopy(const QJsonObject& answer) {
         ask.setText("The map tools need their own working copy of Fallout 2, made once from your Fallout 2 folder.");
         ask.setInformativeText(folder.isEmpty()
                 ? QString("gecko didn't find your Fallout 2 folder: choose it (the one with master.dat in it).")
-                : QString("From: %1\nInto: %2\n\nAbout 1.2 GB and a few minutes. Your Fallout 2 folder is only read. It "
-                          "should have the Restoration Project Unofficial installed (mods\\rpu.dat in it).")
+                : QString("From: %1\nInto: %2\n\nAbout 1.2 GB and a few minutes. Your Fallout 2 folder is only read. "
+                          "Plain Fallout 2 works; with the Restoration Project Unofficial installed (mods\\rpu.dat in "
+                          "it), maps and stamps made with its art draw as they were made.")
                       .arg(QDir::toNativeSeparators(folder), QDir::toNativeSeparators(base)));
         QPushButton* make = folder.isEmpty() ? nullptr : ask.addButton("Make It", QMessageBox::AcceptRole);
         QPushButton* choose = ask.addButton(folder.isEmpty() ? "Choose Folder..." : "Another Folder...", QMessageBox::ActionRole);
@@ -689,16 +690,41 @@ ModToolResult ModToolsRunner::parseOutput(int exitCode, const QByteArray& standa
 }
 
 bool ModToolsRunner::startApply(qint64 geckoPid, const QString& geckoExe, const QString& mapPath, QString* error) const {
-    QStringList arguments = scriptArguments(
-        { QStringLiteral("apply"), QStringLiteral("--wait-pid"), QString::number(geckoPid), QStringLiteral("--gecko"), geckoExe });
+    QStringList arguments{ QStringLiteral("apply"), QStringLiteral("--wait-pid"), QString::number(geckoPid),
+        QStringLiteral("--gecko"), geckoExe };
     if (!mapPath.isEmpty()) {
         arguments << QStringLiteral("--map") << mapPath;
     }
+    return startInConsole(arguments, error);
+}
+
+bool ModToolsRunner::startInConsole(const QStringList& args, QString* error) const {
+    return startDetached(_python, args, true, error);
+}
+
+QString ModToolsRunner::windowedPython(const QString& python) {
+    const QFileInfo info(python);
+    if (info.fileName().compare(QLatin1String("python.exe"), Qt::CaseInsensitive) == 0) {
+        const QString windowed = info.dir().filePath(QStringLiteral("pythonw.exe"));
+        if (QFileInfo(windowed).isFile()) {
+            return QDir::toNativeSeparators(windowed);
+        }
+    }
+    return python;
+}
+
+bool ModToolsRunner::startWindow(const QStringList& args, QString* error) const {
+    return startDetached(windowedPython(_python), args, false, error);
+}
+
+bool ModToolsRunner::startDetached(const QString& python, const QStringList& args, bool console, QString* error) const {
+    const QStringList arguments = scriptArguments(args);
 
 #ifdef _WIN32
-    // CreateProcess directly: the deploy has to show in a console window of its own that outlives
-    // gecko, and QProcess::startDetached gives a GUI parent's child no console at all.
-    QString commandLine = quoteArgument(_python);
+    // CreateProcess directly: a console command has to show in a console window of its own that outlives
+    // gecko, and QProcess::startDetached gives a GUI parent's child no console at all; a windowed one
+    // must get none, whichever Python runs it.
+    QString commandLine = quoteArgument(python);
     for (const QString& argument : arguments) {
         commandLine += u' ' + quoteArgument(argument);
     }
@@ -718,14 +744,14 @@ bool ModToolsRunner::startApply(qint64 geckoPid, const QString& geckoExe, const 
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION info{};
-    const DWORD flags
-        = CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP | (environment.empty() ? 0 : CREATE_UNICODE_ENVIRONMENT);
+    const DWORD flags = (console ? CREATE_NEW_CONSOLE : CREATE_NO_WINDOW) | CREATE_NEW_PROCESS_GROUP
+        | (environment.empty() ? 0 : CREATE_UNICODE_ENVIRONMENT);
     if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, flags,
             environment.empty() ? nullptr : environment.data(), directory.c_str(), &startup, &info)) {
         if (error) {
             *error = QString("Couldn't start \"%1\" (Windows error %2). Check the Python setting in "
                              "File > Preferences > Mod Tools.")
-                         .arg(_python)
+                         .arg(python)
                          .arg(GetLastError());
         }
         return false;
@@ -734,9 +760,10 @@ bool ModToolsRunner::startApply(qint64 geckoPid, const QString& geckoExe, const 
     CloseHandle(info.hProcess);
     return true;
 #else
-    if (!QProcess::startDetached(_python, arguments, toQString(_root))) {
+    Q_UNUSED(console);
+    if (!QProcess::startDetached(python, arguments, toQString(_root))) {
         if (error) {
-            *error = QString("Couldn't start \"%1\". Check the Python setting in Preferences > Mod Tools.").arg(_python);
+            *error = QString("Couldn't start \"%1\". Check the Python setting in Preferences > Mod Tools.").arg(python);
         }
         return false;
     }

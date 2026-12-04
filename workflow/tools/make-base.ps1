@@ -1,8 +1,8 @@
 <#
     make-base.ps1 — build the clean working base install.
 
-    Copies Fallout 2 + Restoration Project Unofficial out of the READ-ONLY
-    source install ($Src) into the working base ($Dst, default workflow\base).
+    Copies Fallout 2 (+ the Restoration Project Unofficial, where it is installed) out
+    of the READ-ONLY source install ($Src) into the working base ($Dst, default workflow\base).
     `python setup.py --build-base` runs this for you.
 
     The source install is never written to. Nothing here modifies it.
@@ -80,9 +80,14 @@ foreach ($a in $archives) {
 Write-Host "root files copied"
 
 # --- mods\ (flat) ------------------------------------------------------------
-$null = robocopy "$Src\mods" "$Dst\mods" /E /NFL /NDL /NJH /NJS /NP /R:1 /W:1
-if ($LASTEXITCODE -ge 8) { throw "robocopy mods failed ($LASTEXITCODE)" }
-Write-Host "mods\ copied"
+if (Test-Path -LiteralPath (Join-Path $Src 'mods')) {
+    $null = robocopy "$Src\mods" "$Dst\mods" /E /NFL /NDL /NJH /NJS /NP /R:1 /W:1
+    if ($LASTEXITCODE -ge 8) { throw "robocopy mods failed ($LASTEXITCODE)" }
+    Write-Host "mods\ copied"
+} else {
+    New-Item -ItemType Directory -Force -Path (Join-Path $Dst 'mods') | Out-Null
+    Write-Host "no mods\ in the source (plain Fallout 2): an empty one"
+}
 
 # --- music -------------------------------------------------------------------
 foreach ($pair in @(@('sound','sound'), @('data\sound','data\sound'))) {
@@ -102,7 +107,7 @@ $wanted = 'rpu.dat','rpu_enhanced_worldmap.dat','rpu_extended_flamer.dat',
           'rpu_rifle_animations.dat','rpu_wakizashi_animations.dat',
           'npc_armor.dat','party_orders.dat','cassidy_head.dat'
 $order = @($wanted | Where-Object { Test-Path -LiteralPath (Join-Path $Dst "mods\$_") })
-if ($order -notcontains 'rpu.dat') { Write-Warning 'mods\rpu.dat is missing: install the Restoration Project Unofficial into the source game first.' }
+if ($order -notcontains 'rpu.dat') { Write-Host 'No Restoration Project (mods\rpu.dat): the working copy is plain Fallout 2. Maps and stamps made with its art show that art only where it is installed.' }
 ($order -join "`r`n") | Set-Content -LiteralPath (Join-Path $Dst 'mods\mods_order.txt') -Encoding ascii
 Write-Host "mods_order.txt written ($($order.Count) mods)"
 

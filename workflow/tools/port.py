@@ -71,11 +71,7 @@ MSG_FILE_FOR_TYPE = {
 # Base names the mod renames in place, by file and message id. A vanilla proto
 # that the mod uses for one named character shows that character's name in the
 # party and combat text.
-BASE_MSG_OVERRIDES = {
-    "pro_crit.msg": {
-        9500: "Kilgore",        # male Trapper, proto 95: only Kilgore wears it
-    },
-}
+BASE_MSG_OVERRIDES = {}      # (file: {message id: text}); a new mod renames nothing of the base game's
 # Comfortably above the highest ID any of these files use today (max observed:
 # scenery 233400) - not tied to base's own range the way proto/art indices are,
 # since message ids are looked up by exact key, not by array position, so no
@@ -572,6 +568,71 @@ def unique_critter_base(desired: str, source: str, taken: set[str]) -> str:
     return candidate
 
 
+def critter_sprite(src, theirs: str, ours: str) -> dict[str, bytes]:
+    """Every file of the source's critter sprite `theirs` (<name>??.frm, .fr0 to .fr5), as {our file name: bytes}
+    under the name `ours`. A sprite with no single-frame dead poses (ra, rb) gets them from the last frame of its
+    falls (ba, bb), as import_critter_frms.py makes them: without them a body vanishes once it has fallen."""
+    import re
+    from import_critter_frms import SF_FROM, single_frame
+    pat = re.compile(r"^" + re.escape(theirs.lower()) + r"([a-z]{2}\.fr[m0-5])$")
+    out: dict[str, bytes] = {}
+    for n in sorted(src.vfs.names("art\\critters")):
+        m = pat.match(n.rsplit("\\", 1)[-1].lower())
+        if m:
+            out[ours + m.group(1)] = src.vfs.read(n)
+    for dead, fall in SF_FROM.items():
+        if f"{ours}{dead}.frm" not in out and f"{ours}{fall}.frm" in out:
+            out[f"{ours}{dead}.frm"] = single_frame(out[f"{ours}{fall}.frm"])
+    return out
+
+
+def base_critter_line(name: str, standing: bytes) -> int | None:
+    """The base game's critters.lst line for the sprite `name` when its standing frame is byte for byte `standing`:
+    a critter from another game drawn with the base game's own sprite keeps it, and nothing is copied."""
+    try:
+        if base_index().vfs.read(f"art\\critters\\{name}aa.frm") != standing:
+            return None
+    except FileNotFoundError:
+        return None
+    names = [e.split(",", 1)[0].strip().lower() for e in parse_lst(base_index().vfs.read("art\\critters\\critters.lst"))]
+    return names.index(name) if name in names else None
+
+
+def critter_entry_here(new_base: str, rest: str, old_idx: int, art_names: list[str], art_key: str) -> tuple[str, str]:
+    """The critters.lst line for a sprite brought in as `new_base`, and a note. Its second field, the alias, is the
+    line (in its own game's list) whose sprite the engine draws its special deaths and called-shot picture from
+    (fallout2-ce art.cc artAliasFid): here it becomes that sprite's line in the base list, or one this mod has brought
+    in, or the new line itself (where it named itself, or a sprite that isn't here)."""
+    entries = registry_entries(IDS / f"{art_key}.txt")
+    while entries and entries[-1] == "":
+        entries.pop()
+    mine = [e.split(",", 1)[0].strip().lower() for e in entries]
+    if new_base in mine:                                     # brought in before: its line as it was written
+        return entries[mine.index(new_base)], ""
+    own = FOC_START[art_key] - 1 + len(entries)              # the line allocate() will give it
+    fields = rest.split(",") if rest else []
+    note = ""
+    if fields:
+        try:
+            alias = int(fields[0])
+        except ValueError:
+            alias = None
+        if alias is not None:
+            name = art_names[alias].split(",", 1)[0].strip().lower() if 0 <= alias < len(art_names) else None
+            base_names = [e.split(",", 1)[0].strip().lower()
+                          for e in parse_lst(base_index().vfs.read("art\\critters\\critters.lst"))]
+            if alias == old_idx or name is None:
+                fields[0] = str(own)
+            elif name in base_names:
+                fields[0] = str(base_names.index(name))
+            elif name in mine:
+                fields[0] = str(FOC_START[art_key] - 1 + mine.index(name))
+            else:
+                fields[0] = str(own)
+                note = f"its special deaths' sprite ({name}) is not here: it uses its own"
+    return ",".join([new_base] + fields), note
+
+
 def critter_art_filename(lst_entry: str) -> str:
     """critters.lst entries are comma-records ("hmwarr,11,1" - base name plus fields
     the engine's own critter animation code reads), not filenames. The idle-pose art
@@ -648,13 +709,21 @@ def cmd_proto(args):
                 # engine reads its own fields from it. Only the FILE we copy needs the
                 # derived animation filename.
                 lst_entry = art_names[old_art_idx]
+                lst_entry_src = lst_entry
                 copy_name = critter_art_filename(lst_entry) if art_dir == "critters" else lst_entry
                 try:
                     src_bytes = src.vfs.read(f"art\\{art_dir}\\{copy_name}")
                 except FileNotFoundError:
                     src_bytes = None
+                own_line = None
+                if art_dir == "critters" and src_bytes is not None:
+                    own_line = base_critter_line(lst_entry.split(",", 1)[0].strip().lower()[:CRITTER_NAME_LEN], src_bytes)
 
-                if src_bytes is None:
+                if own_line is not None:
+                    new_fid = (proto.fid & ~id_mask) | (own_line & id_mask)
+                    note = (note + f" ; the base game's own sprite ({lst_entry.split(',', 1)[0].strip().lower()}): "
+                            f"used as it is").strip(" ;")
+                elif src_bytes is None:
                     note = (note + " ; ART NOT FOUND - fid left pointing at "
                             f"index {old_art_idx}").strip(" ;")
                 else:
@@ -682,7 +751,9 @@ def cmd_proto(args):
                             new_base = unique_critter_base(desired, args.source, taken)
                         else:
                             new_base = desired
-                        lst_entry = f"{new_base},{rest}" if rest else new_base
+                        lst_entry, alias_note = critter_entry_here(new_base, rest, old_art_idx, art_names, art_key)
+                        if alias_note:
+                            note = (note + " ; " + alias_note).strip(" ;")
                         copy_name = f"{new_base}aa.frm"
                     else:
                         # Engine-safe 8.3 name (see cmd_art): the engine keeps only 12
@@ -707,6 +778,18 @@ def cmd_proto(args):
                         args.source, "art", f"art\\{art_dir}\\{copy_name}", old_art_idx,
                         f"mod/data/art/{art_dir}/{copy_name}", a_idx,
                         f"pulled in by proto 0x{pid:08X}"))
+                    if art_dir == "critters":
+                        # the rest of the sprite: a critter with only its standing frame can't walk, fight or fall
+                        theirs = lst_entry_src.split(",", 1)[0].strip().lower()
+                        ours = copy_name[:-len("aa.frm")]
+                        for leaf, frm in critter_sprite(src, theirs, ours).items():
+                            if leaf == copy_name:
+                                continue
+                            d = dest_for(f"art\\critters\\{leaf}")
+                            d.write_bytes(frm)
+                            rows.append(ledger_row(
+                                args.source, "art", f"art\\critters\\{theirs}{leaf[len(ours):]}", old_art_idx,
+                                f"mod/data/art/critters/{leaf}", a_idx, f"pulled in by proto 0x{pid:08X}"))
             else:
                 note = (note + f" ; art index {old_art_idx} not in source "
                         f"{art_dir}.lst - fid unchanged").strip(" ;")

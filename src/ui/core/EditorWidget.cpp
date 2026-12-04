@@ -33,10 +33,13 @@
 #include "ui/tools/AddBlockerTool.h"
 #include "ui/tools/BlackEdgeTool.h"
 #include "ui/tools/EraseTilesTool.h"
+#include "ui/tools/EraserBrushTool.h"
 #include "ui/tools/ExitGridPlacementManager.h"
 #include "ui/tools/FillBrushTool.h"
 #include "ui/tools/ITool.h"
 #include "ui/tools/RemoveBlockerTool.h"
+#include "ui/tools/RoadBrushTool.h"
+#include "ui/tools/SprayTool.h"
 #include "ui/tools/ToolRegistry.h"
 #include "viewport/EdgeScroll.h"
 #include "viewport/ViewportController.h"
@@ -46,6 +49,7 @@
 
 #include <spdlog/spdlog.h>
 #include <spdlog/stopwatch.h>
+#include <cctype>
 #include <cmath>
 #include <algorithm>
 #include <array>
@@ -75,11 +79,13 @@
 #include "pattern/PlacementBatch.h"
 
 #include "format/frm/Frm.h"
+#include "format/lst/Lst.h"
 #include "format/map/Tile.h"
 #include "format/pro/Pro.h"
 #include "format/map/ItemDefaults.h"
 #include "format/map/MapObject.h"
 #include "resource/GameResources.h"
+#include "resource/ResourcePaths.h"
 
 #include "state/MapSaveService.h"
 #include "writer/map/MapWriter.h"
@@ -1162,6 +1168,46 @@ void EditorWidget::registerNativeTools() {
             .isRoof = roof,
         }));
     }
+    // Brushes after the FOnline mapper's (Road, Spray, Eraser): each stroke is one undo batch, and they edit
+    // through the same undoable tile and object paths as everything else.
+    _toolRegistry->registerTool(std::make_unique<RoadBrushTool>(RoadBrushTool::Host{
+        .resolveTile = [](sf::Vector2f worldPos) { return screenToTileIndex(worldPos.x, worldPos.y, false); },
+        .tileAt = [this](int tileIndex) -> uint16_t {
+            const auto empty = static_cast<uint16_t>(Map::EMPTY_TILE);
+            if (!_session.map()) {
+                return empty;
+            }
+            const auto& tiles = _session.map()->getMapFile().tiles;
+            const auto level = tiles.find(_session.currentElevation());
+            if (level == tiles.end() || tileIndex < 0 || tileIndex >= static_cast<int>(level->second.size())) {
+                return empty;
+            }
+            return level->second[static_cast<size_t>(tileIndex)].getFloor();
+        },
+        .setTile = [this](int tileIndex, uint16_t tileId) { _tilePlacementManager->setTile(tileIndex, tileId, false, "Road Brush"); },
+        .tileIdByName = [this](const std::string& name) { return tileIdByName(name); },
+        .beginStroke = [this](const std::string& description) { _controller.commandController().beginBatch(description); },
+        .endStroke = [this]() { _controller.commandController().endBatch(); },
+        .sizeChanged = [this](int size) { Q_EMIT statusMessageRequested(QStringLiteral("Road brush: %1 squares wide").arg(size + 1)); },
+    }));
+    _toolRegistry->registerTool(std::make_unique<SprayTool>(SprayTool::Host{
+        .hexAt = [this](sf::Vector2f worldPos) { return _controller.viewport().worldPosToHexIndex(worldPos); },
+        .hexesNear = [this](sf::Vector2f centre, float radius) { return hexesNear(centre, radius); },
+        .occupied = [this](const std::vector<int>& hexes) { return occupiedHexes(hexes); },
+        .place = [this](uint32_t proPid, int hex) { return placeProtoAtHex(hex, proPid); },
+        .beginStroke = [this](const std::string& description) { _controller.commandController().beginBatch(description); },
+        .endStroke = [this]() { _controller.commandController().endBatch(); },
+        .settingsChanged = [this](int spread, int count) {
+            Q_EMIT statusMessageRequested(QStringLiteral("Spray: %1 at a time, within %2 hexes").arg(count).arg(spread));
+        },
+    }));
+    _toolRegistry->registerTool(std::make_unique<EraserBrushTool>(EraserBrushTool::Host{
+        .hexesNear = [this](sf::Vector2f centre, float radius) { return hexesNear(centre, radius); },
+        .eraseAtHexes = [this](const std::vector<int>& hexes) { return eraseShownObjectsAt(hexes); },
+        .beginStroke = [this](const std::string& description) { _controller.commandController().beginBatch(description); },
+        .endStroke = [this]() { _controller.commandController().endBatch(); },
+        .sizeChanged = [this](int size) { Q_EMIT statusMessageRequested(QStringLiteral("Eraser brush: size %1").arg(size)); },
+    }));
     // Wall blockers: deletes/places the movement-blocking objects on whatever hex the cursor is
     // over (the same set the "Show Wall Blockers" overlay highlights); a drag covers every hex
     // it crosses. Removal reuses the same undoable delete path as regular selection deletion.
@@ -1279,6 +1325,67 @@ bool EditorWidget::activateEraseTilesTool(bool roof) {
     Q_EMIT statusMessageRequested(roof
             ? "Erase roof — click a square to empty its roof, drag to erase a path, Esc or right-click to stop"
             : "Erase floor — click a square to empty its floor, drag to erase a path, Esc or right-click to stop");
+    return true;
+}
+
+bool EditorWidget::activateRoadBrush() {
+    auto* brush = _toolRegistry ? dynamic_cast<RoadBrushTool*>(_toolRegistry->tool(RoadBrushTool::ID)) : nullptr;
+    if (!brush) {
+        return false;
+    }
+    std::vector<std::string> missing;
+    if (!brush->loadTiles(&missing)) {
+        QStringList names;
+        for (const auto& name : missing) {
+            names << QString::fromStdString(name);
+        }
+        Q_EMIT statusMessageRequested(QStringLiteral("Road brush: the game's tile list has no %1").arg(names.join(QStringLiteral(", "))));
+        return false;
+    }
+    if (!activateRegisteredTool(RoadBrushTool::ID)) {
+        return false;
+    }
+    Q_EMIT statusMessageRequested(QStringLiteral("Road brush: drag to lay road (%1 squares wide; [ and ] change it), Esc or right-click to stop")
+                                      .arg(brush->size() + 1));
+    return true;
+}
+
+bool EditorWidget::activateSprayTool(uint32_t proPid) {
+    auto* spray = _toolRegistry ? dynamic_cast<SprayTool*>(_toolRegistry->tool(SprayTool::ID)) : nullptr;
+    if (!spray || proPid == 0) {
+        return false;
+    }
+    uint32_t frmPid = 0;
+    try {
+        if (const Pro* pro = _resources.loadPro(proPid)) {
+            frmPid = static_cast<uint32_t>(pro->header.FID);
+        }
+    } catch (const std::exception& e) {
+        spdlog::warn("EditorWidget::activateSprayTool - failed to load PRO {}: {}", proPid, e.what());
+    }
+    if (frmPid == 0) {
+        Q_EMIT statusMessageRequested(QStringLiteral("Spray: the palette's piece can't be read"));
+        return false;
+    }
+    // re-loading with a new palette pick keeps the tool active (setActiveTool on the active id is a no-op)
+    spray->setObject(proPid, frmPid);
+    if (!activateRegisteredTool(SprayTool::ID)) {
+        return false;
+    }
+    Q_EMIT statusMessageRequested(QStringLiteral("Spray: drag to scatter the palette's piece (%1 at a time within %2 hexes; [ and ] "
+                                                 "change the spread, Shift with them how many), Esc or right-click to stop")
+                                      .arg(spray->count())
+                                      .arg(spray->spread()));
+    return true;
+}
+
+bool EditorWidget::activateEraserBrush() {
+    auto* eraser = _toolRegistry ? dynamic_cast<EraserBrushTool*>(_toolRegistry->tool(EraserBrushTool::ID)) : nullptr;
+    if (!eraser || !activateRegisteredTool(EraserBrushTool::ID)) {
+        return false;
+    }
+    Q_EMIT statusMessageRequested(QStringLiteral("Eraser brush: click or drag to erase what is shown (hide a layer to keep it; "
+                                                 "[ and ] change the size), Esc or right-click to stop"));
     return true;
 }
 
@@ -1424,6 +1531,8 @@ void EditorWidget::updateToolPreview(const ToolMouseEvent& event) {
     for (const ToolPreviewSpec::Tile& tile : spec.roofTiles) {
         lowerTile(tile, /*isRoof*/ true, _toolPreview.roofTiles);
     }
+    _toolPreview.markHexes = spec.markHexes;
+    _toolPreview.markColor = spec.markErase ? sf::Color(255, 60, 60, 110) : sf::Color(255, 255, 255, 70);
 }
 
 void EditorWidget::clearToolPreview() {
@@ -3089,7 +3198,8 @@ bool EditorWidget::hasFillableSelection() const {
 }
 
 #ifdef GECK_SCRIPTING_ENABLED
-ScriptResult EditorWidget::previewLuaFill(const EditArea& area, const std::string& source, uint32_t seed) {
+ScriptResult EditorWidget::previewLuaFill(const EditArea& area, const std::string& source, uint32_t seed,
+    const std::map<std::string, std::string>& params) {
     // A generous wall-clock cap for a live preview: long enough for a real procedural fill over a
     // large selection, short enough that an accidental infinite loop aborts instead of hanging the UI.
     constexpr unsigned FILL_SCRIPT_BUDGET_MS = 3000;
@@ -3107,7 +3217,7 @@ ScriptResult EditorWidget::previewLuaFill(const EditArea& area, const std::strin
     api.setSeed(seed);
 
     LuaScriptRuntime runtime;
-    ScriptArgs args;
+    ScriptArgs args(params.begin(), params.end());
     args["seed"] = std::to_string(seed); // also reproducible via math.random / args.seed
     ScriptResult result = runtime.run(
         source, api, _controller.commandController(), "Fill (script)", args, FILL_SCRIPT_BUDGET_MS);
@@ -4045,6 +4155,103 @@ void EditorWidget::removeBlockers(const std::vector<std::pair<std::shared_ptr<Ma
         removePlacedObject(mapObj, object);
     }
     _controller.commandController().registerObjectDeletion(blockers);
+}
+
+std::vector<int> EditorWidget::hexesNear(sf::Vector2f centre, float radius) const {
+    std::vector<int> out;
+    const auto& grid = _session.hexgrid();
+    const int at = _controller.viewport().worldPosToHexIndex(centre);
+    if (at < 0 || !grid.containsPosition(at)) {
+        return out;
+    }
+    const auto middle = grid.getHexByPosition(static_cast<uint32_t>(at));
+    if (!middle.has_value()) {
+        return out;
+    }
+    const float mx = static_cast<float>(middle->get().x());
+    const float my = static_cast<float>(middle->get().y());
+    const int col = at % HexagonGrid::GRID_WIDTH;
+    const int row = at / HexagonGrid::GRID_WIDTH;
+    // the grid's columns and rows run slantwise on screen: look generously wide, keep what is within the circle
+    const int span = static_cast<int>(radius / 8.0f) + 3;
+    for (int r = std::max(0, row - span); r <= std::min(HexagonGrid::GRID_HEIGHT - 1, row + span); ++r) {
+        for (int c = std::max(0, col - span); c <= std::min(HexagonGrid::GRID_WIDTH - 1, col + span); ++c) {
+            const int hex = r * HexagonGrid::GRID_WIDTH + c;
+            const auto h = grid.getHexByPosition(static_cast<uint32_t>(hex));
+            if (!h.has_value()) {
+                continue;
+            }
+            const float dx = static_cast<float>(h->get().x()) - mx;
+            const float dy = static_cast<float>(h->get().y()) - my;
+            if (dx * dx + dy * dy <= radius * radius) {
+                out.push_back(hex);
+            }
+        }
+    }
+    return out;
+}
+
+std::unordered_set<int> EditorWidget::occupiedHexes(const std::vector<int>& hexes) const {
+    const std::unordered_set<int> wanted(hexes.begin(), hexes.end());
+    std::unordered_set<int> taken;
+    for (const auto& object : _session.objects()) {
+        if (object && object->hasMapObject() && wanted.contains(object->getMapObject().position)) {
+            taken.insert(object->getMapObject().position);
+        }
+    }
+    return taken;
+}
+
+int EditorWidget::eraseShownObjectsAt(const std::vector<int>& hexes) {
+    if (!_session.map() || hexes.empty()) {
+        return 0;
+    }
+    const std::unordered_set<int> wanted(hexes.begin(), hexes.end());
+    std::vector<std::pair<std::shared_ptr<MapObject>, std::shared_ptr<Object>>> found;
+    for (const auto& object : _session.objects()) {
+        if (!object || !object->hasMapObject()) {
+            continue;
+        }
+        const MapObject& mapObj = object->getMapObject();
+        // only what is shown: a hidden layer is kept, as a selection would keep it
+        if (!wanted.contains(mapObj.position) || !isObjectVisible(mapObj, _session.visibility())) {
+            continue;
+        }
+        if (auto mapObjPtr = object->getMapObjectPtr()) {
+            found.emplace_back(mapObjPtr, object);
+        }
+    }
+    if (found.empty()) {
+        return 0;
+    }
+    removeBlockers(found); // the undoable delete of any list of objects
+    _session.selectionManager()->clearSelection();
+    Q_EMIT selectionChanged(_session.selectionManager()->getCurrentSelection(), _session.currentElevation());
+    return static_cast<int>(found.size());
+}
+
+int EditorWidget::tileIdByName(const std::string& name) const {
+    const Lst* lst = nullptr;
+    try {
+        lst = _resources.repository().load<Lst>(std::string(ResourcePaths::Lst::TILES));
+    } catch (const std::exception& e) {
+        spdlog::warn("EditorWidget::tileIdByName - tiles.lst: {}", e.what());
+    }
+    if (!lst) {
+        return -1;
+    }
+    std::string needle = name;
+    std::ranges::transform(needle, needle.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    if (needle.size() < 4 || needle.compare(needle.size() - 4, 4, ".frm") != 0) {
+        needle += ".frm";
+    }
+    const auto& entries = lst->list();
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        if (entries[i] == needle) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
 }
 
 bool EditorWidget::placeWallBlockerAtHex(int hexIndex) {

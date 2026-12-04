@@ -56,6 +56,10 @@ public:
     /// the others list their stamps by name, as games that aren't set up here.
     void setOtherGames(StampGamesProvider games, GameResourcesProvider resources);
 
+    /// How many of @p pattern's pieces (objects' art, floor and roof tiles, every variant) @p resources can't
+    /// draw: a stamp made with art this game lacks (the Restoration Project's, on plain Fallout 2).
+    static std::size_t missingPieces(const pattern::Pattern& pattern, resource::GameResources& resources);
+
 private slots:
     void onFolderSelected(const QModelIndex& index);
     void onBundledFolderSelected(const QModelIndex& index);

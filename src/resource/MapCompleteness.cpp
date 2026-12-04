@@ -9,6 +9,8 @@
 #include "resource/GameResources.h"
 #include "resource/ResourcePaths.h"
 
+#include <algorithm>
+#include <cctype>
 #include <set>
 
 namespace geck::resource {
@@ -125,6 +127,35 @@ namespace {
     }
 
 } // namespace
+
+bool tileDraws(GameResources& resources, int id) {
+    const Lst* tilesLst = tryLoadLst(resources, ResourcePaths::Lst::TILES);
+    if (tilesLst == nullptr || id < 0 || static_cast<std::size_t>(id) >= tilesLst->list().size()) {
+        return false;
+    }
+    return resources.files().exists(
+        std::string(ResourcePaths::Directories::TILES) + tilesLst->list()[static_cast<std::size_t>(id)]);
+}
+
+bool objectArtDraws(GameResources& resources, std::uint32_t fid) {
+    try {
+        const std::string art = resources.frmResolver().resolve(fid);
+        return !art.empty() && resources.files().exists(art);
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+bool restorationProjectMounted(const std::vector<MountedSourceInfo>& mounts) {
+    for (const auto& mount : mounts) {
+        std::string name = mount.sourcePath.filename().string();
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (name == "rpu.dat") {
+            return true;
+        }
+    }
+    return false;
+}
 
 MapCompletenessReport scanMapCompleteness(GameResources& resources, const Map& map) {
     MapCompletenessReport report;

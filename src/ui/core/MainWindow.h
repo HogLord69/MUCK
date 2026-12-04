@@ -13,6 +13,7 @@
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QLabel>
+#include <QSet>
 #include <QSettings>
 #include <QByteArray>
 #include <QList>
@@ -40,6 +41,7 @@ namespace geck {
 
 namespace resource {
     class GameResources;
+    struct MapCompletenessReport;
 }
 
 class Settings;
@@ -186,6 +188,10 @@ private slots:
     void showAddSceneryDialog();
     void showCutBuildingDialog();
     void showMakeTilesDialog();
+    void showMakeCritterDialog();
+    void showMapMaker();
+    /// Says once a session for each map when it uses art the game doesn't have (scanMapCompleteness).
+    void noticeMissingArt(const resource::MapCompletenessReport& report, const QString& mapName);
     /// Save the map, start the deploy in its own console (it waits for gecko to exit and opens
     /// gecko again on the map), and close gecko.
     void applyNewArt();
@@ -248,6 +254,9 @@ private:
     // Erase Tiles toggle: on = activate the eraser for the layer the dropdown has checked (Floor
     // or Roof), off = back to Select. The button's text tracks the layer.
     void applyEraseTilesTool(bool checked);
+    // Brushes toggle (after the FOnline mapper's): on = activate the brush the dropdown has checked (Road, Spray
+    // or Eraser; Spray takes the object palette's piece), off = back to Select. The button's text tracks it.
+    void applyBrushTool(bool checked);
     void syncToolModeActions(EditorMode mode);
     void setupDockWidgets();
 #ifdef GECK_SCRIPTING_ENABLED
@@ -376,6 +385,9 @@ private:
     // Erase Tiles: one checkable toolbar button plus a dropdown picking the layer (Floor or Roof).
     QAction* _eraseTilesAction = nullptr;
     QMenu* _eraseTilesMenu = nullptr;
+    // Brushes: one checkable toolbar button plus a dropdown picking Road, Spray or Eraser.
+    QAction* _brushAction = nullptr;
+    QMenu* _brushMenu = nullptr;
     QAction* _eraseSelectedFloorAction = nullptr;
     QAction* _eraseSelectedRoofAction = nullptr;
     // Black edge line tool (BlackEdgeTool): checked while it is the active registered tool.
@@ -410,6 +422,7 @@ private:
     QDockWidget* _logDock = nullptr;
     LogPanel* _logPanel = nullptr;
     CompletenessView* _completenessView = nullptr;
+    QSet<QString> _missingArtNoticed; ///< maps already told of art the game lacks (noticeMissingArt)
     ThumbnailPrewarmer* _thumbnailPrewarmer = nullptr;
     // Guards the persisted dock layout while docks are re-laid-out programmatically (hidden for the
     // welcome screen, re-shown for a map), so those transient changes aren't written back as if the

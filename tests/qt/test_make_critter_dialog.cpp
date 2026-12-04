@@ -1,0 +1,348 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include "ui/assets/ModToolsRunner.h"
+#include "ui/dialogs/JointMarksWidget.h"
+#include "ui/dialogs/MakeCritterDialog.h"
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QImage>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+
+namespace {
+
+std::string joined(const QStringList& list) {
+    return list.join(" | ").toStdString();
+}
+
+void writeText(const std::filesystem::path& path, const std::string& text) {
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary) << text;
+}
+
+// A stand-in for the mod's tools/gecko_assets.py: answers the critter commands, and notes each one's arguments.
+const char* FAKE_TOOLS = R"PY(import json, os, sys
+kit = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+with open(os.path.join(kit, "calls.txt"), "a", encoding="utf-8") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\n")
+cmd = sys.argv[1]
+if cmd == "critter-load":
+    os.makedirs(os.path.join(kit, "work"), exist_ok=True)
+    # a model 1 wide, 0.4 deep and 2 tall, drawn 200 pixels a unit in pictures of 640
+    out = {"ok": True, "work": os.path.join(kit, "work"), "rigged": False, "pose": "arms down", "notes": [],
+           "marks": os.path.join(kit, "marks.png"), "front": os.path.join(kit, "view.png"),
+           "side": os.path.join(kit, "view.png"),
+           "view": {"size": 640, "scale": 200.0, "cx": 0.0, "cy": 0.0, "cz": 1.0, "height": 2.0,
+                    "lo": [-0.5, -0.2, 0.0], "hi": [0.5, 0.2, 2.0]},
+           "joints": {"Neck": [0.0, 0.0, 1.6], "Head": [0.0, 0.0, 1.75], "L Forearm": [-0.3, 0.0, 1.2],
+                      "R Forearm": [0.3, 0.0, 1.2]},
+           "bones": [["Neck", "Head"]],
+           "labels": {"Neck": "base of the neck", "Head": "base of the skull", "L Forearm": "left elbow",
+                      "R Forearm": "right elbow"}}
+elif cmd == "critter-preview":
+    if "--joints" in sys.argv:                       # kept, for the test to read what the dots were left at
+        import shutil
+        shutil.copy(sys.argv[sys.argv.index("--joints") + 1], os.path.join(kit, "joints_seen.json"))
+    # the last walk is cleared away first, under the same name: Windows refuses that while a window has it open
+    walk = os.path.join(kit, "walk.gif")
+    try:
+        if os.path.exists(walk):
+            os.remove(walk)
+        with open(walk, "wb") as f:                  # a GIF of one white pixel
+            f.write(b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,"
+                    b"\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;")
+        out = {"ok": True, "sheet": os.path.join(kit, "sheet.png"), "walk": walk}
+    except OSError as e:
+        out = {"ok": False, "error": "the last walk is still open: " + str(e)}
+elif cmd == "critter-name":
+    i = sys.argv.index("--base")
+    base = sys.argv[i + 1] or "hmvalt"
+    out = {"ok": True, "base": base, "problem": "There is already a critter called hmtake." if base == "hmtake" else None,
+           "name_problem": None}
+else:
+    out = {"ok": False, "error": "not this command"}
+print(json.dumps(out))
+)PY";
+
+} // namespace
+
+TEST_CASE("Make Critter reads a model, previews it and asks for a free sprite name", "[qt][critter]") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const std::filesystem::path kit(tmp.path().toStdU16String());
+    writeText(kit / "tools" / "gecko_assets.py", FAKE_TOOLS);
+    QImage marks(200, 100, QImage::Format_RGB32);
+    marks.fill(QColor(90, 90, 90));
+    REQUIRE(marks.save(QDir(tmp.path()).filePath("marks.png")));
+    QImage sheet(540, 220, QImage::Format_RGB32);
+    sheet.fill(QColor(96, 92, 84));
+    REQUIRE(sheet.save(QDir(tmp.path()).filePath("sheet.png")));
+    QImage view(640, 640, QImage::Format_RGB32);
+    view.fill(QColor(200, 200, 200));
+    REQUIRE(view.save(QDir(tmp.path()).filePath("view.png")));
+    const QString model = QDir(tmp.path()).filePath("Vault_Dweller.glb");
+    writeText(kit / "Vault_Dweller.glb", "glTF");
+
+    geck::ModToolsRunner runner(kit, "python");
+    if (!runner.runAndWait({ "critter-name", "--base", "" }, 60000).ok) {
+        SKIP("no python on this machine's PATH");
+    }
+    geck::MakeCritterDialog dialog(&runner);
+    auto* make = dialog.findChild<QPushButton*>("makeButton");
+    auto* preview = dialog.findChild<QPushButton*>("previewButton");
+    auto* name = dialog.findChild<QLineEdit*>("nameEdit");
+    auto* base = dialog.findChild<QLineEdit*>("baseEdit");
+    auto* height = dialog.findChild<QSpinBox*>("heightSpin");
+    auto* colour = dialog.findChild<QSpinBox*>("colourSpin");
+    auto* sex = dialog.findChild<QComboBox*>("sexCombo");
+    REQUIRE((make && preview && name && base && height && colour && sex));
+    CHECK_FALSE(make->isEnabled());
+    CHECK_FALSE(preview->isEnabled()); // nothing read yet
+
+    // reading the model runs the preview by itself, and the file's name is offered as the critter's
+    dialog.loadModel(model);
+    CHECK(name->text() == "Vault Dweller");
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    CHECK(base->text() == "hmvalt");
+    const QString work = QDir::toNativeSeparators(QDir(tmp.path()).filePath("work")); // as the tools say it
+    CHECK(joined(dialog.previewArguments()) == joined(QStringList{ work, "--height", "61", "--sex", "m", "--strength", "1" }));
+    CHECK(joined(dialog.makeArguments()) == joined(QStringList{ work, "hmvalt", "Vault Dweller", "--height", "61", "--sex", "m", "--strength", "1" }));
+
+    // a new height or colour needs a new preview before Make
+    height->setValue(65);
+    CHECK_FALSE(make->isEnabled());
+    CHECK(preview->isEnabled());
+    colour->setValue(50);
+    preview->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    CHECK(joined(dialog.previewArguments()) == joined(QStringList{ work, "--height", "65", "--sex", "m", "--strength", "0.5" }));
+
+    // its build: wider shoulders and a wider body go to the preview, which Make then builds; 100% sends nothing
+    auto* shoulders = dialog.findChild<QSpinBox*>("shouldersSpin");
+    auto* width = dialog.findChild<QSpinBox*>("widthSpin");
+    REQUIRE((shoulders && width));
+    CHECK(shoulders->value() == 100);
+    CHECK(width->value() == 100);
+    shoulders->setValue(125);
+    CHECK_FALSE(make->isEnabled()); // the body on the rigging is the last preview's
+    width->setValue(115);
+    CHECK(joined(dialog.previewArguments()) == joined(QStringList{ work, "--height", "65", "--sex", "m", "--strength", "0.5", "--shoulders", "1.25", "--width", "1.15" }));
+    CHECK_FALSE(dialog.makeArguments().contains("--shoulders"));
+    preview->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    shoulders->setValue(100);
+    width->setValue(100);
+    preview->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+
+    // a sprite name that is taken is said, and Make waits for another
+    base->setText("hmtake");
+    emit base->textEdited(base->text()); // as if typed
+    REQUIRE(QTest::qWaitFor([&]() {
+        const auto labels = dialog.findChildren<QLabel*>();
+        for (const QLabel* label : labels) {
+            if (label->text().contains("already a critter called hmtake")) {
+                return true;
+            }
+        }
+        return false;
+    }, 60000));
+    CHECK_FALSE(make->isEnabled());
+
+    // a woman: her own moves; the arguments say so
+    base->clear();
+    emit base->textEdited(QString());
+    sex->setCurrentIndex(1);
+    preview->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    CHECK(joined(dialog.makeArguments().mid(5, 2)) == joined(QStringList{ "--sex", "f" }));
+    CHECK(dialog.crittersStarted() == 0); // Make itself opens a window of its own: not pressed here
+
+    // the joints are dots that can be dragged: a left joint in the front view, and its twin follows as its mirror
+    auto* dots = dialog.findChild<geck::JointMarksWidget*>("jointMarks");
+    auto* reset = dialog.findChild<QPushButton*>("resetJointsButton");
+    auto* mirror = dialog.findChild<QCheckBox*>("mirrorCheck");
+    REQUIRE((dots && reset && mirror));
+    using Pane = geck::JointMarksWidget::Pane;
+    CHECK(dots->labelOf("L Forearm") == "left elbow");
+    CHECK_FALSE(reset->isEnabled());
+    CHECK_FALSE(dialog.previewArguments().contains("--joints")); // nothing moved: the tools' own joints
+    const QPointF from = dots->dotAt("L Forearm", Pane::Front);
+    const QPointF right = dots->dotAt("R Forearm", Pane::Front);
+    CHECK(from.x() > right.x()); // seen from the front, his left is on the right
+    const QPoint to = (from + QPointF(20, -30)).toPoint();
+    QTest::mousePress(dots, Qt::LeftButton, Qt::NoModifier, from.toPoint());
+    QTest::mouseMove(dots, to);
+    QTest::mouseRelease(dots, Qt::LeftButton, Qt::NoModifier, to);
+    const QVector3D moved = dots->joints().value("L Forearm");
+    CHECK(moved.x() < -0.3f); // further out to his left
+    CHECK(moved.z() > 1.2f);  // and higher
+    CHECK(moved.y() == 0.0f); // the front view does not move it front to back
+    const QVector3D twin = dots->joints().value("R Forearm");
+    CHECK(std::abs(twin.x() + moved.x()) < 1e-5f);
+    CHECK(std::abs(twin.z() - moved.z()) < 1e-5f);
+    CHECK_FALSE(make->isEnabled()); // a moved joint needs a new preview
+    CHECK(reset->isEnabled());
+    CHECK(dialog.previewArguments().contains("--joints"));
+
+    // in the side view a joint moves front to back; with the twins apart, only the one that is dragged
+    mirror->setChecked(false);
+    const QPointF neck = dots->dotAt("Neck", Pane::Side);
+    const QPoint back = (neck + QPointF(-15, 0)).toPoint();
+    QTest::mousePress(dots, Qt::LeftButton, Qt::NoModifier, neck.toPoint());
+    QTest::mouseMove(dots, back);
+    QTest::mouseRelease(dots, Qt::LeftButton, Qt::NoModifier, back);
+    CHECK(dots->joints().value("Neck").y() < 0.0f);
+    CHECK(dots->joints().value("Neck").x() == 0.0f);
+
+    // Preview sends the joints as they were left
+    preview->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    QFile seen(QDir(tmp.path()).filePath("joints_seen.json"));
+    REQUIRE(seen.open(QIODevice::ReadOnly));
+    const QJsonObject sent = QJsonDocument::fromJson(seen.readAll()).object();
+    CHECK(sent.size() == 4);
+    CHECK(std::abs(sent.value("L Forearm").toArray().at(0).toDouble() - moved.x()) < 1e-5);
+    CHECK(sent.value("Neck").toArray().at(1).toDouble() < 0.0);
+
+    // Back to the Guess puts them where they were found, and that too needs a preview
+    reset->click();
+    CHECK(dots->joints().value("L Forearm") == QVector3D(-0.3f, 0.0f, 1.2f));
+    CHECK(dots->joints().value("Neck") == QVector3D(0.0f, 0.0f, 1.6f));
+    CHECK_FALSE(make->isEnabled());
+
+    QFile calls(QDir(tmp.path()).filePath("calls.txt"));
+    REQUIRE(calls.open(QIODevice::ReadOnly));
+    const QString log = QString::fromUtf8(calls.readAll());
+    CHECK(log.contains("\"critter-load\""));
+    // the model as read, the new height and colour, the wider build, the build put back, the moved joints, ...
+    CHECK(log.count("\"critter-preview\"") == 6);
+    CHECK(log.count("\"--shoulders\"") == 1); // only the preview that asked for a wider build says so
+}
+
+// Hidden: the dialog on the mod's real tools, off screen, from a model to its preview, saved as a picture.
+//   GECKO_CRITTER_ROOT=<mod folder> GECKO_CRITTER_MODEL=<a model> GECKO_SHOTS_DIR=<folder> qt_tests "[.critter-live]"
+TEST_CASE("Make Critter on the mod's own tools, from a model to its preview", "[.critter-live]") {
+    const QString root = qEnvironmentVariable("GECKO_CRITTER_ROOT");
+    const QString model = qEnvironmentVariable("GECKO_CRITTER_MODEL");
+    const QString shots = qEnvironmentVariable("GECKO_SHOTS_DIR");
+    if (root.isEmpty() || model.isEmpty() || shots.isEmpty()) {
+        SKIP("set GECKO_CRITTER_ROOT, GECKO_CRITTER_MODEL and GECKO_SHOTS_DIR");
+    }
+    geck::ModToolsRunner runner(std::filesystem::path(root.toStdU16String()), "python");
+    geck::MakeCritterDialog dialog(&runner);
+    dialog.show();
+    auto* name = dialog.findChild<QLineEdit*>("nameEdit");
+    REQUIRE(name != nullptr);
+    name->setText("Vault Dweller"); // an AI model's file name is hex: no name is offered from it
+    emit name->textEdited(name->text());
+    dialog.loadModel(model);
+    auto* make = dialog.findChild<QPushButton*>("makeButton");
+    REQUIRE(make != nullptr);
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 600000));
+    QTest::qWait(400); // a few frames of the walk
+    REQUIRE(dialog.grab().save(QDir(shots).filePath("make-critter.png")));
+
+    // a broader build, previewed by the real tools: wider shoulders and a wider body
+    auto* dots = dialog.findChild<geck::JointMarksWidget*>("jointMarks");
+    auto* preview = dialog.findChild<QPushButton*>("previewButton");
+    auto* shoulders = dialog.findChild<QSpinBox*>("shouldersSpin");
+    auto* width = dialog.findChild<QSpinBox*>("widthSpin");
+    REQUIRE((dots && preview && shoulders && width));
+    shoulders->setValue(125);
+    width->setValue(115);
+    preview->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 600000));
+    QTest::qWait(400);
+    REQUIRE(dialog.grab().save(QDir(shots).filePath("make-critter-wide.png")));
+
+    // a joint moved, and a second preview while the first one's walk is playing: the real tools clear the last
+    // preview away first, which Windows refused them while the dialog kept that walk's file open
+    const QPoint from = dots->dotAt("L Forearm", geck::JointMarksWidget::Pane::Front).toPoint();
+    QTest::mousePress(dots, Qt::LeftButton, Qt::NoModifier, from);
+    QTest::mouseMove(dots, from + QPoint(6, 4));
+    QTest::mouseRelease(dots, Qt::LeftButton, Qt::NoModifier, from + QPoint(6, 4));
+    CHECK_FALSE(make->isEnabled());
+    preview->click();
+    REQUIRE(QTest::qWaitFor([&]() { return preview->isEnabled(); }, 600000));
+    const auto* said = dialog.findChild<QLabel*>("infoLabel");
+    const std::string saidText = said ? said->text().toStdString() : std::string();
+    INFO(saidText);
+    CHECK(make->isEnabled()); // the second preview was made
+    REQUIRE(dialog.grab().save(QDir(shots).filePath("make-critter-2.png")));
+}
+
+TEST_CASE("Make Critter's dots can be dragged with the mouse, through the window, even while a preview is made",
+    "[qt][critter][drag]") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const std::filesystem::path kit(tmp.path().toStdU16String());
+    // the stand-in tools, with a preview that takes three seconds
+    std::string tools = FAKE_TOOLS;
+    const std::string marker = "elif cmd == \"critter-preview\":\n";
+    const auto at = tools.find(marker);
+    REQUIRE(at != std::string::npos);
+    tools.insert(at + marker.size(), "    import time\n    time.sleep(3)\n");
+    writeText(kit / "tools" / "gecko_assets.py", tools);
+    QImage view(640, 640, QImage::Format_RGB32);
+    view.fill(QColor(200, 200, 200));
+    REQUIRE(view.save(QDir(tmp.path()).filePath("view.png")));
+    REQUIRE(view.save(QDir(tmp.path()).filePath("sheet.png")));
+    writeText(kit / "Vault_Dweller.glb", "glTF");
+
+    geck::ModToolsRunner runner(kit, "python");
+    if (!runner.runAndWait({ "critter-name", "--base", "" }, 60000).ok) {
+        SKIP("no python on this machine's PATH");
+    }
+    geck::MakeCritterDialog dialog(&runner);
+    dialog.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&dialog));
+    auto* dots = dialog.findChild<geck::JointMarksWidget*>("jointMarks");
+    auto* preview = dialog.findChild<QPushButton*>("previewButton");
+    auto* make = dialog.findChild<QPushButton*>("makeButton");
+    REQUIRE((dots && preview && make));
+    using Pane = geck::JointMarksWidget::Pane;
+
+    // the mouse as the window gets it: found by where it is, and not delivered to a widget that is switched off
+    const auto drag = [&](const QString& joint, Pane pane, QPoint by) {
+        const QPoint from = dots->mapTo(&dialog, dots->dotAt(joint, pane).toPoint());
+        QTest::mousePress(dialog.windowHandle(), Qt::LeftButton, Qt::NoModifier, from);
+        QTest::mouseMove(dialog.windowHandle(), from + by / 2);
+        QTest::mouseMove(dialog.windowHandle(), from + by);
+        QTest::mouseRelease(dialog.windowHandle(), Qt::LeftButton, Qt::NoModifier, from + by);
+    };
+
+    dialog.loadModel(QDir(tmp.path()).filePath("Vault_Dweller.glb"));
+    // the model is read and its dots are there, while the first preview is still being made
+    REQUIRE(QTest::qWaitFor([&]() { return !dots->joints().isEmpty(); }, 60000));
+    CHECK_FALSE(preview->isEnabled()); // still busy with the preview
+    const QVector3D before = dots->joints().value("L Forearm");
+    drag("L Forearm", Pane::Front, QPoint(18, -24));
+    const QVector3D during = dots->joints().value("L Forearm");
+    CHECK(during != before); // a dot moves the moment it is shown
+
+    // that preview was of the joints as they were: when it comes back, Make still waits for a new one
+    REQUIRE(QTest::qWaitFor([&]() { return preview->isEnabled(); }, 60000));
+    CHECK_FALSE(make->isEnabled());
+    CHECK(dialog.previewArguments().contains("--joints"));
+
+    // and once nothing is running
+    drag("Neck", Pane::Side, QPoint(-12, 0));
+    CHECK(dots->joints().value("Neck").y() < 0.0f);
+    preview->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+}

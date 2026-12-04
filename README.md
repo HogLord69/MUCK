@@ -20,7 +20,7 @@ List one game at a time. Each game numbers its art and objects in its own lists,
 
 The object palette has a **Game** list. Pick another game you have installed and the palette shows its pieces, read from your own install and kept apart from your game's data. **Only pieces Fallout 2 doesn't have** (on at first) leaves out the Fallout 2 pieces every total conversion carries, judged by the picture: of Fallout: Sonora's 2,377 scenery pieces it shows the 1,675 that are its own.
 
-Drop one on the map and it is brought into your mod first, with new numbers, so it works in your game and shows at once; **Tools > Apply New Art** puts it in the game. Dropping it again uses the same copy. Scenery, walls, misc pieces and items that have no inventory picture (desks, lockers, chests, keys) come across. Critters, weapons, armor, ammo and drugs are refused with the reason: their other numbers (AI packet, talking head, ammo, inventory picture) would point at the wrong things. A piece's script stays behind, since its number means another script in your game.
+Drop one on the map and it is brought into your mod first, with new numbers, so it works in your game and shows at once; **Tools > Apply New Art** puts it in the game. Dropping it again uses the same copy. Critters, scenery, walls, misc pieces and items that have no inventory picture (desks, lockers, chests, keys) come across. A critter brings its whole sprite, every animation and its dead poses; its AI is matched by name to your game's packet of that name (one your game has none of fights as Tough Citizen, and gecko says so), and its talking head stays behind. A critter drawn with the base game's own sprite keeps it, and nothing is copied. Weapons, armor, ammo and drugs are refused with the reason: their other numbers (ammo, inventory picture) would point at the wrong things. A piece's script stays behind, since its number means another script in your game.
 
 **Custom**, right after your own game in the Game list, shows only your mod's own pieces: the ones made with the Tools menu and the ones brought in from other games, once **Tools > Apply New Art** has put them in. The base game's pieces, even ones your mod changed, are left out.
 
@@ -56,7 +56,21 @@ The **Tools** menu makes new art for your mod with the [map workflow](#the-map-w
 
 **Tools > Make Tiles from Picture** turns a picture of a surface seen from straight above (a photo or a texture: dirt, floorboards, a tiled floor, shingles, a rug) into new floor or roof tiles. The picture is laid flat over a block of 1x1 to 4x4 squares at the game's angle and cut into one tile per square, and it is kept no brighter or more colourful than Fallout 2's own tiles (or keeps its own colours). **Turn** lays it at any angle: type the degrees, clockwise, or a minus number to turn it left. **Make the edges repeat** blends the edges of a picture that doesn't repeat by itself, and **Even out the light** takes out a photo's uneven lighting, so the block meets its next copy without a seam. The preview lays a patch of the tiles beside the player. A stamp lays an 8x8 patch of the block on the floor or the roof, and each patch snaps to the block's own grid on the map, so patches meet; a single tile paints straight from the tile palette.
 
-Every new tile takes one line of `tiles.lst`, and the game reads a tile's number as 12 bits, so there are 4,096 lines in all and Fallout 2 with the Restoration Project uses 4,077. The free ones are the lines that only repeat another tile's picture and the 19 numbers past the list's end: about 320 for a new mod. The dialog says how many are left.
+Every new tile takes one line of `tiles.lst`, and the game reads a tile's number as 12 bits, so there are 4,096 lines in all and Fallout 2 with the Restoration Project uses 4,077. The free ones are the lines that only repeat another tile's picture and the 19 numbers past the list's end: about 320 for a new mod. The dialog says how many are left. On plain Fallout 2 (3,102 lines) only those 19 are used, since the Restoration Project fills the lines between: a mod made without it still draws right with it.
+
+### Critters from a 3D model
+
+![Make Critter from 3D Model: a model with its joints as dots to drag, and the preview standing and walking beside Fallout 2's own man](docs/hoglord/make-critter.png)
+
+**Tools > Make Critter from 3D Model** turns a 3D model of a person (.glb, .gltf, .fbx, .obj, .dae or .blend, rigged or not) into a critter with every animation: standing, walking, running, each weapon and the deaths. A model with a rig of its own keeps its own weights; one without is bound by where each point is, and its joints are found from its shape, arms hanging or held out. The left pane shows the model from the front and the side with every joint as a dot: **drag a dot** to where the joint really is and press **Preview** again, and the skeleton is fitted to the joints as you left them (a left joint's twin on the right follows as its mirror; **Back to the Guess** undoes it). The preview draws it standing in the six facings and walking, beside Fallout 2's own man or woman, at the height you set. Every critter is laid on the same skeleton, so a model's own shoulders are lost on the way: **Shoulders** sets how far apart they stand (Fallout 2's own man is broad, and a slim model often wants 115 to 130%), and **Width** makes the whole body wider from side to side, trunk, arms and legs, with the shoulders and hips moved apart to match, while its depth and its head stay as they are. Both hold in every animation, the deaths included. **Colours** pulls its colours toward Fallout 2's own sprites: each colour keeps its hue and is made as light and as colourful as the same part of Fallout 2's own people, so at 100% it is no brighter than they are. **Make Critter** builds it in a window of its own (about half an hour), then Apply New Art puts it in the game and the critter palette.
+
+Everything it needs comes in the zip: the `critter_kit` folder beside `gecko.exe` holds the rigging, its moves and weapons, and a copy of [Blender](https://www.blender.org) that does the rendering, so nothing has to be installed. It reads Fallout 2's own sprites from the working copy of the game, to time and colour the new critter by, and the critter comes with the special deaths as well as the ordinary ones. A build takes a few gigabytes of memory, so it starts a render only when there is room and waits when there is not.
+
+### A world map from a picture
+
+![A relief picture of West Texas, and the Fallout world map the Map Maker painted from it](docs/hoglord/map-maker.png)
+
+**Tools > Make World Map from Picture** opens the Fallout Map Maker in a window of its own. Open any picture of a map (satellite and shaded-relief pictures work best): blue becomes water, a slider sets how much of the land is hills, and towns, craters, burns, meteor pits and the game's place circles with their names are set by clicking. **Paint the map** takes about 20 seconds for a large one. It saves the picture, and the game's own worldmap tiles (`WRLDMP00.FRM` onward, 350 by 300 each, in Fallout 2's 256 colours) into a folder you choose. It opens with the working copy of the game as its Fallout 2, for the game's circles and lettering, and paints before any game is set up: Fallout 2's colours and the world map of *Fallout: Sonora* that it takes its ruins, craters and grain from come with it.
 
 ### Apply New Art
 
@@ -132,9 +146,30 @@ The **Black Edge** tool lays Fallout 2's black map edge: click to start and at e
 
 **Erase Floor / Erase Roof** (one toolbar button; its arrow picks the layer) empty the floor or the roof of a square: click one, or drag to erase a path, as one undo step. The square under the cursor is marked red, over the roofs too. For a bigger area, select it and use **Edit > Erase Selected Floor** or **Erase Selected Roof**.
 
+### Road, Spray and Eraser brushes
+
+One toolbar button; its arrow picks the brush. Each stroke is one undo step, and **[** and **]** change the brush's size while it is in use.
+
+- **Road Brush** lays Fallout 2's road: drag, and every floor square the brush covers becomes road, with the asphalt meeting the dirt in Fallout 2's own edge, corner and bend tiles (road22 to road33, and road10, 13, 16 and 19 at the bends, the tiles Fallout 2's own maps lay there). Road already on the map is laid again where the new road meets it, so the two join, and a gap one square wide beside a stroke is filled, since no tile draws a road that narrow.
+- **Spray** scatters the piece picked in the Object Palette around the cursor: each dab puts a few copies on random hexes within its spread, and a hex that already holds something is passed over, so it never stacks. **[** and **]** change the spread, **Shift+[** and **Shift+]** how many each dab lays.
+- **Eraser Brush** removes the objects under a round brush, marked red under the cursor. It takes only what is shown: hide walls, critters or the other layers in the View menu and it leaves them alone.
+
+### Ground and buildings from Fill Selection
+
+**Edit > Fill Selection** runs a fill script over the selected area with a live preview, and a script can now ask for its own sliders and choices, shown in the dialog (a line `-- param: key | Label | min | max | default`, or `-- choice: key | Label | First; Second`, reaches the script as `args.key`). Two new fills use them:
+
+- **Desert (generated)** lays Fallout 2's desert ground with its edge tiles blended the way its own maps blend them, smooth and rough in patches, and scatters trees, rocks, brush, grass, cactus and junk in clumps; sliders set how much of each.
+- **Building** draws one of Fallout 2's own buildings over the selection, copied piece for piece from the map it stands in (wall pieces, blockers, doors and windows with their own art and facing, and its roof tile for tile): tents, plank shacks, brick, warehouses, fences, the military base and the vault, with several buildings of each. A larger selection stretches it by repeating a stretch of its own plain wall, so its doors, windows and corners come once and whole.
+
+Both also run from the command line, e.g. `gecko-cli map generate --script scripts/fills/building.luau --in in.map --out out.map --arg style="Plank shack" --arg x0=90 --arg y0=90 --arg x1=104 --arg y1=100 --data master.dat`.
+
 ### Selecting more than one thing
 
 **Shift+click** adds what is under the cursor to the selection, and takes it out again if it is already selected; **Shift+drag** adds everything in the box. Ctrl+click and Ctrl+drag take things out; Alt+click and Alt+drag only add.
+
+### Plain Fallout 2 or the Restoration Project
+
+gecko and its tools work on plain Fallout 2, and on Fallout 2 with the [Restoration Project Unofficial](https://github.com/BGforgeNet/Fallout2_Restoration_Project). What can't work without it is its art: a map or stamp made with the Restoration Project's tiles and pieces shows a black floor and missing pieces on plain Fallout 2, and some of Fallout 2's own art as red "UNUSED ART" boxes, which is what plain Fallout 2 ships in the places the Restoration Project restores. gecko says so once when such a map opens, and the Pattern Library marks such stamps in orange and asks before placing one.
 
 ### Smaller changes
 
@@ -147,7 +182,7 @@ The **Black Edge** tool lays Fallout 2's black map edge: click to start and at e
 
 ## The map workflow
 
-[`workflow/`](workflow/README.md) holds the whole toolkit I use to make Fallout 2 maps with this build: browsing the original games and the total conversions and saving their buildings as stamps, converted to your mod's numbers; planning a site to scale; building and finishing a map the way Fallout 2 does; putting it in the game. It needs Fallout 2 with the Restoration Project Unofficial. The release zip brings its own Python with the packages the tools need, and gecko runs them with it: the Tools menu makes the working copy of Fallout 2 the first time it needs one, and `Set up other games.bat` adds the other games. Building gecko yourself, install Python 3.10 or newer, open a terminal in `workflow`, run `python setup.py`, then `python foc.py`.
+[`workflow/`](workflow/README.md) holds the whole toolkit I use to make Fallout 2 maps with this build: browsing the original games and the total conversions and saving their buildings as stamps, converted to your mod's numbers; planning a site to scale; building and finishing a map the way Fallout 2 does; putting it in the game. It needs Fallout 2, and uses the Restoration Project Unofficial where it is installed. The release zip brings its own Python with the packages the tools need, and gecko runs them with it: the Tools menu makes the working copy of Fallout 2 the first time it needs one, and `Set up other games.bat` adds the other games. Building gecko yourself, install Python 3.10 or newer, open a terminal in `workflow`, run `python setup.py`, then `python foc.py`.
 
 ## Building
 
@@ -155,4 +190,4 @@ It builds exactly as gecko does: see [gecko's README](https://github.com/JanSime
 
 ## Credits
 
-gecko is Jan Simek's, under the Apache 2.0 licence ([LICENSE](LICENSE)); this build's changes are under the same licence. Fallout is a trademark of Bethesda Softworks LLC. The stamps carry the credits of the games they were cut from.
+gecko is Jan Simek's, under the Apache 2.0 licence ([LICENSE](LICENSE)); this build's changes are under the same licence. Fallout is a trademark of Bethesda Softworks LLC. The stamps carry the credits of the games they were cut from. The Map Maker paints with the world map of *Fallout: Sonora* (2020-2021), the work of Alexander "BLACK DESIGNER" Poshelyuzhin, Alexander "Red888guns" Berezin and their team, used with their permission: credit them when you share a map made with it. The road, spray and eraser brushes and the desert generator follow Lucek's brushes and MapGen for the FOnline mapper ([FOffline/FOnline-rev412-engine-mods](https://github.com/FOffline/FOnline-rev412-engine-mods)), which their author made free to use: the road brush's rules are ported from them, the rest is written afresh.

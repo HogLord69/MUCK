@@ -1,6 +1,8 @@
 #pragma once
 
 #include <SFML/Graphics.hpp>
+#include <map>
+#include <unordered_set>
 #include <memory>
 #include <filesystem>
 #include <thread>
@@ -215,6 +217,13 @@ public:
     // Activate the tile eraser (EraseTilesTool) for the floor or the roof: click or drag to empty
     // the squares the cursor crosses on the elevation being shown.
     bool activateEraseTilesTool(bool roof);
+    // Brushes after the FOnline mapper's: the road brush lays Fallout 2's road, joining it to road already
+    // there; the spray scatters the palette's piece (@p proPid) around the cursor; the eraser brush removes
+    // the objects shown under it. Each stroke is one undo step; [ and ] change a brush's size. False (with a
+    // status message saying why) when the brush can't run, e.g. the data has no road tiles.
+    bool activateRoadBrush();
+    bool activateSprayTool(uint32_t proPid);
+    bool activateEraserBrush();
     // Edit > Erase Selected Floor / Roof: empty every selected square of that layer as one undo
     // step; the erased squares leave the selection. Returns how many squares lost a tile.
     int eraseSelectedTiles(bool roof);
@@ -284,7 +293,9 @@ public:
 #ifdef GECK_SCRIPTING_ENABLED
     // `source` is a Luau script run under a wall-clock budget against the selection via the plan sink:
     // its api calls record instead of committing, so the result previews and applies as one undo entry.
-    ScriptResult previewLuaFill(const EditArea& area, const std::string& source, uint32_t seed);
+    /// @p params: the script's own controls (the Fill dialog's sliders and choices), as args.
+    ScriptResult previewLuaFill(const EditArea& area, const std::string& source, uint32_t seed,
+        const std::map<std::string, std::string>& params = {});
 #endif
 
     // Object refresh methods
@@ -529,6 +540,16 @@ private:
     // Places one object of `proPid` on a hex of the current elevation, undoably (no checks for what
     // is already there).
     bool placeProtoAtHex(int hexIndex, uint32_t proPid);
+    // The brushes' reach: every hex of the map whose centre is within `radius` world pixels of the centre of
+    // the hex under `centre` (none off the map).
+    std::vector<int> hexesNear(sf::Vector2f centre, float radius) const;
+    // Of these hexes, those holding an object on the current elevation (one pass over the objects).
+    std::unordered_set<int> occupiedHexes(const std::vector<int>& hexes) const;
+    // Removes every object shown (isObjectVisible) on these hexes of the current elevation, undoably; the
+    // selection is cleared when anything goes. Returns how many went.
+    int eraseShownObjectsAt(const std::vector<int>& hexes);
+    // A tiles.lst name ("road02", with or without .frm) to its tile id; -1 when the list lacks it.
+    int tileIdByName(const std::string& name) const;
     // BlackEdgeTool support. Placement is one undo step and skips a piece that's already there, so
     // redrawing over a frame doesn't double it. The piece shapes come from their FRMs (cached once
     // loaded); the floor centre is what the black faces away from by default.

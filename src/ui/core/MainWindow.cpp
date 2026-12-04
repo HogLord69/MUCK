@@ -27,7 +27,10 @@
 #include "ui/tools/ExitGridPlacementManager.h"
 #include "ui/tools/BlackEdgeTool.h"
 #include "ui/tools/EraseTilesTool.h"
+#include "ui/tools/EraserBrushTool.h"
 #include "ui/tools/FillBrushTool.h"
+#include "ui/tools/RoadBrushTool.h"
+#include "ui/tools/SprayTool.h"
 #include "util/Constants.h"
 #include "ui/dialogs/SettingsDialog.h"
 #include "ui/dialogs/AboutDialog.h"
@@ -39,6 +42,7 @@
 #include "ui/dialogs/AddSceneryDialog.h"
 #include "ui/dialogs/CutBuildingDialog.h"
 #include "ui/dialogs/MakeTilesDialog.h"
+#include "ui/dialogs/MakeCritterDialog.h"
 #include "ui/assets/ModAssetAction.h"
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/theme/ThemeManager.h"
@@ -63,6 +67,7 @@
 #include "editor/Object.h"
 #include "ui/IconHelper.h"
 
+#include <array>
 #include <chrono>
 #include <functional>
 
@@ -805,6 +810,12 @@ void MainWindow::setupMenuBar() {
         QKeySequence(), "Cut a building render into wall pieces, one per hex, and a stamp that lays them down");
     addMenuAction(_toolsMenu, QString(), "Make &Tiles from Picture...", &MainWindow::showMakeTilesDialog,
         QKeySequence(), "Turn a top-down picture of a surface into new floor or roof tiles, and a stamp that lays a patch");
+    addMenuAction(_toolsMenu, QString(), "Make &Critter from 3D Model...", &MainWindow::showMakeCritterDialog,
+        QKeySequence(), "Turn a 3D model of a person into a critter with every animation, on the mod's 3D rigging");
+    addMenuAction(_toolsMenu, QString(), "Make &World Map from Picture...", &MainWindow::showMapMaker,
+        QKeySequence(),
+        "Open the Fallout Map Maker: a picture of a map painted as a Fallout world map, with towns, craters and "
+        "the game's circles set by clicking, saved as a picture and as the game's worldmap tiles");
     addMenuAction(_toolsMenu, QString(), "&Apply New Art...", &MainWindow::applyNewArt, QKeySequence(),
         "Save the map, close gecko, deploy the mod with the new art, and open gecko again on this map");
     _toolsMenu->addSeparator();
@@ -1069,6 +1080,41 @@ void MainWindow::setupToolModeActions() {
         applyEraseTilesTool(checked);
     });
 
+    // Brushes, after the FOnline mapper's: Road lays Fallout 2's road and joins it to road already there,
+    // Spray scatters the object palette's piece, Eraser removes what is shown under it. [ and ] size them.
+    _brushAction = _mainToolBar->addAction(createIcon(":/icons/actions/paint.svg"), "Road Brush");
+    _brushAction->setStatusTip("Drag to lay road, spray the palette's piece, or erase what is shown (one stroke is one undo step)");
+    _brushAction->setCheckable(true);
+    _brushMenu = new QMenu(this);
+    const std::array<std::pair<const char*, std::string_view>, 3> brushes = { {
+        { "Road Brush", RoadBrushTool::ID },
+        { "Spray", SprayTool::ID },
+        { "Eraser Brush", EraserBrushTool::ID },
+    } };
+    for (const auto& [label, toolId] : brushes) {
+        QAction* action = _brushMenu->addAction(
+            createIcon(toolId == EraserBrushTool::ID ? ":/icons/actions/eraser.svg" : ":/icons/actions/paint.svg"), label);
+        action->setCheckable(true);
+        action->setChecked(toolId == RoadBrushTool::ID);
+        action->setData(QString::fromUtf8(toolId.data(), static_cast<qsizetype>(toolId.size())));
+        connect(action, &QAction::triggered, this, [this, action]() {
+            for (QAction* item : _brushMenu->actions()) {
+                const QSignalBlocker block(item);
+                item->setChecked(item == action);
+            }
+            const QSignalBlocker buttonBlock(_brushAction);
+            _brushAction->setChecked(true);
+            applyBrushTool(true);
+        });
+    }
+    _brushAction->setMenu(_brushMenu);
+    if (auto* toolButton = qobject_cast<QToolButton*>(_mainToolBar->widgetForAction(_brushAction))) {
+        toolButton->setPopupMode(QToolButton::MenuButtonPopup);
+    }
+    connect(_brushAction, &QAction::triggered, this, [this](bool checked) {
+        applyBrushTool(checked);
+    });
+
     // Unified Add/Remove Blocker tool: one checkable button plus a dropdown choosing which of
     // the four registered blocker tools it activates, mirroring the Exit-Grids button above.
     _blockerAction = _mainToolBar->addAction(createIcon(":/icons/actions/add-wall-blocker.svg"), "Add Wall Blocker");
@@ -1166,6 +1212,53 @@ void MainWindow::applyEraseTilesTool(bool checked) {
     }
     _eraseTilesAction->setText(roof ? "Erase Roof" : "Erase Floor");
     updateModeDisplay(roof ? "Mode: Erase roof" : "Mode: Erase floor", ":/icons/actions/eraser.svg");
+}
+
+void MainWindow::applyBrushTool(bool checked) {
+    if (!_currentEditorWidget) {
+        return;
+    }
+    if (!checked) {
+        _currentEditorWidget->setMode(EditorMode::Select);
+        return;
+    }
+    QString toolId = QString::fromUtf8(RoadBrushTool::ID.data(), static_cast<qsizetype>(RoadBrushTool::ID.size()));
+    QString label = QStringLiteral("Road Brush");
+    for (const QAction* item : _brushMenu->actions()) {
+        if (item->isChecked()) {
+            toolId = item->data().toString();
+            label = item->text();
+            break;
+        }
+    }
+    bool ok = false;
+    if (toolId == QLatin1String(SprayTool::ID.data(), static_cast<qsizetype>(SprayTool::ID.size()))) {
+        // the object palette's piece; another game's piece comes into the mod first, by placing one
+        const ObjectInfo* info = _objectPalettePanel && _objectPalettePanel->hasSelectedObject()
+            ? _objectPalettePanel->getObjectInfo(_objectPalettePanel->getSelectedObjectIndex(), _objectPalettePanel->getCurrentCategory())
+            : nullptr;
+        if (!info || !info->pro) {
+            statusBar()->showMessage(QStringLiteral("Spray: pick a piece in the Object Palette first"), 6000);
+        } else if (!info->sourceGame.isEmpty()) {
+            statusBar()->showMessage(QStringLiteral("Spray: that piece is another game's. Drop one on the map to bring it in, then spray it"), 8000);
+        } else {
+            ok = _currentEditorWidget->activateSprayTool(static_cast<uint32_t>(info->pro->header.PID));
+        }
+    } else if (toolId == QLatin1String(EraserBrushTool::ID.data(), static_cast<qsizetype>(EraserBrushTool::ID.size()))) {
+        ok = _currentEditorWidget->activateEraserBrush();
+    } else {
+        ok = _currentEditorWidget->activateRoadBrush();
+    }
+    if (!ok) {
+        const QSignalBlocker blocker(_brushAction);
+        _brushAction->setChecked(false);
+        return;
+    }
+    _brushAction->setText(label);
+    updateModeDisplay(QStringLiteral("Mode: ") + label,
+        toolId == QLatin1String(EraserBrushTool::ID.data(), static_cast<qsizetype>(EraserBrushTool::ID.size()))
+            ? ":/icons/actions/eraser.svg"
+            : ":/icons/actions/paint.svg");
 }
 
 void MainWindow::applyBlockerTool(bool checked) {
@@ -1269,6 +1362,27 @@ void MainWindow::syncToolModeActions(EditorMode mode) {
             for (QAction* item : _eraseTilesMenu->actions()) {
                 const QSignalBlocker itemBlocker(item);
                 item->setChecked(item->data().toBool() == roof);
+            }
+        }
+    }
+    // The Brushes button is checked while any of its three brushes runs; its text and dropdown show which.
+    if (_brushAction) {
+        const QString activeId = (mode == EditorMode::PluginTool && _currentEditorWidget)
+            ? QString::fromStdString(_currentEditorWidget->activeToolId())
+            : QString();
+        QAction* shown = nullptr;
+        for (QAction* item : _brushMenu->actions()) {
+            if (!activeId.isEmpty() && item->data().toString() == activeId) {
+                shown = item;
+            }
+        }
+        const QSignalBlocker blocker(_brushAction);
+        _brushAction->setChecked(shown != nullptr);
+        if (shown) {
+            _brushAction->setText(shown->text());
+            for (QAction* item : _brushMenu->actions()) {
+                const QSignalBlocker itemBlocker(item);
+                item->setChecked(item == shown);
             }
         }
     }
@@ -1508,6 +1622,40 @@ void MainWindow::refreshCompleteness() {
             map->filename(), report.missingCount(), report.missingTiles.size(),
             report.missingObjectArt.size(), report.unresolvedScripts.size());
     }
+    noticeMissingArt(report, QString::fromStdString(map->filename()));
+}
+
+void MainWindow::noticeMissingArt(const resource::MapCompletenessReport& report, const QString& mapName) {
+    // Said once a session for each map: the art it uses that this game lacks shows as nothing (or, on plain
+    // Fallout 2, as red UNUSED ART boxes where the Restoration Project restored it).
+    if (report.missingTiles.empty() && report.missingObjectArt.empty()) {
+        return;
+    }
+    if (!report.tilesLstMounted) {
+        return; // no game read at all: the data paths are the trouble, and the Log's Map tab says so
+    }
+    if (mapName.isEmpty() || _missingArtNoticed.contains(mapName)) {
+        return;
+    }
+    _missingArtNoticed.insert(mapName);
+    QString text = QString("%1 uses art this game doesn't have: %2 floor or roof tile(s) and %3 kind(s) of object "
+                           "art. They don't draw.")
+                       .arg(mapName)
+                       .arg(report.missingTiles.size())
+                       .arg(report.missingObjectArt.size());
+    if (!resource::restorationProjectMounted(report.mounts)) {
+        text += "\n\nThe map was probably made with the Restoration Project Unofficial, which isn't installed in "
+                "the game gecko reads. Without it, its tiles and pieces are missing, and some of Fallout 2's own "
+                "art shows as red UNUSED ART boxes. Install it into your Fallout 2 folder to see the map as it was "
+                "made: https://github.com/BGforgeNet/Fallout2_Restoration_Project";
+    }
+    text += "\n\nThe Log panel's Map tab (View > Log) lists every missing piece.";
+    auto* box = new QMessageBox(QMessageBox::Warning, "Art this game doesn't have", text, QMessageBox::Ok, this);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setTextInteractionFlags(Qt::TextBrowserInteraction);
+    box->setObjectName("missingArtNotice");
+    box->setWindowModality(Qt::NonModal); // the map is there to look at (and edit) behind it
+    box->show();
 }
 
 void MainWindow::setupDockWidgets() {
@@ -1745,7 +1893,7 @@ void MainWindow::offerToReadWorkingCopy(const std::filesystem::path& root) {
     ask.setIcon(QMessageBox::Question);
     ask.setWindowTitle("Working Copy of Fallout 2");
     ask.setText("The working copy is made. gecko can read Fallout 2 from it from now on, the way your mod's game "
-                "has it: with the Restoration Project, and what Apply New Art deploys on top.");
+                "has it: with the Restoration Project if it is installed, and what Apply New Art deploys on top.");
     ask.setInformativeText(QString("Its data paths replace the %1 in File > Preferences > General. Switching now "
                                    "reloads the game data: the map is closed (you're asked to save any changes) and "
                                    "opened again.")
@@ -2151,6 +2299,18 @@ void MainWindow::connectPanelSignals() {
     }
 
     // TilePalettePanel signals → current editor widget
+    if (_objectPalettePanel) {
+        // picking another piece while the spray runs sprays that one
+        connect(_objectPalettePanel, &ObjectPalettePanel::objectSelected, this, [this](int objectIndex, ObjectCategory category) {
+            if (!_currentEditorWidget || _currentEditorWidget->activeToolId() != SprayTool::ID) {
+                return;
+            }
+            const ObjectInfo* info = _objectPalettePanel->getObjectInfo(objectIndex, category);
+            if (info && info->pro && info->sourceGame.isEmpty()) {
+                _currentEditorWidget->activateSprayTool(static_cast<uint32_t>(info->pro->header.PID));
+            }
+        });
+    }
     if (_tilePalettePanel) {
         connect(_tilePalettePanel, &TilePalettePanel::tileSelected,
             this, [this](int tileIndex, bool isRoof) {
@@ -3078,6 +3238,48 @@ void MainWindow::showMakeTilesDialog() {
         showStatusMessage(QString("%1 new tile(s) made. Tools > Apply New Art puts them in the tile palette and the game.")
                               .arg(dialog.tilesMade()));
     }
+}
+
+void MainWindow::showMakeCritterDialog() {
+    auto runner = makeModToolsRunner();
+    if (!runner) {
+        return;
+    }
+    const ModToolResult info = runWithWaitCursor(*runner, { "critter-info" });
+    if (!info.ok || !info.json.value("available").toBool()) {
+        QtDialogs::showWarning(this, "Make Critter from 3D Model",
+            info.ok ? info.json.value("problem").toString()
+                    : "The mod tools didn't answer:\n\n" + info.error);
+        return;
+    }
+    MakeCritterDialog dialog(runner.get(), this);
+    dialog.exec();
+    if (dialog.crittersStarted() > 0) {
+        showStatusMessage(QString("%1 critter(s) building in their own window. When it says FINISHED, Tools > Apply "
+                                  "New Art puts them in the game.")
+                              .arg(dialog.crittersStarted()));
+    }
+}
+
+void MainWindow::showMapMaker() {
+    auto runner = makeModToolsRunner();
+    if (!runner) {
+        return;
+    }
+    const QString title = "Make World Map from Picture";
+    const ModToolResult info = runWithWaitCursor(*runner, { "map-maker-info" });
+    if (!info.ok || !info.json.value("available").toBool()) {
+        QtDialogs::showWarning(this, title,
+            info.ok ? info.json.value("problem").toString()
+                    : "The mod tools didn't answer:\n\n" + info.error);
+        return;
+    }
+    QString error;
+    if (!runner->startWindow({ "map-maker" }, &error)) {
+        QtDialogs::showError(this, title, error);
+        return;
+    }
+    showStatusMessage("The Fallout Map Maker is opening in a window of its own.");
 }
 
 void MainWindow::applyNewArt() {

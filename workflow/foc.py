@@ -103,9 +103,13 @@ def doctor() -> int:
     fo2 = config.fallout2_dir()
     if fo2 and (fo2 / "master.dat").is_file():
         ok(f"Fallout 2: {fo2}")
-        if not (fo2 / "mods" / "rpu.dat").is_file():
-            fail("Fallout 2 has no mods\\rpu.dat (Restoration Project Unofficial)",
-                 "install RPU into it: https://github.com/BGforge/fallout2-rpu")
+        if (fo2 / "mods" / "rpu.dat").is_file():
+            ok("the Restoration Project Unofficial is installed")
+        else:
+            info("plain Fallout 2: the Restoration Project Unofficial is not installed (mods\\rpu.dat). "
+                 "Everything works without it; "
+                 "maps and stamps made with its art show that art only where it is installed: "
+                 "https://github.com/BGforgeNet/Fallout2_Restoration_Project")
     else:
         fail("Fallout 2 not set", "python setup.py --fallout2 \"C:\\path\\to\\Fallout 2\"")
 

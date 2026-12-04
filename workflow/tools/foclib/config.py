@@ -5,9 +5,9 @@ Everything machine-specific lives in one file, workflow/config.json, which
 `python setup.py` writes for you and which is never committed:
 
     {
-      "fallout2": "C:/Games/Fallout 2",     your Fallout 2 install, with the Restoration
-                                            Project Unofficial in mods/. Read-only: it is
-                                            only ever COPIED, to make base/.
+      "fallout2": "C:/Games/Fallout 2",     your Fallout 2 install (with the Restoration
+                                            Project Unofficial in mods/, if you have it).
+                                            Read-only: it is only ever COPIED, to make base/.
       "base":     "",                       the working copy the tools read and deploy into.
                                             Empty = workflow/base
       "gecko":    "C:/Tools/gecko/gecko.exe",

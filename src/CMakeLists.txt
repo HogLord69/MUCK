@@ -55,6 +55,8 @@ set(GECK_APP_SOURCES
     # Qt6 UI Core
     ui/core/MainWindow.h
     ui/core/MainWindow.cpp
+    ui/core/GuardedApplication.h
+    ui/core/GuardedApplication.cpp
     editor/TileChange.h
     ui/core/VisibilitySettings.h
     ui/core/EditorWidget.h
@@ -131,6 +133,8 @@ set(GECK_APP_SOURCES
     ui/dialogs/PatternBrowserDialog.cpp
     ui/dialogs/FillDialog.h
     ui/dialogs/FillDialog.cpp
+    ui/dialogs/FillParams.h
+    ui/dialogs/FillParams.cpp
     ui/dialogs/MapBrowserDialog.h
     ui/dialogs/MapBrowserDialog.cpp
     ui/dialogs/AddSceneryDialog.h
@@ -139,6 +143,10 @@ set(GECK_APP_SOURCES
     ui/dialogs/CutBuildingDialog.cpp
     ui/dialogs/MakeTilesDialog.h
     ui/dialogs/MakeTilesDialog.cpp
+    ui/dialogs/MakeCritterDialog.h
+    ui/dialogs/MakeCritterDialog.cpp
+    ui/dialogs/JointMarksWidget.h
+    ui/dialogs/JointMarksWidget.cpp
 
     # Mod tools (Tools menu): runs the mod's tools/gecko_assets.py
     ui/assets/ModAssetAction.h
@@ -221,6 +229,9 @@ set(GECK_APP_SOURCES
     ui/tools/ExitGridPlacementManager.h
     ui/tools/ExitGridPlacementManager.cpp
     ui/tools/FillBrushTool.h
+    ui/tools/EraserBrushTool.h
+    ui/tools/RoadBrushTool.h
+    ui/tools/SprayTool.h
     ui/tools/ITool.h
     ui/tools/PluginToolHost.h
     ui/tools/ToolRegistry.h
