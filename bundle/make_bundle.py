@@ -2,8 +2,9 @@
 """
 make_bundle.py - the private all-in-one gecko: gecko with its stamps and the map workflow, a
 Python of its own, a ready working copy of Fallout 2 + RPU, and every other game's data, in one
-folder that works wherever it is unzipped. FOR THE OWNER'S OWN USE: it carries the games' data,
-so it lives only in the private repository and never anywhere public.
+folder that works wherever it is unzipped. FOR YOUR OWN USE: the bundle carries the games' data,
+so it goes only to a private repository, never anywhere public. The folders named below are mine:
+set them to where your games are.
 
     python bundle/make_bundle.py stage    # builds  <out>/HogLord Gecko
     python bundle/make_bundle.py zip      # cuts it into zips under 2 GiB (GitHub's limit per file)
