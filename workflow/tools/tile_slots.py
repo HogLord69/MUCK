@@ -55,6 +55,10 @@ MAX_NAME = 12   # the engine keeps 12 characters of an art .lst name
 # no sentinel, so ids 0 to 4095 can all be drawn; the engine takes a tiles.lst of any length
 # (art.cc artReadList), and the base's stops at 4077.
 TILE_IDS = 4096
+# The Restoration Project's tiles.lst has 4077 lines, plain Fallout 2's 3102, 95 of them a red "UNUSED ART" box that the
+# Restoration Project fills with its own tile under the same name. On a base without it no line below 4077 is handed
+# out, so a mod made on plain Fallout 2 still draws right where the Restoration Project is installed.
+RPU_TILES = 4077
 
 HEADER = ("# New floor and roof tiles in spare lines of the base tiles.lst (tools/tile_slots.py).\n"
           "# <tile id>,<file in art/tiles>. Never reorder or reuse a line: maps and stamps hold these ids.\n")
@@ -115,6 +119,8 @@ def spare_slots(gi: GameIndex | None = None) -> list[int]:
     base = parse_lst(gi.vfs.read("art\\tiles\\tiles.lst"))
     seen: set[str] = set()
     spare: list[int] = []
+    if len(base) < RPU_TILES:                   # plain Fallout 2: the lines the Restoration Project fills are its
+        base = []
     for i, name in enumerate(base):
         if i <= 1:
             continue
@@ -126,7 +132,7 @@ def spare_slots(gi: GameIndex | None = None) -> list[int]:
         if h in seen:
             spare.append(i)                     # a repeat of an earlier picture
         seen.add(h)
-    spare += range(len(base), TILE_IDS)         # no line yet: nothing can be drawn from them
+    spare += range(len(base) or RPU_TILES, TILE_IDS)    # no line yet: nothing can be drawn from them
     taken = set(read_slots()) | _ids_in_maps(GameIndex(pristine=False)) | _ids_in_stamps()
     return [i for i in spare if i not in taken]
 

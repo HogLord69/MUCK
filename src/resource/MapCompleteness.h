@@ -73,5 +73,14 @@ namespace resource {
     /// per-entry reason, not an error.
     MapCompletenessReport scanMapCompleteness(GameResources& resources, const Map& map);
 
+    /// Whether the floor/roof tile @p id draws in the mounted data: inside tiles.lst, and its art there.
+    bool tileDraws(GameResources& resources, int id);
+    /// Whether the object art @p fid draws in the mounted data: it resolves, and its art is there.
+    bool objectArtDraws(GameResources& resources, std::uint32_t fid);
+    /// Whether the Restoration Project Unofficial (mods/rpu.dat) is among @p mounts. Plain Fallout 2 ships
+    /// the art it restores as red "UNUSED ART" boxes and lacks the tiles and pieces it adds, so a map or
+    /// stamp made with them draws right only where it is installed.
+    bool restorationProjectMounted(const std::vector<MountedSourceInfo>& mounts);
+
 } // namespace resource
 } // namespace geck

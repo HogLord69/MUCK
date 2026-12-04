@@ -122,7 +122,7 @@ void SettingsDialog::setupModToolsTab() {
         "This is not a data path: the mod folder is your project, not game data. Data paths stay on the "
         "General tab. What Apply New Art deploys (base\\mods\\foc in the mod folder) needs no data path: "
         "gecko puts it on top of the game by itself. Once the tools have made their working copy of "
-        "Fallout 2, gecko offers to read the game from it, with the Restoration Project.");
+        "Fallout 2, gecko offers to read the game from it (with the Restoration Project, where it is installed).");
     intro->setWordWrap(true);
     layout->addWidget(intro);
 

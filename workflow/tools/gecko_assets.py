@@ -429,7 +429,7 @@ def missing_packages() -> list[str]:
 # The working copy of Fallout 2 the tools read the game from and deploy into (the deployed layer's
 # game folder). The map workflow kit makes it with setup.py --build-base; without it most commands
 # can't run, and the answer says so (needs_base) so gecko can offer to make it.
-NO_BASE_NEEDED = {"info", "sources", "stamp-games", "pending", "own-pieces"}
+NO_BASE_NEEDED = {"info", "sources", "stamp-games", "pending", "own-pieces", "map-maker-info"}
 
 
 def working_copy() -> Path:
@@ -455,7 +455,8 @@ def missing_working_copy() -> dict | None:
             "setup": str(setup) if setup.is_file() else "",
             "error": f"The map tools have no working copy of Fallout 2 yet ({base}): they read the game from it "
                      f"and put new pieces into it. Make it once with: python setup.py --build-base (in "
-                     f"{ROOT}), giving it your Fallout 2 folder with the Restoration Project Unofficial in it."}
+                     f"{ROOT}), giving it your Fallout 2 folder (the Restoration Project Unofficial in it, if "
+                     f"you have it)."}
 
 
 def cmd_info(_args) -> dict:
@@ -1193,8 +1194,8 @@ def critter_env() -> dict:
     if (base / "master.dat").is_file() and (base / "critter.dat").is_file():
         env["FALLOUT2_DIR"] = str(base)
     flamer = base / "mods" / "rpu_extended_flamer.dat"
-    if flamer.is_file():
-        env["FLAMER_DAT"] = str(flamer)
+    # the Restoration Project's longer flame where it is installed; empty: Fallout 2's own (orig.py)
+    env["FLAMER_DAT"] = str(flamer) if flamer.is_file() else ""
     env["CRITTER_MOD_ROOT"] = str(ROOT)
     return env
 
@@ -1208,10 +1209,10 @@ def critter_problem() -> str | None:
         return f"Make Critter needs Blender 4.4, which isn't in the critter kit or at {CRITTER_BLENDER}."
     # Fallout 2's own sprites are what a new critter is timed, coloured and (its burnt deaths) finished from
     base = working_copy()
-    lacking = [f for f in ("master.dat", "critter.dat", "mods/rpu_extended_flamer.dat") if not (base / f).is_file()]
+    lacking = [f for f in ("master.dat", "critter.dat") if not (base / f).is_file()]
     if lacking:
         return (f"Make Critter reads Fallout 2's own sprites from the working copy of the game ({base}), which "
-                f"lacks {', '.join(lacking)}. It needs Fallout 2 with the Restoration Project installed.")
+                f"lacks {', '.join(lacking)}.")
     return None
 
 
@@ -1279,7 +1280,7 @@ def cmd_critter_preview(args) -> dict:
         raise Refused("Load the model first.")
     if args.joints:
         take_joints(work, Path(args.joints))
-    body = run_critter(["body", str(work)])
+    body = run_critter(["body", str(work), "--shoulders", str(args.shoulders), "--width", str(args.width)])
     out = run_critter(["preview", str(work), "--height", str(args.height), "--sex", args.sex,
                        "--strength", str(args.strength)])
     shown = {"sheet": str(work / "preview" / "sheet.png"), "walk": str(work / "preview" / "walk.gif")}
@@ -1342,6 +1343,79 @@ def cmd_critter_make(args) -> int:
     say.close()
     input("Press Enter to close this window.")
     return 0
+
+
+# ------------------------------------------------------------------------------ the Map Maker
+
+MAP_MAKER = TOOLS / "map_maker.py"
+
+
+def map_maker_problem() -> str | None:
+    if not MAP_MAKER.is_file():
+        return "These map tools have no Map Maker (tools/map_maker.py)."
+    try:
+        import tkinter  # noqa: F401
+    except ImportError:
+        return (f"The Map Maker's window needs tkinter, which the Python running the map tools ({sys.executable}) "
+                "doesn't have.")
+    return None
+
+
+def cmd_map_maker_info(_args) -> dict:
+    problem = map_maker_problem()
+    return {"available": problem is None, "problem": problem}
+
+
+def map_maker_folders() -> dict:
+    """The game folders the Map Maker opens with: this mod's working copy of Fallout 2 and its Sonora
+    (tools/sources.json), then whatever the Map Maker itself finds and remembers, which wins."""
+    import map_maker as mm
+    out = {}
+    base = working_copy()
+    if (base / "master.dat").is_file():
+        out["fallout2"] = str(base)
+    try:
+        from port import load_sources
+        sonora = load_sources().get("sonora", {}).get("path")
+        if sonora and Path(sonora).is_dir():
+            out["sonora"] = str(sonora)
+    except Exception:                                           # noqa: BLE001 - no games list: the Map Maker's own
+        pass
+    out.update(mm.found_folders())
+    return out
+
+
+def cmd_map_maker(args) -> int:
+    """The Fallout Map Maker's own window (tools/map_maker.py), opened by gecko with no console: what goes wrong is
+    written to build/gecko_assets/map_maker.log and shown. --check: the window is made unseen and closed again, and
+    the answer says what it opened with."""
+    try:
+        import tkinter as tk
+        import map_maker as mm
+        f = map_maker_folders()
+        root = tk.Tk()
+        if args.check:
+            root.withdraw()
+        game = mm.Game(f.get("fallout2"), f.get("sonora"))
+        mm.App(root, hidden=args.check, game=game)
+        if args.check:
+            root.update()
+            root.destroy()
+            print(json.dumps({"ok": True, "fallout2": game.fallout2, "sonora": game.sonora,
+                              "colours": game.pal is not None, "circles": game.circles is not None}))
+            return 0
+        root.mainloop()
+        return 0
+    except Exception:                                           # noqa: BLE001 - there is no console to read it in
+        said = traceback.format_exc()
+        try:
+            WORK.mkdir(parents=True, exist_ok=True)
+            (WORK / "map_maker.log").write_text(said, encoding="utf-8")
+            from tkinter import messagebox
+            messagebox.showerror("Fallout Map Maker", "The Map Maker stopped:\n\n" + said[-900:])
+        except Exception:                                       # noqa: BLE001
+            pass
+        return 1
 
 
 # ------------------------------------------------------------------------------ apply
@@ -1712,6 +1786,8 @@ def main() -> int:
     p = sub.add_parser("critter-preview")
     p.add_argument("work")
     p.add_argument("--joints", default="", help="a file of the joints as moved: {joint: [x, y, z]}")
+    p.add_argument("--shoulders", type=float, default=1.0, help="how far apart its shoulders stand (1: the rigging's)")
+    p.add_argument("--width", type=float, default=1.0, help="how wide the whole body is (1: the model's own)")
     p.add_argument("--height", type=float, default=61.0)
     p.add_argument("--sex", choices=("m", "f"), default="m")
     p.add_argument("--strength", type=float, default=1.0)
@@ -1727,6 +1803,9 @@ def main() -> int:
     p.add_argument("--sex", choices=("m", "f"), default="m")
     p.add_argument("--strength", type=float, default=1.0)
     p.add_argument("--desc", default="")
+    sub.add_parser("map-maker-info")
+    p = sub.add_parser("map-maker")                    # opened by gecko: the Map Maker's own window
+    p.add_argument("--check", action="store_true", help="make the window unseen, close it and say what it opened with")
     p = sub.add_parser("apply-worker")                 # started by apply, with no window
     p.add_argument("--gecko", default="")
     p.add_argument("--map", default="")
@@ -1735,6 +1814,8 @@ def main() -> int:
 
     if args.cmd == "apply-worker":
         return cmd_apply_worker(args)
+    if args.cmd == "map-maker":
+        return cmd_map_maker(args)
     if args.cmd == "critter-make":
         try:
             return cmd_critter_make(args)
@@ -1758,7 +1839,8 @@ def main() -> int:
                 "building-preview": cmd_building_preview, "building-create": cmd_building_create,
                 "tiles-preview": cmd_tiles_preview, "tiles-create": cmd_tiles_create,
                 "critter-info": cmd_critter_info, "critter-load": cmd_critter_load,
-                "critter-preview": cmd_critter_preview, "critter-name": cmd_critter_name}
+                "critter-preview": cmd_critter_preview, "critter-name": cmd_critter_name,
+                "map-maker-info": cmd_map_maker_info}
     missing = missing_packages() if args.cmd != "info" else []
     if missing:
         result = {"ok": False, "missing": missing, "python_path": sys.executable,

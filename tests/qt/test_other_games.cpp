@@ -5,6 +5,8 @@
 #include "support/Fixtures.h"
 #include "ui/panels/ObjectPalettePanel.h"
 #include "pattern/PatternLibrary.h"
+#include "pattern/PatternSerializer.h"
+#include "resource/MapCompleteness.h"
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/Settings.h"
 #include "ui/dialogs/MakeTilesDialog.h"
@@ -620,6 +622,83 @@ TEST_CASE("The tools run with the Python that comes with gecko unless Preference
     // a gecko with no Python of its own keeps PATH's
     CHECK(geck::ModToolsRunner::effectivePython("", build) == "python");
     CHECK(geck::ModToolsRunner::effectivePython("python.exe", build) == "python.exe");
+
+    // a tool with a window of its own (the Map Maker) runs with pythonw when the Python has one beside it
+    CHECK(geck::ModToolsRunner::windowedPython(bundled) == bundled); // none beside it yet
+    write(dir / "gecko" / "python" / "pythonw.exe", "");
+    CHECK(geck::ModToolsRunner::windowedPython(bundled) == QDir::toNativeSeparators(QDir(release).filePath("python/pythonw.exe")));
+    CHECK(geck::ModToolsRunner::windowedPython("python") == "python"); // PATH's: started with no console instead
+    write(dir / "gecko" / "python" / "py.exe", "");
+    const QString launcher = QDir::toNativeSeparators(QDir(release).filePath("python/py.exe"));
+    CHECK(geck::ModToolsRunner::windowedPython(launcher) == launcher); // only a python.exe is known to have one
+}
+
+TEST_CASE("Plain Fallout 2 tells the Restoration Project's stamps from its own", "[qt][othergames]") {
+    // The Fallout 2 dats a developer copies into resources/ (gecko's CLAUDE.md) are the plain game's
+    const QDir source(QStringLiteral(GECK_TEST_DATA_DIR "/../.."));
+    const QString master = source.filePath("resources/master.dat");
+    const QString bundled = geck::pattern::PatternLibrary::bundledDir();
+    if (!QFileInfo(master).isFile() || bundled.isEmpty()) {
+        SKIP("no plain Fallout 2 in resources/, or no stamps beside this test program");
+    }
+    geck::resource::GameResources plain;
+    plain.files().addDataPath(std::filesystem::path(master.toStdU16String()));
+    plain.files().addDataPath(std::filesystem::path(source.filePath("resources/critter.dat").toStdU16String()));
+    REQUIRE_FALSE(geck::resource::restorationProjectMounted(plain.files().mounts()));
+
+    // Modoc's main street as the Restoration Project restores it: pieces plain Fallout 2 doesn't have
+    const auto readStamp = [&bundled](const QString& name) {
+        QFile file(QDir(bundled).filePath(name));
+        return file.open(QIODevice::ReadOnly) ? geck::pattern::PatternSerializer::deserialize(file.readAll())
+                                              : std::nullopt;
+    };
+    const auto restored = readStamp("Fallout 2/Buildings/Adobe/Modoc Main Street #4.json");
+    REQUIRE(restored.has_value());
+    CHECK(geck::PatternBrowserDialog::missingPieces(*restored, plain) > 0);
+    // a stamp made of Fallout 2's own pieces draws whole
+    const auto props = readStamp("HogLord Props/adobe_a.json");
+    REQUIRE(props.has_value());
+    CHECK(geck::PatternBrowserDialog::missingPieces(*props, plain) == 0);
+
+    // the Restoration Project is known by its archive among the mounts, whatever its folder
+    std::vector<geck::resource::MountedSourceInfo> mounts{
+        { geck::resource::MountedSourceInfo::Kind::Dat, "C:/Games/Fallout 2/master.dat", "DAT (master.dat)" },
+    };
+    CHECK_FALSE(geck::resource::restorationProjectMounted(mounts));
+    mounts.push_back({ geck::resource::MountedSourceInfo::Kind::Dat, "C:/Games/Fallout 2/mods/RPU.DAT", "DAT (rpu.dat)" });
+    CHECK(geck::resource::restorationProjectMounted(mounts));
+}
+
+TEST_CASE("A tool with a window of its own is started apart from gecko and told its command", "[qt][othergames]") {
+    QTemporaryDir temp;
+    REQUIRE(temp.isValid());
+    const std::filesystem::path kit(temp.path().toStdU16String());
+    // a stand-in for the tools: notes what it was started with, and answers like them
+    write(kit / "tools" / "gecko_assets.py",
+        "import json, os, sys\n"
+        "kit = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n"
+        "with open(os.path.join(kit, 'started.tmp'), 'w') as f:\n"
+        "    f.write(' '.join(sys.argv[1:]) + '|' + os.getcwd())\n"
+        "os.replace(os.path.join(kit, 'started.tmp'), os.path.join(kit, 'started.txt'))\n"
+        "if sys.stdout is not None:\n"
+        "    print(json.dumps({'ok': True}))\n");
+    geck::ModToolsRunner runner(kit, "python");
+    if (!runner.runAndWait({ "probe" }, 60000).ok) {
+        SKIP("no python on this machine's PATH");
+    }
+    const std::filesystem::path started = kit / "started.txt";
+    std::filesystem::remove(started);
+
+    QString error;
+    REQUIRE(runner.startWindow({ "map-maker" }, &error));
+    CHECK(error.isEmpty());
+    REQUIRE(QTest::qWaitFor([&]() { return std::filesystem::exists(started); }, 30000));
+    QFile file(QString::fromStdU16String(started.u16string()));
+    REQUIRE(file.open(QIODevice::ReadOnly));
+    const QStringList said = QString::fromUtf8(file.readAll()).split('|');
+    REQUIRE(said.size() == 2);
+    CHECK(said[0] == "map-maker");
+    CHECK(QDir(said[1]) == QDir(temp.path())); // it runs in the mod's folder, as every tool does
 }
 
 TEST_CASE("The working copy's data paths follow the game's load order, as foc.py edit sets them", "[qt][othergames]") {
