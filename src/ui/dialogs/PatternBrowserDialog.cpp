@@ -26,6 +26,10 @@
 #include "pattern/PatternLibrary.h"
 #include "pattern/PatternSerializer.h"
 #include "pattern/PatternThumbnail.h"
+#include "resource/GameResources.h"
+#include "resource/MapCompleteness.h"
+#include "resource/ResourcePaths.h"
+#include "ui/theme/ThemeManager.h"
 #include "ui/QtDialogs.h"
 
 namespace geck {
@@ -33,7 +37,18 @@ namespace geck {
 namespace {
     constexpr int THUMBNAIL_SIZE = 96;
     constexpr int PATH_ROLE = Qt::UserRole + 1;
-    constexpr int FOLDER_ROLE = Qt::UserRole + 2; ///< a subfolder's tile: the folder it opens
+    constexpr int FOLDER_ROLE = Qt::UserRole + 2;  ///< a subfolder's tile: the folder it opens
+    constexpr int MISSING_ROLE = Qt::UserRole + 3; ///< how many of the stamp's pieces this game can't draw
+
+    /// What a stamp that can't be drawn whole is told by: the Restoration Project's art, where it isn't mounted.
+    QString missingNote(std::size_t missing, resource::GameResources& resources) {
+        QString note = QString("%1 of its pieces are art this game doesn't have.").arg(missing);
+        if (!resource::restorationProjectMounted(resources.files().mounts())) {
+            note += " It was made with the Restoration Project Unofficial, which isn't installed here: without it "
+                    "those pieces are missing, and some of Fallout 2's own art shows as red UNUSED ART boxes.";
+        }
+        return note;
+    }
 
     /// The stamp library's own layout (resources/stamps/README.md): these top folders are in Fallout
     /// 2's numbers, the map's own; every other one was cut from another game.
@@ -286,6 +301,8 @@ void PatternBrowserDialog::populateGrid(const QString& folder, resource::GameRes
     }
 
     QStringList files = dir.entryList({ QStringLiteral("*.json") }, QDir::Files);
+    // what a game lacks is told only where its lists are mounted: with none, nothing can be judged
+    const bool judge = resources != nullptr && resources->files().exists(std::string(ResourcePaths::Lst::SCENERY));
     std::sort(files.begin(), files.end(), libraryLess);
     for (const QString& file : files) {
         const QString path = dir.filePath(file);
@@ -300,6 +317,11 @@ void PatternBrowserDialog::populateGrid(const QString& folder, resource::GameRes
         if (resources == nullptr) {
             continue; // listed by name only: its numbers would draw the wrong pieces here
         }
+        if (const std::size_t missing = judge ? missingPieces(*pattern, *resources) : 0; missing > 0) {
+            item->setData(MISSING_ROLE, static_cast<qulonglong>(missing));
+            item->setForeground(QColor(ui::theme::colors::WARNING));
+            item->setToolTip(missingNote(missing, *resources));
+        }
         // The thumbnail cache is keyed by file: another game's data draws another picture.
         const QPixmap thumbnail = pattern::PatternThumbnail::forPattern(
             *pattern, path, *resources, *_hexgrid, THUMBNAIL_SIZE);
@@ -307,6 +329,21 @@ void PatternBrowserDialog::populateGrid(const QString& folder, resource::GameRes
             item->setIcon(QIcon(thumbnail));
         }
     }
+}
+
+std::size_t PatternBrowserDialog::missingPieces(const pattern::Pattern& pattern, resource::GameResources& resources) {
+    std::size_t missing = 0;
+    for (const auto& variant : pattern.variants) {
+        for (const auto& object : variant.objects) {
+            missing += resource::objectArtDraws(resources, object.frmPid) ? 0 : 1;
+        }
+        for (const auto* layer : { &variant.floor, &variant.roof }) {
+            for (const auto& tile : *layer) {
+                missing += resource::tileDraws(resources, tile.tileId) ? 0 : 1;
+            }
+        }
+    }
+    return missing;
 }
 
 void PatternBrowserDialog::onPatternActivated(QListWidgetItem* item) {
@@ -321,6 +358,12 @@ void PatternBrowserDialog::onPatternActivated(QListWidgetItem* item) {
     auto pattern = loadPattern(path);
     if (!pattern.has_value()) {
         return;
+    }
+    if (const qulonglong missing = item->data(MISSING_ROLE).toULongLong(); missing > 0) {
+        if (!QtDialogs::showQuestion(this, "Pattern Library",
+                missingNote(missing, _resources) + "\n\nStamp it anyway?")) {
+            return;
+        }
     }
     QString game = _currentGame ? _currentGame->id : QString();
     if (_currentGame && !_currentGame->available) {

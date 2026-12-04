@@ -1515,6 +1515,40 @@ void MainWindow::refreshCompleteness() {
             map->filename(), report.missingCount(), report.missingTiles.size(),
             report.missingObjectArt.size(), report.unresolvedScripts.size());
     }
+    noticeMissingArt(report, QString::fromStdString(map->filename()));
+}
+
+void MainWindow::noticeMissingArt(const resource::MapCompletenessReport& report, const QString& mapName) {
+    // Said once a session for each map: the art it uses that this game lacks shows as nothing (or, on plain
+    // Fallout 2, as red UNUSED ART boxes where the Restoration Project restored it).
+    if (report.missingTiles.empty() && report.missingObjectArt.empty()) {
+        return;
+    }
+    if (!report.tilesLstMounted) {
+        return; // no game read at all: the data paths are the trouble, and the Log's Map tab says so
+    }
+    if (mapName.isEmpty() || _missingArtNoticed.contains(mapName)) {
+        return;
+    }
+    _missingArtNoticed.insert(mapName);
+    QString text = QString("%1 uses art this game doesn't have: %2 floor or roof tile(s) and %3 kind(s) of object "
+                           "art. They don't draw.")
+                       .arg(mapName)
+                       .arg(report.missingTiles.size())
+                       .arg(report.missingObjectArt.size());
+    if (!resource::restorationProjectMounted(report.mounts)) {
+        text += "\n\nThe map was probably made with the Restoration Project Unofficial, which isn't installed in "
+                "the game gecko reads. Without it, its tiles and pieces are missing, and some of Fallout 2's own "
+                "art shows as red UNUSED ART boxes. Install it into your Fallout 2 folder to see the map as it was "
+                "made: https://github.com/BGforgeNet/Fallout2_Restoration_Project";
+    }
+    text += "\n\nThe Log panel's Map tab (View > Log) lists every missing piece.";
+    auto* box = new QMessageBox(QMessageBox::Warning, "Art this game doesn't have", text, QMessageBox::Ok, this);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setTextInteractionFlags(Qt::TextBrowserInteraction);
+    box->setObjectName("missingArtNotice");
+    box->setWindowModality(Qt::NonModal); // the map is there to look at (and edit) behind it
+    box->show();
 }
 
 void MainWindow::setupDockWidgets() {
@@ -1752,7 +1786,7 @@ void MainWindow::offerToReadWorkingCopy(const std::filesystem::path& root) {
     ask.setIcon(QMessageBox::Question);
     ask.setWindowTitle("Working Copy of Fallout 2");
     ask.setText("The working copy is made. gecko can read Fallout 2 from it from now on, the way your mod's game "
-                "has it: with the Restoration Project, and what Apply New Art deploys on top.");
+                "has it: with the Restoration Project if it is installed, and what Apply New Art deploys on top.");
     ask.setInformativeText(QString("Its data paths replace the %1 in File > Preferences > General. Switching now "
                                    "reloads the game data: the map is closed (you're asked to save any changes) and "
                                    "opened again.")

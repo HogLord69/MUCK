@@ -13,6 +13,7 @@
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QLabel>
+#include <QSet>
 #include <QSettings>
 #include <QByteArray>
 #include <QList>
@@ -40,6 +41,7 @@ namespace geck {
 
 namespace resource {
     class GameResources;
+    struct MapCompletenessReport;
 }
 
 class Settings;
@@ -188,6 +190,8 @@ private slots:
     void showMakeTilesDialog();
     void showMakeCritterDialog();
     void showMapMaker();
+    /// Says once a session for each map when it uses art the game doesn't have (scanMapCompleteness).
+    void noticeMissingArt(const resource::MapCompletenessReport& report, const QString& mapName);
     /// Save the map, start the deploy in its own console (it waits for gecko to exit and opens
     /// gecko again on the map), and close gecko.
     void applyNewArt();
@@ -412,6 +416,7 @@ private:
     QDockWidget* _logDock = nullptr;
     LogPanel* _logPanel = nullptr;
     CompletenessView* _completenessView = nullptr;
+    QSet<QString> _missingArtNoticed; ///< maps already told of art the game lacks (noticeMissingArt)
     ThumbnailPrewarmer* _thumbnailPrewarmer = nullptr;
     // Guards the persisted dock layout while docks are re-laid-out programmatically (hidden for the
     // welcome screen, re-shown for a map), so those transient changes aren't written back as if the

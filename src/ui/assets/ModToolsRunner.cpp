@@ -443,8 +443,9 @@ bool ModToolsRunner::offerToMakeWorkingCopy(const QJsonObject& answer) {
         ask.setText("The map tools need their own working copy of Fallout 2, made once from your Fallout 2 folder.");
         ask.setInformativeText(folder.isEmpty()
                 ? QString("gecko didn't find your Fallout 2 folder: choose it (the one with master.dat in it).")
-                : QString("From: %1\nInto: %2\n\nAbout 1.2 GB and a few minutes. Your Fallout 2 folder is only read. It "
-                          "should have the Restoration Project Unofficial installed (mods\\rpu.dat in it).")
+                : QString("From: %1\nInto: %2\n\nAbout 1.2 GB and a few minutes. Your Fallout 2 folder is only read. "
+                          "Plain Fallout 2 works; with the Restoration Project Unofficial installed (mods\\rpu.dat in "
+                          "it), maps and stamps made with its art draw as they were made.")
                       .arg(QDir::toNativeSeparators(folder), QDir::toNativeSeparators(base)));
         QPushButton* make = folder.isEmpty() ? nullptr : ask.addButton("Make It", QMessageBox::AcceptRole);
         QPushButton* choose = ask.addButton(folder.isEmpty() ? "Choose Folder..." : "Another Folder...", QMessageBox::ActionRole);
