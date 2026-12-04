@@ -8,6 +8,14 @@ set them to where your games are.
 
     python bundle/make_bundle.py stage    # builds  <out>/HogLord Gecko
     python bundle/make_bundle.py zip      # cuts it into zips under 2 GiB (GitHub's limit per file)
+    python bundle/make_bundle.py public   # Fallout 2 and Fallout 1 as assets only, in <out>/zips_public
+
+The public step leaves out of the original games everything that plays them: every script (the
+game's logic), the dialogue and cutscene text, sound and speech, the movies, the premade
+characters, and every program (fallout2.exe, sfall, the resolution patch), with the music, saves
+and manuals. Art, protos, maps, tiles, palettes, fonts, the item and interface text and the list of
+scripts' names stay, so gecko and the map tools read the games as before and nobody can play them
+from these files. The archives are rewritten by copying each kept file's stored bytes as they are.
 
 Run with the Python whose copy goes in the bundle (3.10+, with Pillow, NumPy, SciPy and OpenCV
 installed in it). The games are only read.
@@ -193,10 +201,184 @@ def zip_parts() -> int:
     return 0
 
 
+# --- the original games as assets only -------------------------------------------------------
+
+ZIPS_PUBLIC = OUT / "zips_public"
+CUT_WORK = OUT / "public_cut"                                # the rewritten archives, before zipping
+CUT_PREFIXES = ("scripts\\", "sound\\", "art\\cuts\\", "premade\\")
+KEEP = ("scripts\\scripts.lst",)        # the scripts' names: gecko names a map's scripts with it, and a
+                                        # mod's scripts are numbered after its lines
+CUT_TEXT = ("dialog", "cuts", "cuts_female")                 # text\<language>\<these>\
+CUT_EXT = (".int", ".ssl", ".acm", ".mve", ".wav", ".sve", ".lip")
+
+
+def plays(name: str) -> bool:
+    """Whether an archive entry or a loose data file (path under data\\, any case) is part of
+    playing the game rather than of its assets."""
+    n = name.replace("/", "\\").lower()
+    parts = n.split("\\")
+    if n in KEEP:
+        return False
+    return (n.startswith(CUT_PREFIXES) or n.endswith(CUT_EXT)
+            or (len(parts) > 3 and parts[0] == "text" and parts[2] in CUT_TEXT))
+
+
+def dat2_cut(src: Path, dst: Path) -> tuple[int, int]:
+    """src without the entries plays() names, as a DAT2 in the same order (the engine searches it
+    sorted), each kept entry's stored bytes copied unchanged. (kept, cut)."""
+    import struct
+    size = src.stat().st_size
+    with src.open("rb") as f:
+        f.seek(size - 8)
+        tree_size, total = struct.unpack("<II", f.read(8))
+        assert total == size, f"{src}: not a DAT2"
+        f.seek(size - 8 - tree_size)
+        blob = f.read(tree_size)
+        (count,) = struct.unpack_from("<I", blob, 0)
+        p, entries = 4, []
+        for _ in range(count):
+            (nlen,) = struct.unpack_from("<I", blob, p)
+            raw = blob[p + 4:p + 4 + nlen]
+            comp, real, packed, off = struct.unpack_from("<BIII", blob, p + 4 + nlen)
+            p += 4 + nlen + 13
+            entries.append((raw, comp, real, packed, off))
+        kept = [e for e in entries if not plays(e[0].decode("cp1252", "replace"))]
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tree = bytearray(struct.pack("<I", len(kept)))
+        with dst.open("wb") as out:
+            for raw, comp, real, packed, off in kept:
+                f.seek(off)
+                data = f.read(packed)
+                assert len(data) == packed, f"{src}: {raw!r} runs past the end"
+                tree += struct.pack("<I", len(raw)) + raw + struct.pack("<BIII", comp, real, packed, out.tell())
+                out.write(data)
+            out.write(tree)
+            out.write(struct.pack("<II", len(tree), out.tell() + 8))
+    return len(kept), count - len(kept)
+
+
+def dat1_cut(src: Path, dst: Path) -> tuple[int, int]:
+    """The same for Fallout 1's DAT1 (big-endian, a directory list then each directory's files,
+    offsets from the start of the file). A directory left with no files is dropped; the header's
+    and each directory's other fields are kept as they were."""
+    import struct
+    with src.open("rb") as f:
+        head = struct.unpack(">IIII", f.read(16))
+        dirs = []
+        for _ in range(head[0]):
+            ln = f.read(1)[0]
+            dirs.append(f.read(ln))
+        listing, total = [], 0
+        for d in dirs:
+            dh = struct.unpack(">IIII", f.read(16))
+            files = []
+            for _ in range(dh[0]):
+                ln = f.read(1)[0]
+                name = f.read(ln)
+                files.append((name, *struct.unpack(">IIII", f.read(16))))
+            total += len(files)
+            full = lambda n, d=d: n.decode("cp1252") if d == b"." else (d + b"\\" + n).decode("cp1252")
+            files = [e for e in files if not plays(full(e[0]))]
+            if files:
+                listing.append((d, dh, files))
+        # the new directory's size, then the data after it
+        dir_size = 16 + sum(1 + len(d) for d, _, _ in listing)
+        dir_size += sum(16 + sum(1 + len(e[0]) + 16 for e in files) for _, _, files in listing)
+        out_dir = bytearray(struct.pack(">IIII", len(listing), *head[1:]))
+        for d, _, _ in listing:
+            out_dir += bytes([len(d)]) + d
+        chunks, at = [], dir_size
+        for d, dh, files in listing:
+            out_dir += struct.pack(">IIII", len(files), *dh[1:])
+            for name, flags, off, size, packed in files:
+                length = packed if flags & 0x40 else size
+                out_dir += bytes([len(name)]) + name + struct.pack(">IIII", flags, at, size, packed)
+                chunks.append((off, length))
+                at += length
+        assert len(out_dir) == dir_size
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        with dst.open("wb") as out:
+            out.write(out_dir)
+            for off, length in chunks:
+                f.seek(off)
+                data = f.read(length)
+                assert len(data) == length, f"{src}: an entry at {off} runs past the end"
+                out.write(data)
+    kept = sum(len(files) for _, _, files in listing)
+    return kept, total - kept
+
+
+def public() -> int:
+    """Zips 02 and 03 again, as the original games' assets only (see the top of this file)."""
+    pieces = [  # (zip, folder in the bundle, what of it is kept: rel path -> "dat" / "file" / None)
+        ("HogLord-Gecko-02-Fallout-2-assets.zip", STAGE / "workflow" / "base", base_keeps),
+        ("HogLord-Gecko-03-Fallout-1-assets.zip", STAGE / "games" / GAMES["fo1"][0], fo1_keeps),
+    ]
+    shutil.rmtree(CUT_WORK, ignore_errors=True)
+    ZIPS_PUBLIC.mkdir(parents=True, exist_ok=True)
+    for zip_name, root, keeps in pieces:
+        out = ZIPS_PUBLIC / zip_name
+        say(f"{zip_name}: from {root}")
+        with zipfile.ZipFile(out, "w", allowZip64=True) as z:
+            for p in sorted(root.rglob("*")):
+                if not p.is_file():
+                    continue
+                rel = p.relative_to(root)
+                how = keeps(rel)
+                arc = "HogLord Gecko/" + p.relative_to(STAGE).as_posix()
+                if how == "dat":
+                    cut = CUT_WORK / p.relative_to(STAGE)
+                    kept, gone = (dat1_cut if is_dat1(p) else dat2_cut)(p, cut)
+                    say(f"  {rel}: {kept} kept, {gone} left out")
+                    if kept:
+                        z.write(cut, arc, compress_type=zipfile.ZIP_STORED)
+                elif how == "file":
+                    z.write(p, arc, compress_type=zipfile.ZIP_DEFLATED)
+        say(f"  {out.stat().st_size / 2**30:.2f} GiB")
+        assert out.stat().st_size < 2**31, out
+    shutil.rmtree(CUT_WORK, ignore_errors=True)
+    return 0
+
+
+def is_dat1(p: Path) -> bool:
+    import struct
+    size = p.stat().st_size
+    with p.open("rb") as f:
+        f.seek(size - 8)
+        return struct.unpack("<II", f.read(8))[1] != size
+
+
+def base_keeps(rel: Path) -> str | None:
+    """The working copy of Fallout 2: its archives (the Restoration Project's in mods\\ too) and
+    the text files that say how they load; no programs, no sound or music, no saves."""
+    parts = [x.lower() for x in rel.parts]
+    if parts[-1].endswith(".dat") and (len(parts) == 1 or parts[0] == "mods") and len(parts) <= 2:
+        return "dat"
+    if parts[0] == "mods" and len(parts) == 2 and parts[1].endswith((".ini", ".txt")):
+        return "file"
+    if parts == ["fallout2.cfg"]:
+        return "file"
+    return None
+
+
+def fo1_keeps(rel: Path) -> str | None:
+    """Fallout 1: its two archives and its loose data, less what plays() names; none of the
+    manuals, programs, installer files or extras."""
+    parts = [x.lower() for x in rel.parts]
+    if len(parts) == 1 and parts[0] in ("master.dat", "critter.dat"):
+        return "dat"
+    if parts[0] == "data" and len(parts) > 1:
+        return None if plays("\\".join(parts[1:])) else "file"
+    if parts == ["fallout.cfg"]:
+        return "file"
+    return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("step", choices=["stage", "zip"])
-    return stage() if ap.parse_args().step == "stage" else zip_parts()
+    ap.add_argument("step", choices=["stage", "zip", "public"])
+    step = ap.parse_args().step
+    return stage() if step == "stage" else zip_parts() if step == "zip" else public()
 
 
 if __name__ == "__main__":
