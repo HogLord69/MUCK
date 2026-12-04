@@ -46,7 +46,9 @@ CONFIG_FILE = Path(os.environ["FOC_CONFIG"]) if os.environ.get("FOC_CONFIG") els
 def _path(v) -> Path | None:
     if not v:
         return None
-    return Path(os.path.expandvars(os.path.expanduser(str(v))))
+    p = Path(os.path.expandvars(os.path.expanduser(str(v))))
+    # relative to this workflow folder, so a folder that carries its own games can be moved
+    return p if p.is_absolute() else (KIT / p).resolve()
 
 
 def load() -> dict:
