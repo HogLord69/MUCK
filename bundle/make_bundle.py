@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """
-make_bundle.py - the private all-in-one gecko: gecko with its stamps and the map workflow, a
-Python of its own, a ready working copy of Fallout 2 + RPU, and every other game's data, in one
-folder that works wherever it is unzipped. FOR YOUR OWN USE: the bundle carries the games' data,
-so it goes only to a private repository, never anywhere public. The folders named below are mine:
-set them to where your games are.
+make_bundle.py - the all-in-one gecko: gecko with its stamps and the map workflow, a Python of
+its own, a working copy of Fallout 2 + RPU, and every other game's data, in one folder that works
+wherever it is unzipped. The folders named below are mine: set them to where your games are.
+
+The zips "zip" makes carry the original games whole, so they are for your own use only. The ones
+to publish are "public"'s Fallout 2 and Fallout 1, which nobody can play, with "zip"'s other seven.
+Nothing of the player's own goes in either: no saves, crash dumps or installer records.
 
     python bundle/make_bundle.py stage    # builds  <out>/HogLord Gecko
     python bundle/make_bundle.py zip      # cuts it into zips under 2 GiB (GitHub's limit per file)
@@ -17,8 +19,8 @@ and manuals. Art, protos, maps, tiles, palettes, fonts, the item and interface t
 scripts' names stay, so gecko and the map tools read the games as before and nobody can play them
 from these files. The archives are rewritten by copying each kept file's stored bytes as they are.
 
-Run with the Python whose copy goes in the bundle (3.10+, with Pillow, NumPy, SciPy and OpenCV
-installed in it). The games are only read.
+Run with any Python 3.10+: the bundle's own Python is the release's (with Pillow, NumPy, SciPy,
+OpenCV and tkinter). The games are only read.
 """
 from __future__ import annotations
 
@@ -27,7 +29,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import zipfile
 from pathlib import Path
 
@@ -37,7 +38,6 @@ STAGE = OUT / "HogLord Gecko"
 ZIPS = OUT / "zips"
 RELEASES = Path(r"F:\FOCMod\build")                        # gecko_release_<date>\gecko, newest wins
 FALLOUT2 = Path(r"F:\GOG Games\Fallout 2")                 # with RPU: the working copy is made from it
-PACKAGES = Path(sys.base_prefix) / "Lib" / "site-packages"   # Pillow, NumPy, SciPy, OpenCV of this Python
 # config key -> (folder under games\, the install it is copied from)
 GAMES = {
     "fo1": ("Fallout 1", r"F:\GOG Games\Fallout"),
@@ -51,8 +51,6 @@ GAMES = {
 # what gecko and the map tools never read: sound, music, movies and programs
 SKIP_DIRS = {"sound", "movies"}
 SKIP_EXT = (".exe", ".dll", ".mve", ".acm", ".avi", ".mp3", ".ogg", ".wav", ".mp4", ".bik")
-PY_SKIP = {"site-packages", "__pycache__", "test", "tests", "idlelib", "tkinter", "turtledemo",
-           "Doc", "include", "libs", "Scripts", "tcl", "Tools", "ensurepip", "lib2to3"}
 PART_LIMIT = 1_900 * 2**20                                 # under GitHub's 2 GiB per file
 
 
@@ -90,28 +88,37 @@ def copy_tree(src: Path, dst: Path, keep) -> int:
     return n
 
 
+def players_own(rel: Path) -> bool:
+    """A file of the person whose install it was, not of the game: a save, a crash dump (it holds
+    memory and paths), the installer's record or a shortcut."""
+    parts = [p.lower() for p in rel.parts]
+    name = parts[-1]
+    return ("savegame" in parts or name.endswith((".dmp", ".lnk", ".hashdb"))
+            or name.startswith(("unins", "goggame")) or name == "webcache.zip")
+
+
 def game_files(rel: Path, is_dir: bool) -> bool:
     parts = [p.lower() for p in rel.parts]
-    if any(p in SKIP_DIRS for p in parts) or parts[-2:] == ["art", "cuts"]:
+    if any(p in SKIP_DIRS for p in parts) or parts[-2:] == ["art", "cuts"] or players_own(rel):
         return False
     return is_dir or not rel.name.lower().endswith(SKIP_EXT)
 
 
-def python_files(rel: Path, is_dir: bool) -> bool:
-    return not any(p in PY_SKIP for p in rel.parts)
-
-
-def package_files(rel: Path, is_dir: bool) -> bool:
-    top = rel.parts[0].lower()
-    if not (top in ("numpy", "numpy.libs", "scipy", "scipy.libs", "pil", "pillow.libs", "cv2")
-            or top.startswith(("numpy-", "scipy-", "pillow-", "opencv_python_headless-"))):
-        return False
-    return not any(p in ("__pycache__", "tests") for p in rel.parts)
-
-
 def stage() -> int:
     release = sorted(p for p in RELEASES.glob("gecko_release_*") if (p / "gecko" / "gecko.exe").is_file())[-1] / "gecko"
-    say(f"gecko, stamps, workflow: {release}")
+    say(f"gecko, stamps, workflow, Python: {release}")
+    # everything but the games and the working copy comes fresh from the release, so nothing of an
+    # older build stays behind
+    STAGE.mkdir(parents=True, exist_ok=True)
+    for old in STAGE.iterdir():
+        if old.name == "games":
+            continue
+        if old.name == "workflow":
+            for inner in old.iterdir():
+                if inner.name != "base":
+                    shutil.rmtree(inner) if inner.is_dir() else inner.unlink()
+            continue
+        shutil.rmtree(old) if old.is_dir() else old.unlink()
     shutil.copytree(release, STAGE, dirs_exist_ok=True)
     # this branch's workflow and the bundle's own files over the release's
     tracked = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "workflow"], capture_output=True,
@@ -123,12 +130,8 @@ def stage() -> int:
     for name in ("Start gecko.bat", "Map workflow.bat", "README.txt"):
         shutil.copy2(REPO / "bundle" / name, STAGE / name)
 
-    py_home = Path(sys.base_prefix)
-    say(f"python: {py_home} + Pillow, NumPy, SciPy, OpenCV from {PACKAGES}")
-    shutil.rmtree(STAGE / "python", ignore_errors=True)        # no older package versions mixed in
-    n = copy_tree(py_home, STAGE / "python", python_files)
-    n += copy_tree(PACKAGES, STAGE / "python" / "Lib" / "site-packages", package_files)
-    say(f"  {n / 2**20:.0f} MiB")
+    assert (STAGE / "python" / "python.exe").is_file() and (STAGE / "python" / "Lib" / "tkinter").is_dir(), \
+        "the release has no Python of its own (with tkinter, for the Map Maker)"
 
     if (STAGE / "workflow" / "base" / "master.dat").is_file():
         say("working copy: already made")
@@ -164,6 +167,8 @@ def zip_parts() -> int:
         if not p.is_file():
             continue
         rel = p.relative_to(STAGE)
+        if rel.parts[0] in ("games", "workflow") and players_own(rel):
+            continue                                          # left from a stage made before the rule
         if rel.parts[0] == "games":
             piece = rel.parts[1]
         elif rel.parts[:2] == ("workflow", "base"):
