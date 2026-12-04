@@ -1,6 +1,7 @@
 #pragma once
 
 #include <SFML/Graphics.hpp>
+#include <optional>
 #include <string>
 #include "TileUtils.h"
 
@@ -64,6 +65,16 @@ public:
         resource::GameResources& resources,
         uint16_t tileId,
         const ScreenPosition& screenPos);
+
+    /**
+     * @brief The art path of floor/roof tile @p tileId, or nullopt when the mounted game can't draw it
+     *
+     * Nullopt for the empty tile, an id past the end of tiles.lst (a map made with the Restoration
+     * Project's 4,077 tiles, opened on plain Fallout 2's 3,102), or a line naming art that isn't there.
+     * The engine draws nothing for such a square (fallout2-ce art.cc artBuildFilePath, tile.cc
+     * tileRenderFloor), so gecko shows it as an empty square and keeps the id in the map unchanged.
+     */
+    [[nodiscard]] static std::optional<std::string> drawableTilePath(resource::GameResources& resources, uint16_t tileId);
 
 private:
     static constexpr const char* BLANK_TILE_PATH = "art/tiles/blank.frm";
