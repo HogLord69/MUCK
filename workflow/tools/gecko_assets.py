@@ -626,12 +626,74 @@ def cmd_own_pieces(_args) -> dict:
 
 OVERLAY = WORK / "overlay"
 NO_SCRIPT = 0xFFFFFFFF
-IMPORTABLE_TYPES = {0: "items", 2: "scenery", 3: "walls", 5: "misc"}
+IMPORTABLE_TYPES = {0: "items", 1: "critters", 2: "scenery", 3: "walls", 5: "misc"}
 IMPORTABLE_ITEM_TYPES = {1: "container", 5: "misc item", 6: "key"}
 ITEM_TYPE_NAMES = {0: "armor", 1: "container", 2: "drug", 3: "weapon", 4: "ammo", 5: "misc item", 6: "key"}
 PROTO_SID_OFFSET = 28        # pid, message id, fid, light distance, light intensity, flags, extended flags
 ITEM_TYPE_OFFSET = 32        # (fallout2-ce proto.cc protoRead)
 ITEM_INVENTORY_FID_OFFSET = 52
+# a critter's (fallout2-ce proto.cc protoRead, critter.cc protoCritterDataRead): script 28, talking head, AI packet,
+# team, then its own flags, 35 base and 35 bonus stats, 18 skills, body type, experience, kill type
+CRITTER_HEAD_OFFSET = 32
+CRITTER_AI_OFFSET = 36
+CRITTER_KILL_TYPE_OFFSET = 408
+KILL_TYPES = 19              # KILL_TYPE_COUNT: man, woman, child ... big bad boss
+AI_FALLBACK = "Tough Citizen"   # for a packet the game has none of by that name: fights back, doesn't run
+
+
+def ai_packets(vfs) -> dict[int, str]:
+    """{packet_num: name} of a game's data/ai.txt"""
+    try:
+        text = vfs.read("data\\ai.txt").decode("cp1252", "replace")
+    except (FileNotFoundError, OSError):
+        return {}
+    out, name = {}, None
+    for line in text.splitlines():
+        m = re.match(r"\s*\[(.+?)\]", line)
+        if m:
+            name = m.group(1).strip()
+            continue
+        m = re.match(r"\s*packet_num\s*=\s*(-?\d+)", line)
+        if m and name is not None:
+            out[int(m.group(1))] = name
+    return out
+
+
+def critter_across(data: bytearray, label: str, src_vfs, gi) -> list[str]:
+    """What another game's numbers in a critter proto mean here: its script and talking head are that game's, so they
+    are left behind; its AI packet is matched by name; a kill type this game has no name for is a man's. Changes
+    `data` and says what it did."""
+    notes = []
+    sid = int.from_bytes(data[PROTO_SID_OFFSET:PROTO_SID_OFFSET + 4], "big")
+    if sid != NO_SCRIPT:
+        data[PROTO_SID_OFFSET:PROTO_SID_OFFSET + 4] = NO_SCRIPT.to_bytes(4, "big")
+        notes.append(f"Its script ({sid & 0xFFFFFF} in {label}'s scripts.lst) was left behind: that number means "
+                     f"another script here, so it stands, walks and fights but says nothing until you give it one.")
+    head = int.from_bytes(data[CRITTER_HEAD_OFFSET:CRITTER_HEAD_OFFSET + 4], "big")
+    if head != NO_SCRIPT:
+        data[CRITTER_HEAD_OFFSET:CRITTER_HEAD_OFFSET + 4] = NO_SCRIPT.to_bytes(4, "big")
+        notes.append(f"Its talking head was left behind ({label}'s head art).")
+    theirs, ours = ai_packets(src_vfs), ai_packets(gi.vfs)
+    num = int.from_bytes(data[CRITTER_AI_OFFSET:CRITTER_AI_OFFSET + 4], "big", signed=True)
+    name = theirs.get(num)
+    by_name = {n.lower(): k for k, n in ours.items()}
+    if ours and name is not None and name.lower() in by_name:
+        new = by_name[name.lower()]
+        if new != num:
+            notes.append(f"Its AI ({name}) is number {new} here, {num} in {label}.")
+    elif ours:
+        new = by_name.get(AI_FALLBACK.lower(), min(ours))
+        notes.append(f"Its AI, {name or f'packet {num}'}, has no match here: it fights as {ours[new]} (set another "
+                     f"in its proto).")
+    else:
+        new = num
+    data[CRITTER_AI_OFFSET:CRITTER_AI_OFFSET + 4] = new.to_bytes(4, "big", signed=True)
+    if len(data) >= CRITTER_KILL_TYPE_OFFSET + 4:
+        kill = int.from_bytes(data[CRITTER_KILL_TYPE_OFFSET:CRITTER_KILL_TYPE_OFFSET + 4], "big", signed=True)
+        if not 0 <= kill < KILL_TYPES:
+            data[CRITTER_KILL_TYPE_OFFSET:CRITTER_KILL_TYPE_OFFSET + 4] = (0).to_bytes(4, "big")
+            notes.append(f"Its kill type ({kill}) is one of {label}'s own: it counts as a man here.")
+    return notes
 
 
 def source_label(entry: dict, name: str) -> str:
@@ -831,11 +893,8 @@ def ported_row(source: str, pid: int) -> dict | None:
 def importable(pid: int, data: bytes, label: str) -> None:
     """Refuse what other games' numbers reach further into than the proto and its picture."""
     t = pid >> 24
-    if t == 1:
-        raise Refused(f"Critters can't be brought in from {label} this way yet: a critter carries that "
-                      f"game's script, talking head and AI packet numbers, which mean something else here.")
     if t not in IMPORTABLE_TYPES:
-        raise Refused(f"Only scenery, walls, misc pieces and some items can be brought in (this is type {t}).")
+        raise Refused(f"Only critters, scenery, walls, misc pieces and some items can be brought in (this is type {t}).")
     if t == 0:
         item_type = int.from_bytes(data[ITEM_TYPE_OFFSET:ITEM_TYPE_OFFSET + 4], "big")
         if item_type not in IMPORTABLE_ITEM_TYPES:
@@ -1051,7 +1110,10 @@ def cmd_port(args) -> dict:
             raise Refused(f"port.py did not bring 0x{pid:08X} in from {label}; its report is in gecko's log.")
         proto_file = portmod.ROOT / row["dest_path"]
         data = bytearray(proto_file.read_bytes())
-        if pid >> 24 in (0, 2, 3):
+        if pid >> 24 == 1:
+            notes += critter_across(data, label, src.vfs, GameIndex(pristine=False))
+            proto_file.write_bytes(bytes(data))
+        elif pid >> 24 in (0, 2, 3):
             sid = int.from_bytes(data[PROTO_SID_OFFSET:PROTO_SID_OFFSET + 4], "big")
             if sid != NO_SCRIPT:
                 data[PROTO_SID_OFFSET:PROTO_SID_OFFSET + 4] = NO_SCRIPT.to_bytes(4, "big")
