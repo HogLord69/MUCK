@@ -12,7 +12,9 @@ anyone's in them. tools/map_maker_repo.py makes the folder that is given away fr
 
 A picture has no heights in it, so the ground is read from the picture itself: blue is water, and the share of the
 land you ask for becomes hills, taken from where the picture is rougher, darker or lighter (your choice). The hills
-follow the picture's own detail. Towns, craters, burns, meteor pits and the game's place circles are set by clicking.
+follow the picture's own detail. The coast is Fallout 1's (the country by the water dark, reaching further inland in
+some places than others, murky shallows) and towns spread into the wasteland (a ragged edge, smaller ruins past it,
+roads running out); a checkbox and a slider turn them down. Towns, craters, burns, meteor pits and the game's place circles are set by clicking.
 
 With no game on the computer it paints everything itself and saves a full-colour picture. Two folders, each
 optional, add the real thing (the window asks for them; they are remembered in ~/.fallout_map_maker.json):
@@ -61,7 +63,7 @@ GREEN = np.array([0.0, 255.0, 0.0])
 KINDS = ("town", "crater", "burn", "pit", "circle")
 DEFAULTS = dict(across=4, down=3, hills_from=HILLS_FROM[0], hills_cover=0.40, hills_soft=0.15, follow=0.6,
                 water=True, water_sens=0.5, pale_lift=0.0, tones=0.85, seed=11, grid=True, sonora=True,
-                draws=False)
+                draws=False, dark_coast=True, sprawl=1.0)
 
 
 # ---------------------------------------------------------------- the user's own game files
@@ -233,7 +235,8 @@ def render(src: Image.Image, s: dict, places: list[dict], game: Game) -> tuple[n
         elif p["kind"] == "pit":
             pits.append((x, y))
     acc = S.flow_accumulation(ndi.gaussian_filter(z, 2.0)) if s["draws"] else None
-    common = dict(seed=int(s["seed"]), hills=m, water=water, towns=towns, burns=burns, pits=pits, grid=bool(s["grid"]))
+    common = dict(seed=int(s["seed"]), hills=m, water=water, towns=towns, burns=burns, pits=pits, grid=bool(s["grid"]),
+                  coast="dark" if s["dark_coast"] else "pale", sprawl=float(s["sprawl"]))
     sonora_src = game.sonora_src if s["sonora"] else None
     if sonora_src is not None:                                # Sonora's sea and colours with its art
         img = S.paint_map(z, acc, sonora_src=sonora_src, sea=True, tones=float(s["tones"]), pale_lift=0.0,
@@ -371,6 +374,9 @@ class App:
         self.v_water = tk.BooleanVar(value=DEFAULTS["water"])
         ttk.Checkbutton(ground, text="Blue is water", variable=self.v_water, command=self.changed).pack(anchor="w")
         self.v_wsens = slider(ground, "How readily blue counts as water", 0.0, 1.0, DEFAULTS["water_sens"])
+        self.v_dark_coast = tk.BooleanVar(value=DEFAULTS["dark_coast"])
+        ttk.Checkbutton(ground, text="Fallout 1's dark coast (off: a pale shore)", variable=self.v_dark_coast,
+                        command=self.changed).pack(anchor="w")
         self.v_lift = slider(ground, "Brighten the pale ground", 0.0, 0.35, DEFAULTS["pale_lift"])
         row = ttk.Frame(ground)
         row.pack(fill="x", pady=2)
@@ -412,6 +418,7 @@ class App:
         ttk.Label(row, text="and is named").pack(side="left")
         self.v_name = tk.StringVar(value="")
         ttk.Entry(row, textvariable=self.v_name, width=18).pack(side="left", padx=3)
+        self.v_sprawl = slider(spots, "How far towns spread into the wasteland", 0.0, 1.5, DEFAULTS["sprawl"])
         ttk.Label(spots, text="Towns, craters, burns and pits show after\nyou paint the map again.", justify="left").pack(anchor="w", pady=6)
 
         # ---- 3. saving, and the user's own game files
@@ -513,14 +520,16 @@ class App:
                     follow=float(self.v_follow.get()), water=bool(self.v_water.get()),
                     water_sens=float(self.v_wsens.get()), pale_lift=float(self.v_lift.get()),
                     tones=float(self.v_tones.get()), seed=int(self.v_seed.get()), grid=bool(self.v_grid.get()),
-                    sonora=bool(self.v_sonora.get()), draws=bool(self.v_draws.get()))
+                    sonora=bool(self.v_sonora.get()), draws=bool(self.v_draws.get()),
+                    dark_coast=bool(self.v_dark_coast.get()), sprawl=float(self.v_sprawl.get()))
 
     def apply_settings(self, s: dict) -> None:
         s = {**DEFAULTS, **s}
         for var, key in ((self.v_across, "across"), (self.v_down, "down"), (self.v_from, "hills_from"),
                          (self.v_cover, "hills_cover"), (self.v_soft, "hills_soft"), (self.v_follow, "follow"),
                          (self.v_water, "water"), (self.v_wsens, "water_sens"), (self.v_lift, "pale_lift"),
-                         (self.v_tones, "tones"), (self.v_seed, "seed"), (self.v_grid, "grid"), (self.v_draws, "draws")):
+                         (self.v_tones, "tones"), (self.v_seed, "seed"), (self.v_grid, "grid"), (self.v_draws, "draws"),
+                         (self.v_dark_coast, "dark_coast"), (self.v_sprawl, "sprawl")):
             var.set(s[key])
         self.v_sonora.set(bool(s["sonora"]) and bool(self.game.sonora))
 

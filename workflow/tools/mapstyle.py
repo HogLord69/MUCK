@@ -192,7 +192,7 @@ def drawn_town(img: np.ndarray, rng, x: int, y: int, r: int, dens: float = 0.75)
 def paint_map(z: np.ndarray, acc: np.ndarray | None = None, *, seed: int = 11, hills: np.ndarray | None = None,
               water: np.ndarray | None = None, towns=(), burns=(), pits=(), pale_lift: float = PALE_LIFT,
               sonora_src: np.ndarray | None = None, grid: bool = True, sea: bool = False, tones: float = 0.0,
-              late_lift: float = 0.0) -> np.ndarray:
+              late_lift: float = 0.0, coast: str = "pale", sprawl: float = 0.0) -> np.ndarray:
     """Any ground painted in this style, as float RGB the size of `z`.
 
     z        heights in metres, M_PER_PX a pixel
@@ -207,8 +207,13 @@ def paint_map(z: np.ndarray, acc: np.ndarray | None = None, *, seed: int = 11, h
     tones    (with sonora_src) how far the land's colours are taken to Sonora's own, 0..1: each colour's spread over
              the land matched to its spread over Sonora's land
     late_lift  the pale ground lifted after that, as pale_lift does before it
+    coast    "pale": a pale band on the land along the water; "dark": Fallout 1's coast, the land falling into
+             shadow toward the water, a few lit rocks at its edge, murky grey-green shallows
+    sprawl   0: a town is its own art and nothing round it; 1: it spreads into the wasteland as Fallout 1's do,
+             its edge ragged, smaller ruins scattered past it, fewer further out, roads running out (0..1.5, how far)
     """
     rng = np.random.default_rng(seed)
+    rng2 = np.random.default_rng(seed + 7919)                 # the dark coast's and the sprawl's own
     H, W = z.shape
     sonora = sonora_src is not None
 
@@ -278,14 +283,43 @@ def paint_map(z: np.ndarray, acc: np.ndarray | None = None, *, seed: int = 11, h
     water = mix(np.broadcast_to(np.array([34.0, 50, 48]), img.shape),
                 np.broadcast_to(np.array([22.0, 24, 44]), img.shape), deep)
     water = water * (1 + 0.10 * fbm([(3, 1.0)]))[..., None]
-    img = mix(img, np.broadcast_to(np.array([150.0, 144, 136]), img.shape), 0.45 * shore)
+    if coast == "pale":
+        img = mix(img, np.broadcast_to(np.array([150.0, 144, 136]), img.shape), 0.45 * shore)
     img = mix(img, water, np.clip(inner * 1.4, 0, 1))
 
     wet = np.clip(1.5 * ndi.gaussian_filter(lakes.astype(float), 1.5), 0, 1)     # no town stands in the water
+
+    def spread(cx, cy, r):
+        """Roads running out of a town into the wasteland (the ruins scattered past its edge are set down with
+        the town's art)."""
+        R = (2.5 * r + 6) * sprawl
+        for _ in range(int(rng2.integers(2, 4)) + (r >= 17) + (r >= 28)):     # roads out of it
+            a = rng2.uniform(0, 2 * np.pi)
+            length = rng2.uniform(1.6, 3.0) * R
+            fx, fy = float(cx), float(cy)
+            for k in range(int(length)):
+                a += rng2.normal(0, 0.06)
+                fx, fy = fx + np.cos(a), fy + np.sin(a)
+                px, py = int(fx), int(fy)
+                if not (0 <= px < W and 0 <= py < H) or wet[py, px] > 0.2:
+                    break
+                fade = 1 - k / length
+                w = 0.75 * fade
+                img[py, px] = img[py, px] * (1 - w) + (img[py, px] * 0.35 + 3) * w
+
+    if sprawl > 0:
+        for x, y, r in towns:
+            spread(x, y, r)
     if not sonora:
         dry = img.copy()
         for x, y, r in towns:
             drawn_town(img, rng, int(x), int(y), int(r))
+            if sprawl > 0:                                    # ruins past its edge, fewer further out
+                for _ in range(2 + int(r / 6)):
+                    a, q = rng2.uniform(0, 2 * np.pi), rng2.uniform(1.0, 2.0) * sprawl
+                    sx, sy = int(x + q * max(r, 8) * np.cos(a)), int(y + q * max(r, 8) * np.sin(a))
+                    if 0 <= sx < W and 0 <= sy < H and wet[sy, sx] < 0.2:
+                        drawn_town(img, rng2, sx, sy, max(2, int(r / 5 / q)), dens=0.5)
         img = mix(img, dry, wet)
 
     # the lesser burns, drawn: scorched ground, soot, embers
@@ -386,7 +420,7 @@ def paint_map(z: np.ndarray, acc: np.ndarray | None = None, *, seed: int = 11, h
             p = p[::-1]
         return p
 
-    def paste(p, cx, cy, feather=11.0, ground=0.5):
+    def paste(p, cx, cy, feather=11.0, ground=0.5, ragged=0.22):
         """A piece set down with its middle at (cx, cy): whole in the middle, its edge ragged and soft. It keeps
         everything fine in it (its blocks, its rubble); its broad tone goes `ground` of the way to the ground it
         is set on, so it lies in the mod's map and not on it."""
@@ -395,7 +429,7 @@ def paint_map(z: np.ndarray, acc: np.ndarray | None = None, *, seed: int = 11, h
         gy, gx = np.mgrid[0:h, 0:w]
         wob = ndi.gaussian_filter(rng.standard_normal((h, w)), max(min(h, w) / 9, 2.0))
         wob /= max(np.abs(wob).max(), 1e-9)
-        d = np.hypot((gx - w / 2) / (w / 2), (gy - h / 2) / (h / 2)) * (1 + 0.22 * wob)
+        d = np.hypot((gx - w / 2) / (w / 2), (gy - h / 2) / (h / 2)) * (1 + ragged * wob)
         a = np.clip((1.0 - d) * min(h, w) / 2 / feather, 0, 1)
         sx0, sy0 = max(-x0, 0), max(-y0, 0)
         sx1, sy1 = min(w, W - x0), min(h, H - y0)
@@ -412,24 +446,41 @@ def paint_map(z: np.ndarray, acc: np.ndarray | None = None, *, seed: int = 11, h
         return bool(rng.integers(2))
 
     def town(cx, cy, r):
+        if sprawl > 0:
+            town_art(cx, cy, r, feather=1.5, ragged=0.5)
+            for _ in range(2 + int(r / 6)):                   # ruins past its edge, fewer further out
+                a, q = rng2.uniform(0, 2 * np.pi), rng2.uniform(1.0, 1.9) * sprawl
+                sx, sy = cx + q * max(r, 8) * np.cos(a), cy + q * max(r, 8) * np.sin(a)
+                if 0 <= sx < W and 0 <= sy < H and wet[int(sy), int(sx)] < 0.2:
+                    small = SONORA_TINY if q > 1.4 or r < 17 else SONORA_SMALL
+                    paste(piece(small[rng2.integers(len(small))], flip(), flip()), sx, sy, feather=5.0,
+                          ground=0.6, ragged=0.5)
+        else:
+            town_art(cx, cy, r)
+
+    def town_art(cx, cy, r, feather=1.0, ragged=0.22):
         if r >= 50:                                           # a city: Sonora's Phoenix, its other towns round it
             k = len(SONORA_MID)
             start = rng.uniform(0, 2 * np.pi)
             for j, i in enumerate(rng.permutation(k)):
                 ang = start + 2 * np.pi * j / k
-                paste(piece(SONORA_MID[i], flip(), flip()), cx + 0.72 * r * np.cos(ang), cy + 0.72 * r * np.sin(ang))
-            paste(piece(SONORA_BIG, flip(), flip()), cx, cy)
+                paste(piece(SONORA_MID[i], flip(), flip()), cx + 0.72 * r * np.cos(ang), cy + 0.72 * r * np.sin(ang),
+                      feather=11.0 * feather, ragged=ragged)
+            paste(piece(SONORA_BIG, flip(), flip()), cx, cy, feather=11.0 * feather, ragged=ragged)
         elif r >= 28:
             i, j = rng.permutation(len(SONORA_MID))[:2]
             ang = rng.uniform(0, 2 * np.pi)
-            paste(piece(SONORA_MID[j], flip(), flip()), cx + 0.6 * r * np.cos(ang), cy + 0.6 * r * np.sin(ang))
-            paste(piece(SONORA_MID[i], flip(), flip()), cx - 0.3 * r * np.cos(ang), cy - 0.3 * r * np.sin(ang))
+            paste(piece(SONORA_MID[j], flip(), flip()), cx + 0.6 * r * np.cos(ang), cy + 0.6 * r * np.sin(ang),
+                  feather=11.0 * feather, ragged=ragged)
+            paste(piece(SONORA_MID[i], flip(), flip()), cx - 0.3 * r * np.cos(ang), cy - 0.3 * r * np.sin(ang),
+                  feather=11.0 * feather, ragged=ragged)
         elif r >= 17:
-            paste(piece(SONORA_MID[rng.integers(len(SONORA_MID))], flip(), flip()), cx, cy)
+            paste(piece(SONORA_MID[rng.integers(len(SONORA_MID))], flip(), flip()), cx, cy, feather=11.0 * feather,
+                  ragged=ragged)
         elif r >= 7:
-            paste(piece(SONORA_SMALL[rng.integers(len(SONORA_SMALL))], flip(), flip()), cx, cy, feather=8.0)
+            paste(piece(SONORA_SMALL[rng.integers(len(SONORA_SMALL))], flip(), flip()), cx, cy, feather=8.0 * feather, ragged=ragged)
         else:
-            paste(piece(SONORA_TINY[rng.integers(len(SONORA_TINY))], flip(), flip()), cx, cy, feather=5.0)
+            paste(piece(SONORA_TINY[rng.integers(len(SONORA_TINY))], flip(), flip()), cx, cy, feather=5.0 * feather, ragged=ragged)
 
     for x, y, r in towns:
         town(x, y, r)
@@ -447,6 +498,20 @@ def paint_map(z: np.ndarray, acc: np.ndarray | None = None, *, seed: int = 11, h
                 img[..., c] = img[..., c] * (1 - tones) + np.interp(img[..., c], ours_q, their_q) * tones
     if late_lift > 0:
         img *= (1 + late_lift * smoothstep(80.0, 130.0, img.mean(2)) * (1 - m2))[..., None]
+    if coast == "dark" and lakes.any():                      # Fallout 1's coast: dark country by the water, no line
+        d_land = ndi.distance_transform_edt(~lakes)
+        n = ndi.gaussian_filter(rng2.standard_normal((H, W)), 6)
+        n /= max(np.abs(n).max(), 1e-9)
+        big = ndi.gaussian_filter(rng2.standard_normal((H, W)), 40)
+        big /= max(np.abs(big).max(), 1e-9)
+        # how far inland it reaches changes along the coast, a few pixels here, a hundred there, its inner edge ragged
+        reach = np.clip(45.0 * (1 + 1.1 * big), 8.0, 110.0) * (1 + 0.35 * n)
+        k = np.clip(1.35 - d_land / reach, 0, 1) ** 0.8 * ~lakes
+        grey = img.mean(2, keepdims=True)
+        lit = np.clip(grey[..., 0] / max(np.percentile(grey, 95), 1.0), 0, 1)
+        k = k * (1.0 - 0.3 * lit)                                # its hollows and shaded slopes go darkest
+        img = mix(img, grey, 0.45 * k)                          # the colour goes out of it
+        img = img * (1 - 0.8 * k)[..., None]                    # and the light: its rocks still show, dimly
     if sea and lakes.any():                                   # Sonora's sea: dark water, green shallows, a soft shore
         deep_in = ndi.distance_transform_edt(lakes)
         # Sonora's sea colour, a little darker far from land, with the fine grain of its water
@@ -456,9 +521,15 @@ def paint_map(z: np.ndarray, acc: np.ndarray | None = None, *, seed: int = 11, h
         if sea_ok.sum() > 4000:
             water_tex = water_tex + quilt(src - ndi.gaussian_filter(src, (5, 5, 0)), sea_ok, 48, 32)
         shallows = np.exp(-deep_in / 10.0) * lakes
-        sea_img = mix(water_tex, np.broadcast_to(np.array([62.0, 88, 84]), img.shape), 0.8 * shallows ** 1.3)
-        surf = np.exp(-((deep_in - 1.0) / 1.3) ** 2) * lakes
-        sea_img = mix(sea_img, np.broadcast_to(np.array([126.0, 134, 124]), img.shape), 0.4 * surf)
+        if coast == "dark":                                   # Fallout 1's: wide murky grey-green shallows, no surf
+            blot = ndi.gaussian_filter(rng2.standard_normal((H, W)), 9)
+            blot = np.clip(0.5 + blot / max(np.abs(blot).max(), 1e-9), 0, 1)
+            murk = np.exp(-deep_in / (14.0 + 22.0 * blot)) * lakes     # uneven, as silt lies
+            sea_img = mix(water_tex, np.broadcast_to(np.array([60.0, 66, 60]), img.shape), 0.6 * murk)
+        else:
+            sea_img = mix(water_tex, np.broadcast_to(np.array([62.0, 88, 84]), img.shape), 0.8 * shallows ** 1.3)
+            surf = np.exp(-((deep_in - 1.0) / 1.3) ** 2) * lakes
+            sea_img = mix(sea_img, np.broadcast_to(np.array([126.0, 134, 124]), img.shape), 0.4 * surf)
         img = mix(img, sea_img, np.clip(ndi.gaussian_filter(lakes.astype(float), 1.3) * 1.25 - 0.12, 0, 1))
     return with_grid(img)
 
