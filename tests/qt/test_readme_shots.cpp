@@ -6,6 +6,7 @@
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/dialogs/AddSceneryDialog.h"
 #include "ui/dialogs/CutBuildingDialog.h"
+#include "ui/dialogs/TownLabelDialog.h"
 #include "ui/dialogs/PatternBrowserDialog.h"
 #include "ui/dialogs/SettingsDialog.h"
 #include "ui/panels/ObjectPalettePanel.h"
@@ -304,6 +305,14 @@ TEST_CASE("README pictures", "[.readme]") {
         wait(500);
         showFileNameOnly(dialog, env("GECKO_SHOTS_BUILDING"));
         save(dialog, "cut-building.png");
+    }
+
+    SECTION("town label") {
+        geck::TownLabelDialog dialog(*resources, {});
+        REQUIRE(dialog.ready());
+        dialog.findChild<QLineEdit*>("words")->setText("San Antonio");
+        dialog.resize(900, 540);
+        save(dialog, "town-label.png");
     }
 }
 

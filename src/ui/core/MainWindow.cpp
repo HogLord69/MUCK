@@ -42,6 +42,7 @@
 #include "ui/dialogs/AddSceneryDialog.h"
 #include "ui/dialogs/CutBuildingDialog.h"
 #include "ui/dialogs/MakeTilesDialog.h"
+#include "ui/dialogs/TownLabelDialog.h"
 #include "ui/dialogs/MakeCritterDialog.h"
 #include "ui/assets/ModAssetAction.h"
 #include "ui/assets/ModToolsRunner.h"
@@ -816,6 +817,8 @@ void MainWindow::setupMenuBar() {
         QKeySequence(),
         "Open the Fallout Map Maker: a picture of a map painted as a Fallout world map, with towns, craters and "
         "the game's circles set by clicking, saved as a picture and as the game's worldmap tiles");
+    addMenuAction(_toolsMenu, QString(), "Make Town &Label...", &MainWindow::showTownLabelDialog, QKeySequence(),
+        "Set a place's name as a world map town list label, in the letters of Fallout 2's own labels");
     addMenuAction(_toolsMenu, QString(), "&Apply New Art...", &MainWindow::applyNewArt, QKeySequence(),
         "Save the map, close gecko, deploy the mod with the new art, and open gecko again on this map");
     _toolsMenu->addSeparator();
@@ -3259,6 +3262,12 @@ void MainWindow::showMakeCritterDialog() {
                                   "New Art puts them in the game.")
                               .arg(dialog.crittersStarted()));
     }
+}
+
+void MainWindow::showTownLabelDialog() {
+    // needs only the game gecko has open: the mod folder, if there is one, is where Save suggests
+    TownLabelDialog dialog(resources(), ModToolsRunner::resolveRoot(_settings->getModToolsRoot()), this);
+    dialog.exec();
 }
 
 void MainWindow::showMapMaker() {

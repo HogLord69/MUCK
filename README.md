@@ -72,6 +72,14 @@ Everything it needs comes in the zip: the `critter_kit` folder beside `gecko.exe
 
 **Tools > Make World Map from Picture** opens the Fallout Map Maker in a window of its own. Open any picture of a map (satellite and shaded-relief pictures work best): blue becomes water, a slider sets how much of the land is hills, and towns, craters, burns, meteor pits and the game's place circles with their names are set by clicking. **Paint the map** takes about 20 seconds for a large one. It saves the picture, and the game's own worldmap tiles (`WRLDMP00.FRM` onward, 350 by 300 each, in Fallout 2's 256 colours) into a folder you choose. It opens with the working copy of the game as its Fallout 2, for the game's circles and lettering, and paints before any game is set up: Fallout 2's colours and the world map of *Fallout: Sonora* that it takes its ruins, craters and grain from come with it.
 
+### Town list labels
+
+![Make Town Label: SAN ANTONIO set in Fallout 2's own letters, and shown in the town list between ARROYO and KLAMATH](docs/hoglord/town-label.png)
+
+**Tools > Make Town Label** makes the label a new place shows in the world map's town list: an 82 by 18 picture in `art/intrface`, like Fallout 2's `wm_arroy.frm`. Type the place's name and it is set in letters cut from Fallout 2's own labels, each with its own fading edge and shadow, on Fallout 2's own blank plate. The letters are read from the game gecko has open, so none of Fallout 2's art comes with gecko. A letter none of the chosen labels has is made from their own: C and U from an O, D from an O with an upright side, P from an R, F from an E, and W from two Vs.
+
+Fallout 2's labels come in four sizes: big (GECKO, MODOC), middle (ARROYO, NEW RENO), small (VAULT CITY, SAN FRANCISCO) and narrow (BROKEN HILLS). Left on Automatic, a name takes the largest size it fits. You can instead choose a size and up to three labels to take letters from first, any one letter's label, the gap between letters, the word space, a tilt of a pixel or a few (several of Fallout 2's labels slope), and a mirrored plate. The label is shown large and in the town list between Fallout 2's own. **Save Label** writes the FRM, into your mod's `mod/data/art/intrface` when there is one. To list it in the game, add it to the end of `art/intrface/intrface.lst` and set `townmap_label_art_idx` in the place's section of `data/city.txt` to its line in that list, counting from 0. `gecko-cli map town-label` makes one from the command line.
+
 ### Apply New Art
 
 **Tools > Apply New Art** saves the map, closes gecko, deploys the mod in a window that numbers the steps, says FINISHED and closes itself, and opens gecko again on the map. The steps run on their own, so closing the window early stops nothing. The window, with each step's own output left out:

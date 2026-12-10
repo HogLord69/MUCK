@@ -1,5 +1,6 @@
 #include "cli/WorldMap.h"
 
+#include "editor/worldmap/TownLabels.h"
 #include "editor/worldmap/WorldMapScene.h"
 #include "format/city/CityTxt.h"
 #include "format/worldmap/WorldmapTxt.h"
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <fstream>
 #include <iostream>
 #include <ostream>
 #include <string>
@@ -111,6 +113,70 @@ namespace {
     }
 
 } // namespace
+
+int makeTownLabel(resource::GameResources& resources, const TownLabelOptions& options, std::ostream& out) {
+    nlohmann::ordered_json report;
+    try {
+        const townlabel::Letters letters(townlabel::loadSource(resources));
+        townlabel::Style style;
+        if (options.donors.empty() && options.size.empty()) {
+            const auto chosen = townlabel::defaultStyle(letters, options.text);
+            if (!chosen) {
+                report["ok"] = false;
+                report["error"] = "'" + options.text + "' fits no size of Fallout 2's letters";
+                out << report.dump(2) << "\n";
+                return 1;
+            }
+            style = *chosen;
+        } else {
+            style.donors = options.donors;
+            const auto& more = townlabel::sizeDonors(options.size);
+            if (!options.size.empty() && more.empty()) {
+                report["ok"] = false;
+                report["error"] = "--size is big, middle, small or narrow, not " + options.size;
+                out << report.dump(2) << "\n";
+                return 1;
+            }
+            style.donors.insert(style.donors.end(), more.begin(), more.end());
+        }
+        style.gap = options.gap.value_or(style.gap);
+        style.space = options.space.value_or(style.space);
+        style.tilt = options.tilt.value_or(style.tilt);
+        style.flip = style.flip || options.flip;
+        style.prefer = options.prefer;
+        const auto label = townlabel::render(letters, options.text, style);
+        report["ok"] = label.ok;
+        report["text"] = options.text;
+        report["donors"] = style.donors;
+        report["gap"] = label.ok ? label.gap : style.gap;
+        report["space"] = label.ok ? label.space : style.space;
+        report["tilt"] = style.tilt;
+        report["flip"] = style.flip;
+        report["missingDonors"] = letters.missing();
+        if (!label.ok) {
+            report["error"] = label.error;
+            out << report.dump(2) << "\n";
+            return 1;
+        }
+        const auto bytes = townlabel::frmBytes(label.pixels);
+        std::ofstream file(options.outPath, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        if (!file) {
+            report["ok"] = false;
+            report["error"] = "could not write " + options.outPath;
+            out << report.dump(2) << "\n";
+            return 1;
+        }
+        report["out"] = options.outPath;
+        out << report.dump(2) << "\n";
+        return 0;
+    } catch (const std::exception& e) {
+        report["ok"] = false;
+        report["error"] = e.what();
+        out << report.dump(2) << "\n";
+        return 1;
+    }
+}
 
 int renderWorldMap(resource::GameResources& resources, const WorldMapOptions& options, std::ostream& out) {
     const auto scene = worldmap::WorldMapScene::load(resources);

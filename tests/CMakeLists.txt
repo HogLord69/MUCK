@@ -67,6 +67,7 @@ add_executable(general_tests
     general/test_map_script_api.cpp
     general/test_map_completeness.cpp
     general/test_unseen_tiles.cpp
+    general/test_town_labels.cpp
     general/test_resource_repository.cpp
     general/test_script_names.cpp
     general/test_script_source_locator.cpp
@@ -118,6 +119,7 @@ add_executable(qt_tests
     qt/test_game_location_widget.cpp
     qt/test_settings_first_run.cpp
     qt/test_other_games.cpp
+    qt/test_town_label_dialog.cpp
     qt/test_readme_shots.cpp
     qt/test_palette_model.cpp
     qt/test_object_palette_indexing.cpp

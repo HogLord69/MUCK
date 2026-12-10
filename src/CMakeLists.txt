@@ -143,6 +143,8 @@ set(GECK_APP_SOURCES
     ui/dialogs/CutBuildingDialog.cpp
     ui/dialogs/MakeTilesDialog.h
     ui/dialogs/MakeTilesDialog.cpp
+    ui/dialogs/TownLabelDialog.h
+    ui/dialogs/TownLabelDialog.cpp
     ui/dialogs/MakeCritterDialog.h
     ui/dialogs/MakeCritterDialog.cpp
     ui/dialogs/JointMarksWidget.h
@@ -579,6 +581,8 @@ add_library(gecko_core STATIC
     editor/helper/MapClipboard.cpp
     editor/worldmap/WorldMapScene.h
     editor/worldmap/WorldMapScene.cpp
+    editor/worldmap/TownLabels.h
+    editor/worldmap/TownLabels.cpp
 )
 add_library(gecko::core ALIAS gecko_core)
 

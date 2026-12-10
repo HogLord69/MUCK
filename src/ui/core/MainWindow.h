@@ -190,6 +190,7 @@ private slots:
     void showMakeTilesDialog();
     void showMakeCritterDialog();
     void showMapMaker();
+    void showTownLabelDialog();
     /// Says once a session for each map when it uses art the game doesn't have (scanMapCompleteness).
     void noticeMissingArt(const resource::MapCompletenessReport& report, const QString& mapName);
     /// Save the map, start the deploy in its own console (it waits for gecko to exit and opens

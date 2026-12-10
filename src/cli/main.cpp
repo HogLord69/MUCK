@@ -22,6 +22,7 @@
 #include <spdlog/spdlog.h>
 
 #include <cstdint>
+#include <cctype>
 #include <iostream>
 #include <limits>
 #include <optional>
@@ -45,6 +46,7 @@ struct CliArgs {
     bool endings = false;
     bool findGvar = false;
     bool dumpGrid = false;
+    bool townLabel = false;
     std::string findGvarName;
     std::vector<std::string> dataPaths;
     geck::cli::AnalyzeOptions analyze;
@@ -57,6 +59,7 @@ struct CliArgs {
     geck::cli::DescribeMapOptions describeMapOpts;
     geck::cli::MapGraphOptions graphOpts;
     geck::cli::WorldMapOptions worldOpts;
+    geck::cli::TownLabelOptions townLabelOpts;
 };
 
 void printUsage(const char* program) {
@@ -132,6 +135,12 @@ void printUsage(const char* program) {
               << "      size, the maps it contains, and the straight-line distances between all areas.\n"
               << "      --render draws the worldmap itself to a PNG instead — the wrldmp tile grid with\n"
               << "      the area circles blended over it the way the engine does; --no-markers omits them.\n"
+              << "  " << program << " map town-label --text <words> --out <file.frm>\n"
+              << "      [--donors wm_raid,wm_reno,...] [--size big|middle|small|narrow] [--gap N] [--space N]\n"
+              << "      [--tilt N] [--flip] [--prefer P=wm_hills,...] --data <dir-or-.dat> [--data <...>]\n"
+              << "      A world map town list label (82x18, art/intrface) set in the letters of Fallout 2's own\n"
+              << "      labels, read from the mounted game. With no --donors or --size, the largest size the\n"
+              << "      words fit in. Prints the style used as JSON.\n"
               << "  " << program << " map encounters --data <dir-or-.dat> [--data <...>]\n"
               << "      The worldmap terrain types and random-encounter group tables from worldmap.txt.\n"
               << "  " << program << " map gvars --data <dir-or-.dat> [--data <...>]\n"
@@ -231,7 +240,7 @@ bool isKnownSubcommand(const std::vector<std::string>& args) {
             || args[1] == "describe-script" || args[1] == "reachability" || args[1] == "describe-map"
             || args[1] == "graph" || args[1] == "world" || args[1] == "encounters"
             || args[1] == "gvars" || args[1] == "quests" || args[1] == "endings" || args[1] == "find-gvar"
-            || args[1] == "dump-grid");
+            || args[1] == "dump-grid" || args[1] == "town-label");
 }
 
 bool generateMissingRequired(const CliArgs& cli) {
@@ -286,7 +295,9 @@ int consumeArg(const std::vector<std::string>& args, std::size_t i, CliArgs& out
         || (out.world && arg == "--render")
         || (out.reachability && arg == "--map")
         || (out.describeMap && arg == "--map")
-        || (out.dumpGrid && (arg == "--map" || arg == "--elevation"));
+        || (out.dumpGrid && (arg == "--map" || arg == "--elevation"))
+        || (out.townLabel && (arg == "--text" || arg == "--out" || arg == "--donors" || arg == "--size" || arg == "--gap"
+                                 || arg == "--space" || arg == "--tilt" || arg == "--prefer"));
 
     if (valueFlag && i + 1 >= args.size()) {
         std::cerr << "error: " << arg << " needs a value\n";
@@ -507,6 +518,78 @@ int consumeArg(const std::vector<std::string>& args, std::size_t i, CliArgs& out
         out.graphOpts.maps.push_back(arg);
         return 1;
     }
+    if (out.townLabel) {
+        auto& o = out.townLabelOpts;
+        const std::string value = valueFlag ? args[i + 1] : std::string();
+        auto csv = [](const std::string& s) {
+            std::vector<std::string> items;
+            std::size_t start = 0;
+            while (start <= s.size()) {
+                const std::size_t comma = s.find(',', start);
+                const std::string item = s.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+                if (!item.empty()) {
+                    items.push_back(item);
+                }
+                if (comma == std::string::npos) {
+                    break;
+                }
+                start = comma + 1;
+            }
+            return items;
+        };
+        auto number = [&](std::optional<int>& field) {
+            int v = 0;
+            if (!parseIntFlag(arg, value, v, program)) {
+                return 0;
+            }
+            field = v;
+            return 2;
+        };
+        if (arg == "--text") {
+            o.text = value;
+            return 2;
+        }
+        if (arg == "--out") {
+            o.outPath = value;
+            return 2;
+        }
+        if (arg == "--donors") {
+            o.donors = csv(value);
+            return 2;
+        }
+        if (arg == "--size") {
+            o.size = value;
+            return 2;
+        }
+        if (arg == "--gap") {
+            return number(o.gap);
+        }
+        if (arg == "--space") {
+            return number(o.space);
+        }
+        if (arg == "--tilt") {
+            return number(o.tilt);
+        }
+        if (arg == "--flip") {
+            o.flip = true;
+            return 1;
+        }
+        if (arg == "--prefer") {
+            for (const auto& item : csv(value)) {
+                const auto eq = item.find('=');
+                if (eq != 1 || eq + 1 >= item.size()) {
+                    std::cerr << "error: --prefer expects LETTER=donor items, got: " << item << "\n";
+                    printUsage(program);
+                    return 0;
+                }
+                o.prefer.emplace_back(static_cast<char>(std::toupper(static_cast<unsigned char>(item[0]))), item.substr(2));
+            }
+            return 2;
+        }
+        std::cerr << "error: unexpected argument: " << arg << "\n";
+        printUsage(program);
+        return 0;
+    }
     if (out.world) {
         if (arg == "--render") {
             out.worldOpts.renderPath = args[i + 1];
@@ -571,6 +654,7 @@ std::optional<int> parseArgs(const std::vector<std::string>& args, const char* p
     out.endings = args[1] == "endings";
     out.findGvar = args[1] == "find-gvar";
     out.dumpGrid = args[1] == "dump-grid";
+    out.townLabel = args[1] == "town-label";
 
     for (std::size_t i = 2; i < args.size();) {
         const int consumed = consumeArg(args, i, out, program);
@@ -1021,6 +1105,14 @@ int main(int argc, char** argv) {
     }
     if (cli.graph) {
         return geck::cli::buildMapGraph(resources, cli.graphOpts, std::cout);
+    }
+    if (cli.townLabel) {
+        if (cli.townLabelOpts.text.empty() || cli.townLabelOpts.outPath.empty()) {
+            std::cerr << "error: town-label needs --text and --out\n";
+            printUsage(argv[0]);
+            return 2;
+        }
+        return geck::cli::makeTownLabel(resources, cli.townLabelOpts, std::cout);
     }
     if (cli.world) {
         if (!cli.worldOpts.renderPath.empty()) {
