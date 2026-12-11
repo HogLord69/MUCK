@@ -132,6 +132,12 @@ Browse another game in gecko, save stamps, and convert them into your mod's id s
 | `image_scenery.py` | Turn a picture of an object on a white background (a render or a photo) into a new mod scenery piece shaded like Fallout 2's own pre-rendered art, with its own art and proto, and optionally a ground shadow object like the Pep G... |
 | `slice_building.py` | Cut a building render into Fallout wall pieces, one per hex, the way the original walls are cut, and its roof into roof tiles, each with its own art (and the walls their own protos), and write a gecko stamp that lays the whole... |
 | `image_tiles.py` | Make new floor or roof tiles from a top-down picture of a surface (a photo or a texture: dirt, floorboards, a tiled floor, shingles, a rug), and a gecko stamp that lays a patch of them. |
+| `new_critter.py` | Put a critter built from a 3D model (art/critter_maker_src, the Hog rigging) into the mod. |
+| `new_head.py` | A talking head made by Make Talking Head (art/head3d_src/scripts/talking_head.py test) put into the mod, with its voiced lines. |
+| `import_critter_frms.py` | Bring a downloaded critter FRM pack into the mod. |
+| `map_maker.py` | Fallout Map Maker: a window that turns a picture of a map into a Fallout-style world map, painted the way the mod's own worldmap is (tools/mapstyle.py paint_map). |
+| `mapstyle.py` | A world map painted in the style of Fallout: Sonora's, from any ground. |
+| `gamefiles.py` | Read single files out of a Fallout 2 (or a total conversion's) install folder, with nothing of the mod's project's: loose files first, then the folder's .dat archives. |
 | `mirror_scenery.py` | Add a left-right mirrored copy of a scenery object as a new mod piece: its own art and its own proto, the original left as it is. |
 | `scale_scenery.py` | Add a bigger (or smaller) copy of a scenery object as a new mod piece: its own art and its own proto, the original left as it is. |
 | `scenery_text.py` | Give protos their own name and examine text, from mod/ids/scenery_text.tsv (scenery on the Redwell maps) and mod/ids/proto_text.tsv (items, critters and scenery everywhere else). |

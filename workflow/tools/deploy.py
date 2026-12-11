@@ -47,6 +47,7 @@ import lists  # noqa: E402
 import questlog  # noqa: E402
 import worldmap  # noqa: E402
 from foclib import FOC_LAYER, GameIndex, TYPE_NAME  # noqa: E402
+from foclib.movies import INTRO_MVE, intro_cfg, intro_subpal, intro_sve  # noqa: E402
 from gen_ids import read_registry  # noqa: E402
 from ids import ART_KEY, PROTO_KEY  # noqa: E402
 
@@ -324,6 +325,9 @@ def main() -> int:
         if worldmap._config.own_worldmap():
             d.write_bytes("data\\worldmap.txt",
                           worldmap.merged_worldmap_txt(gi).encode("cp1252", "replace"))
+            # the worldmap's tiles past the base's twenty need lines in the interface art list
+            d.write_bytes(worldmap.INTRFACE_VFS,
+                          worldmap.merged_intrface_lst(gi).encode("cp1252", "replace"))
             d.write_bytes("text\\english\\game\\worldmap.msg",
                           worldmap.merged_worldmap_msg(gi).encode("cp1252", "replace"))
     except worldmap.WorldmapError as e:
@@ -362,6 +366,22 @@ def main() -> int:
             if rel.parts[0].lower() == "art":
                 rel = rel.with_name(rel.name.lower())
             d.copy(p, str(rel).replace("/", "\\"))
+
+    # --- the mod's intro ---------------------------------------------------------
+    # It plays on New Game as the engine's elder.mve, with its narration as
+    # subtitles; Fallout 2's own movies are taken out of the game folder's
+    # master.dat by ce_install.py (foclib/movies.py; owner, 2026-12-02). The
+    # movie is a build product (219 MB, not in git): tools/mve_write.py.
+    if INTRO_MVE.exists():
+        d.copy(INTRO_MVE, "art\\cuts\\elder.mve")
+        d.write_bytes("text\\english\\cuts\\elder.sve", intro_sve())
+        # its own fades and subtitle palette in place of Fallout 2's for its Elder movie (foclib/movies.py)
+        d.write_bytes("art\\cuts\\elder.cfg", intro_cfg())
+        d.write_bytes("art\\cuts\\eldersub.pal", intro_subpal())
+        print(f"intro: {INTRO_MVE.name} -> art/cuts/elder.mve, with elder.sve, elder.cfg and eldersub.pal")
+    else:
+        print(f"WARNING: {INTRO_MVE} is not there, so New Game plays no intro: "
+              f"python tools/mve_write.py build/movies/intro_timed.mp4 --out build/movies/foc_intro.mve")
 
     # --- alternative-format music --------------------------------------------
     # sfall's mp3/wma/wav substitution for an .acm looks on the real disk in

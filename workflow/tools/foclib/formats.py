@@ -407,12 +407,12 @@ class MapFile:
             n = struct.unpack_from(">i", data, p)[0]
             p += 4
             for _ in range(n):
-                obj, p = cls._read_object(data, p, proto_lookup)
+                obj, p = cls._read_object(data, p, proto_lookup, m.version)
                 m.objects.append(obj)
         return m
 
     @staticmethod
-    def _read_object(data, p, proto_lookup):
+    def _read_object(data, p, proto_lookup, version=20):
         # object.cc::objectRead — 18 big-endian int32, then objectDataRead
         if p + 72 > len(data):
             raise ValueError(f"object header runs past end of file at 0x{p:X}")
@@ -462,7 +462,8 @@ class MapFile:
                 elif st == SCENERY_TYPE_ELEVATOR:
                     p += 8
                 elif st in (SCENERY_TYPE_LADDER_UP, SCENERY_TYPE_LADDER_DOWN):
-                    p += 8  # version 20; version 19 uses 4
+                    p += 4 if version == 19 else 8  # proto.cc objectDataRead: Fallout 1's maps (19) keep only
+                    # the ladder's destination tile, not its map
             elif t == OBJ_TYPE_MISC:
                 if is_exit_grid(pid):
                     p += 16
@@ -470,7 +471,7 @@ class MapFile:
         for _ in range(inv_len):
             # each inventory entry is preceded by its stack count
             p += 4
-            child, p = MapFile._read_object(data, p, proto_lookup)
+            child, p = MapFile._read_object(data, p, proto_lookup, version)
             obj.inventory.append(child)
 
         return obj, p

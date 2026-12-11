@@ -646,6 +646,19 @@ def check_dialogue(rep):
                  f"(python tools/dialogue_check.py): " + ", ".join(over))
 
 
+def check_paper(gi_full, rep):
+    """Standing rule 13: no quest step turns on carrying a ledger, log, letter or note (tools/paper_proof.py)."""
+    import paper_proof
+
+    rep.section("11 paper proof")
+    hits = paper_proof.found(gi_full)
+    for f, i, d, n in hits:
+        rep.err(f"{f}:{i}: a quest step turns on carrying {n} ({d}); proof is a trace, a place, a witness or a "
+                f"confession, never paper (CLAUDE.md rule 13)")
+    if not hits:
+        rep.ok("no quest step turns on carrying paper")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--verbose", action="store_true")
@@ -669,6 +682,7 @@ def main() -> int:
     check_worldmap(gi, rep)
     check_questlog(gi, rep)
     check_dialogue(rep)
+    check_paper(gi_full, rep)
 
     print()
     for w in rep.warnings:

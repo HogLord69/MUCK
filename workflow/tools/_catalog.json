@@ -378,6 +378,30 @@
         "what": "Make new floor or roof tiles from a top-down picture of a surface (a photo or a texture: dirt, floorboards, a tiled floor, shingles, a rug), and a gecko stamp that lays a patch of them."
       },
       {
+        "tool": "new_critter.py",
+        "what": "Put a critter built from a 3D model (art/critter_maker_src, the Hog rigging) into the mod."
+      },
+      {
+        "tool": "new_head.py",
+        "what": "A talking head made by Make Talking Head (art/head3d_src/scripts/talking_head.py test) put into the mod, with its voiced lines."
+      },
+      {
+        "tool": "import_critter_frms.py",
+        "what": "Bring a downloaded critter FRM pack into the mod."
+      },
+      {
+        "tool": "map_maker.py",
+        "what": "Fallout Map Maker: a window that turns a picture of a map into a Fallout-style world map, painted the way the mod's own worldmap is (tools/mapstyle.py paint_map)."
+      },
+      {
+        "tool": "mapstyle.py",
+        "what": "A world map painted in the style of Fallout: Sonora's, from any ground."
+      },
+      {
+        "tool": "gamefiles.py",
+        "what": "Read single files out of a Fallout 2 (or a total conversion's) install folder, with nothing of the mod's project's: loose files first, then the folder's .dat archives."
+      },
+      {
         "tool": "mirror_scenery.py",
         "what": "Add a left-right mirrored copy of a scenery object as a new mod piece: its own art and its own proto, the original left as it is."
       },

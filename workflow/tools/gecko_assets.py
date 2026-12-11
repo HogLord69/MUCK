@@ -1342,9 +1342,12 @@ def cmd_critter_preview(args) -> dict:
         raise Refused("Load the model first.")
     if args.joints:
         take_joints(work, Path(args.joints))
-    body = run_critter(["body", str(work), "--shoulders", str(args.shoulders), "--width", str(args.width)])
+    kind = ["--kind", args.kind] if args.kind else []
+    shape = [x for k in ("chest", "waist", "belly", "arms", "head") for x in ("--" + k, str(getattr(args, k)))]
+    body = run_critter(["body", str(work), "--shoulders", str(args.shoulders), "--width", str(args.width),
+                        "--sex", args.sex, "--skin", args.skin, "--build", args.build] + shape + kind)
     out = run_critter(["preview", str(work), "--height", str(args.height), "--sex", args.sex,
-                       "--strength", str(args.strength)])
+                       "--strength", str(args.strength), "--tone", str(args.tone)] + kind)
     shown = {"sheet": str(work / "preview" / "sheet.png"), "walk": str(work / "preview" / "walk.gif")}
     for line in out.splitlines():
         if line.startswith("preview-files: "):               # this run's own names (critter.py cmd_preview)
@@ -1356,12 +1359,248 @@ def cmd_critter_preview(args) -> dict:
                                                  if not ln.startswith("preview-files: ")])[-8:]}
 
 
+def cmd_critter_shape(args) -> dict:
+    """The body at rest for the dialog's Shape view (critter.py shape): its points, colours and triangles, and how
+    each setting moves its points, in WORK/shape_view.bin; a few seconds, bone heat kept from the last time."""
+    work = Path(args.work).resolve()
+    if not (work / "fit.npz").exists():
+        raise Refused("Load the model first.")
+    if args.joints:
+        take_joints(work, Path(args.joints))
+    kind = ["--kind", args.kind] if args.kind else []
+    out = run_critter(["shape", str(work), "--sex", args.sex, "--skin", args.skin, "--build", args.build] + kind)
+    for line in out.splitlines():
+        if line.startswith("shape-view: "):
+            return json.loads(line[len("shape-view: "):])
+    raise Refused("The body's shape was not made:\n" + "\n".join(out.strip().splitlines()[-6:]))
+
+
+# ---------------------------------------------------------------- Make Talking Head
+HEAD_WORK = WORK / "heads"
+
+
+def head_maker() -> Path:
+    return critter_home() / "art" / "head3d_src" / "scripts" / "talking_head.py"
+
+
+def run_head(args: list[str], answer: str) -> dict:
+    """talking_head.py (the kit's when gecko has one) run, and its answer line ("head-load: {...}") read"""
+    problem = critter_problem()
+    if problem:
+        raise Refused(problem.replace("Make Critter", "Make Talking Head"))
+    if not head_maker().exists():
+        raise Refused("Make Talking Head needs a newer 3D kit (critter_kit beside gecko.exe): this one has no "
+                      "talking heads.")
+    r = subprocess.run([sys.executable, "-I", str(head_maker())] + args, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", cwd=critter_home(), env=critter_env())
+    if r.returncode != 0:
+        lines = (r.stderr.strip() or r.stdout.strip() or "it stopped with no message").splitlines()
+        raise Refused("\n".join(lines[-12:]))
+    for line in r.stdout.splitlines():
+        if line.startswith(answer + ": "):
+            out = json.loads(line[len(answer) + 2:])
+            out["log"] = [ln for ln in r.stdout.strip().splitlines() if not ln.startswith(answer + ": ")][-6:]
+            return out
+    raise Refused("It gave no answer:\n" + "\n".join(r.stdout.strip().splitlines()[-6:]))
+
+
+def cmd_head_load(args) -> dict:
+    model = Path(args.model).resolve()
+    if not model.is_file():
+        raise Refused(f"There is no file {model}.")
+    if model.suffix.lower() not in (".glb", ".gltf", ".fbx", ".obj", ".dae", ".blend"):
+        raise Refused("Make Talking Head reads .glb, .gltf, .fbx, .obj, .dae and .blend models.")
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", model.stem)[:40].strip("_") or "head"
+    return run_head(["load", str(model), str(HEAD_WORK / stem), "--turn", str(args.turn)], "head-load")
+
+
+def cmd_head_test(args) -> dict:
+    work = Path(args.work).resolve()
+    if not (work / "face.json").exists():
+        raise Refused("Load the model first.")
+    extra = (["--points", args.points] if args.points else []) + (["--no-teeth"] if args.no_teeth else [])
+    return run_head(["test", str(work), args.name.lower()] + extra, "head-test")
+
+
+def cmd_head_voice(args) -> dict:
+    work = Path(args.work).resolve()
+    if not (work / "face.json").exists():
+        raise Refused("Load the model first.")
+    return run_head(["voice", str(work), args.stem.lower(), str(Path(args.sound).resolve()), "--words", args.words],
+                    "head-voice")
+
+
+def cmd_head_name(args) -> dict:
+    import new_head as nh
+    name = args.name.strip().lower() or nh.suggest(args.words)
+    return {"name": name, "problem": nh.name_problem(name)}
+
+
+def cmd_head_make(args) -> dict:
+    import new_head as nh
+    work = Path(args.work).resolve()
+    try:
+        out = nh.install(work / "test" / "frm", args.test_name.lower(), args.name.lower(), work / "voice",
+                         [s.lower() for s in args.lines], args.source, False)
+    except nh.Refused as e:
+        raise Refused(str(e))
+    return out
+
+
+# ---------------------------------------------------------------- the dialogue editor (right-click a critter)
+DIALOGUE_WORK = WORK / "dialogue"
+DLG_SRC = ROOT / "mod" / "dialog_src"
+
+
+def dialogue_problem() -> str | None:
+    for need, what in ((ROOT / "tools" / "dlg.py", "the dialogue compiler (tools/dlg.py)"),
+                       (ROOT / "tools" / "sslc" / "compile.exe", "the script compiler (tools/sslc)"),
+                       (ROOT / "scripts_src" / "foc" / "foc_dlg.h", "the dialogue headers (scripts_src/foc)")):
+        if not need.exists():
+            return f"The dialogue editor needs {what}, which this mod's tools lack."
+    return None
+
+
+def cmd_dialogue_info(_args) -> dict:
+    problem = dialogue_problem()
+    return {"available": problem is None, "problem": problem}
+
+
+def script_taken(name: str) -> bool:
+    entries = {e.split("#")[0].strip().lower() for e in (ROOT / "mod" / "ids" / "scripts.txt").read_text(
+        encoding="utf-8").splitlines()}
+    return f"{name}.int" in entries or (DLG_SRC / f"{name}.dlg").exists() or \
+        (ROOT / "scripts_src" / "foc" / f"{name}.ssl").exists()
+
+
+def new_script_name(words: str) -> str:
+    stem = re.sub(r"[^a-z0-9]", "", words.lower()) or "talk"
+    stem = (stem if stem[0].isalpha() else "t" + stem)[:8]
+    if not script_taken(stem):
+        return stem
+    for n in range(1, 1000):
+        cand = stem[:8 - len(str(n))] + str(n)
+        if not script_taken(cand):
+            return cand
+    raise Refused("No free script name is left for it.")
+
+
+def cmd_dialogue_open(args) -> dict:
+    import dialogue_art
+    import dlg_edit
+    problem = dialogue_problem()
+    if problem:
+        raise Refused(problem)
+    script = args.script.strip().lower()
+    if script.endswith(".int"):
+        script = script[:-4]
+    new = not script
+    if new:
+        script = new_script_name(args.name or "talk")
+        tmp = DIALOGUE_WORK / "new" / f"{script}.dlg"
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(dlg_edit.new_file(script, args.name or script).encode("utf-8"))
+        model = dlg_edit.model(dlg_edit.read(tmp))
+        model["file"] = str(DLG_SRC / f"{script}.dlg")
+    else:
+        path = DLG_SRC / f"{script}.dlg"
+        if not path.exists():
+            raise Refused(f"This critter's script, {script}, is written by hand (scripts_src/foc/{script}.ssl), not "
+                          "a dialogue file: it can't be opened here.")
+        try:
+            model = dlg_edit.model(dlg_edit.read(path))
+        except Exception as e:
+            raise Refused(f"{path.name} could not be read: {e}")
+    art = dialogue_art.screen(DIALOGUE_WORK / "screen")
+    out = {"new": new, "script": script, "model": model, "art": art,
+           "heads": [{"index": i, "name": n} for i, n in sorted(dialogue_art.head_names().items())],
+           "backdrops": [{"index": i, "name": n} for i, n in sorted(dialogue_art.backdrop_names().items()) if i > 0]}
+    if args.fid:
+        try:
+            out["critter"] = dialogue_art.critter(int(args.fid, 0), DIALOGUE_WORK / f"critter_{script}.png")
+        except Exception:
+            out["critter"] = None
+    return out
+
+
+def cmd_dialogue_head(args) -> dict:
+    import dialogue_art
+    head = dialogue_art.define(args.head) if args.head else -1
+    bg = dialogue_art.define(args.bg) if args.bg else -1
+    out = {"head": None, "backdrop": None, "head_index": head if head is not None else -1,
+           "bg_index": bg if bg is not None else -1}
+    if head is None or (args.head and head < 0 and args.head.strip() != "-1"):
+        raise Refused(f"The head {args.head} is not a number or a define the scripts' headers have.")
+    try:
+        if head >= 0:
+            out["head"] = dialogue_art.head(head, DIALOGUE_WORK / "heads" / str(head))
+        if bg is not None and bg > 0:
+            out["backdrop"] = dialogue_art.backdrop(bg, DIALOGUE_WORK / "backdrops" / f"{bg}.png")
+    except SystemExit as e:
+        raise Refused(str(e))
+    return out
+
+
+def cmd_dialogue_voice(args) -> dict:
+    import dialogue_art
+    try:
+        return dialogue_art.voice(args.head.lower(), args.stem.lower(),
+                                  DIALOGUE_WORK / "voices" / args.head.lower() / f"{args.stem.lower()}.wav")
+    except SystemExit as e:
+        raise Refused(str(e))
+
+
+def cmd_dialogue_save(args) -> dict:
+    """the editor's conversation into its .dlg (a new one begun first), then the script made from it: dlg.py,
+    gen_ids.py, build.py on that one script. The answer gives the script's number for the map (scripts.lst's line,
+    from 0, as a map stores it)."""
+    import dlg
+    import dlg_edit
+    model = json.loads(Path(args.model).read_text(encoding="utf-8"))
+    path = Path(model["file"])
+    script = model["script"].lower()
+    if path.parent.resolve() != DLG_SRC.resolve() or path.stem.lower() != script:
+        raise Refused("A dialogue is saved only into the mod's dialogue folder, under its script's name.")
+    if not path.exists():
+        if script_taken(script):
+            raise Refused(f"The script name {script} has been taken since the editor opened: open it again.")
+        path.write_bytes(dlg_edit.new_file(script, args.name or script).encode("utf-8"))
+        made = True
+    else:
+        made = False
+    backup = path.read_bytes()
+    try:
+        dlg_edit.save(path, model)
+    except dlg.DlgError as e:
+        if made:
+            path.unlink()
+        else:
+            path.write_bytes(backup)
+        raise Refused(f"Not saved: {e}")
+    steps = [[sys.executable, "-I", str(ROOT / "tools" / "dlg.py"), script],
+             [sys.executable, "-I", str(ROOT / "tools" / "gen_ids.py")],
+             [sys.executable, "-I", str(ROOT / "tools" / "build.py"), "--file",
+              str(ROOT / "scripts_src" / "foc" / f"{script}.ssl")]]
+    for cmd in steps:
+        r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, encoding="utf-8", errors="replace")
+        if r.returncode != 0:
+            raise Refused(f"Saved, but {Path(cmd[2]).name} stopped:\n"
+                          + "\n".join((r.stdout + r.stderr).strip().splitlines()[-10:]))
+    ids = (ROOT / "scripts_src" / "foc" / "foc_ids.h").read_text(encoding="utf-8")
+    m = re.search(r"#define SCRIPT_" + re.escape(script.upper()) + r"\s+\((\d+)\)", ids)
+    if not m:
+        raise Refused(f"Saved, but {script} has no number in foc_ids.h.")
+    return {"script": script, "file": str(path), "line": int(m.group(1)), "index": int(m.group(1)) - 1,
+            "new_file": made}
+
+
 def cmd_critter_name(args) -> dict:
     import new_critter as nc
     base = args.base.strip().lower()
     if not base:
         word = re.sub(r"[^a-z0-9]", "", args.name.lower()) or "crit"
-        stem = ("hf" if args.sex == "f" else "hm") + word[:4]
+        prefix = {"man": "hm", "woman": "hf", "power": "hp", "mutant": "ma"}.get(args.kind or "", "")
+        stem = (prefix or ("hf" if args.sex == "f" else "hm")) + word[:4]
         base = stem
         n = 1
         while nc.base_problem(base) and n < 100:
@@ -1390,7 +1629,10 @@ def cmd_critter_make(args) -> int:
         input("Press Enter to close this window.")
         return 1
     cmd = [sys.executable, "-I", str(critter_maker()), "make", str(Path(args.work).resolve()), args.base, args.name,
-           "--height", str(args.height), "--sex", args.sex, "--strength", str(args.strength), "--desc", args.desc]
+           "--height", str(args.height), "--sex", args.sex, "--strength", str(args.strength), "--tone", str(args.tone),
+           "--desc", args.desc]
+    if args.kind:
+        cmd += ["--kind", args.kind]
     pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                           errors="replace", cwd=critter_home(), env=critter_env())
     for line in pr.stdout:
@@ -1606,7 +1848,7 @@ def cmd_apply(args) -> int:
         for p in pending:
             say(f"  {p['pid']}  {p.get('name') or ''}  {p.get('what', '')}")
     if args.wait_pid:
-        say(f"\nWaiting for gecko (process {args.wait_pid}) to close...")
+        say(f"\nWaiting for M.U.C.K. (process {args.wait_pid}) to close...")
         t0 = time.time()
         while process_alive(args.wait_pid):
             if time.time() - t0 > 120:
@@ -1850,20 +2092,76 @@ def main() -> int:
     p.add_argument("--joints", default="", help="a file of the joints as moved: {joint: [x, y, z]}")
     p.add_argument("--shoulders", type=float, default=1.0, help="how far apart its shoulders stand (1: the rigging's)")
     p.add_argument("--width", type=float, default=1.0, help="how wide the whole body is (1: the model's own)")
+    for k in ("chest", "waist", "belly", "arms", "head"):
+        p.add_argument("--" + k, type=float, default=1.0, help=f"its {k} (critter.py body --{k}; 1: as it is)")
+    p.add_argument("--tone", type=float, default=1.0, help="its skin's lightness (critter.py preview --tone)")
     p.add_argument("--height", type=float, default=61.0)
     p.add_argument("--sex", choices=("m", "f"), default="m")
     p.add_argument("--strength", type=float, default=1.0)
+    p.add_argument("--skin", choices=("auto", "own", "body", "heat"), default="auto",
+                   help="its weights (critter.py body --skin): auto keeps a rig's own, else bone heat")
+    p.add_argument("--kind", choices=("man", "woman", "power", "mutant"), default=None,
+                   help="what it is (kinds.py: a man, a woman, power armour, a super mutant); by --sex if not given")
+    p.add_argument("--build", choices=("own", "hog"), default="own",
+                   help="its proportions (critter.py body --build): own keeps the model's, hog stretches it to the "
+                        "Hog body's")
+    sub.add_parser("dialogue-info")
+    p = sub.add_parser("dialogue-open")
+    p.add_argument("--script", default="", help="the critter's script (scripts.lst's name); none: a new dialogue")
+    p.add_argument("--name", default="", help="the critter's name, a new script's name's start")
+    p.add_argument("--fid", default="", help="the critter's art, drawn where it has no head")
+    p = sub.add_parser("dialogue-head")
+    p.add_argument("--head", default="-1")
+    p.add_argument("--bg", default="-1")
+    p = sub.add_parser("dialogue-voice")
+    p.add_argument("--head", required=True)
+    p.add_argument("--stem", required=True)
+    p = sub.add_parser("dialogue-save")
+    p.add_argument("--model", required=True, help="a file of the editor's model (JSON)")
+    p.add_argument("--name", default="")
+    p = sub.add_parser("head-load")
+    p.add_argument("model")
+    p.add_argument("--turn", type=int, default=0, choices=(0, 90, 180, 270))
+    p = sub.add_parser("head-test")
+    p.add_argument("work")
+    p.add_argument("--name", required=True, help="the head's name: five letters or numbers")
+    p.add_argument("--points", default="", help="a file of the face's points as the dots were left")
+    p.add_argument("--no-teeth", action="store_true")
+    p = sub.add_parser("head-voice")
+    p.add_argument("work")
+    p.add_argument("--stem", required=True, help="the line's name, eight letters at most")
+    p.add_argument("--sound", required=True)
+    p.add_argument("--words", default="")
+    p = sub.add_parser("head-name")
+    p.add_argument("--name", default="")
+    p.add_argument("--words", default="", help="the head's own name, a suggestion's start")
+    p = sub.add_parser("head-make")
+    p.add_argument("work")
+    p.add_argument("--test-name", required=True, help="the name the last test was made under")
+    p.add_argument("--name", required=True)
+    p.add_argument("--lines", nargs="*", default=[])
+    p.add_argument("--source", default="")
+    p = sub.add_parser("critter-shape")
+    p.add_argument("work")
+    p.add_argument("--joints", default="", help="a file of the joints as moved: {joint: [x, y, z]}")
+    p.add_argument("--sex", choices=("m", "f"), default="m")
+    p.add_argument("--skin", choices=("auto", "own", "body", "heat"), default="auto")
+    p.add_argument("--kind", choices=("man", "woman", "power", "mutant"), default=None)
+    p.add_argument("--build", choices=("own", "hog"), default="own")
     p = sub.add_parser("critter-name")
     p.add_argument("--name", default="")
     p.add_argument("--base", default="")
     p.add_argument("--sex", choices=("m", "f"), default="m")
+    p.add_argument("--kind", choices=("man", "woman", "power", "mutant"), default=None)
     p = sub.add_parser("critter-make")                 # opened by gecko in a window of its own
     p.add_argument("work")
     p.add_argument("base")
     p.add_argument("name")
     p.add_argument("--height", type=float, default=61.0)
     p.add_argument("--sex", choices=("m", "f"), default="m")
+    p.add_argument("--kind", choices=("man", "woman", "power", "mutant"), default=None)
     p.add_argument("--strength", type=float, default=1.0)
+    p.add_argument("--tone", type=float, default=1.0, help="its skin's lightness, as its preview's")
     p.add_argument("--desc", default="")
     sub.add_parser("map-maker-info")
     p = sub.add_parser("map-maker")                    # opened by gecko: the Map Maker's own window
@@ -1901,7 +2199,13 @@ def main() -> int:
                 "building-preview": cmd_building_preview, "building-create": cmd_building_create,
                 "tiles-preview": cmd_tiles_preview, "tiles-create": cmd_tiles_create,
                 "critter-info": cmd_critter_info, "critter-load": cmd_critter_load,
-                "critter-preview": cmd_critter_preview, "critter-name": cmd_critter_name,
+                "critter-preview": cmd_critter_preview, "critter-shape": cmd_critter_shape,
+                "dialogue-info": cmd_dialogue_info, "dialogue-open": cmd_dialogue_open,
+                "dialogue-head": cmd_dialogue_head, "dialogue-voice": cmd_dialogue_voice,
+                "dialogue-save": cmd_dialogue_save,
+                "head-load": cmd_head_load, "head-test": cmd_head_test, "head-voice": cmd_head_voice,
+                "head-name": cmd_head_name, "head-make": cmd_head_make,
+                "critter-name": cmd_critter_name,
                 "map-maker-info": cmd_map_maker_info}
     missing = missing_packages() if args.cmd != "info" else []
     if missing:

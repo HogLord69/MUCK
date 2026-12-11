@@ -90,15 +90,21 @@ WORLDMAP_VFS = "data\\worldmap.txt"
 # state directly when the car runs dry, bypassing the lock anyway.
 BASE_AREAS_LEFT_ALONE = {21}
 
-# the mod's worldmap art (mod/data/art/intrface/WRLDMP00..19.FRM, 4x5 tiles of
-# 350x300) is West Texas, not California, so the base's per-subtile data in
-# worldmap.txt no longer matches anything under it: its walk masks would wall
+# the mod's worldmap art (mod/data/art/intrface/WRLDMP00..23.FRM, 6x4 tiles of
+# 350x300, tools/paint_worldmap.py) is West Texas from Odessa to Abilene, not
+# California, and a different shape from the base's 4x5: every [Tile N] section
+# is written new (TILES_ACROSS x TILES_DOWN of them), and [Tile Data]'s
+# num_horizontal_tiles with them. The base's per-subtile data would match
+# nothing under it: its walk masks would wall
 # off "ocean" in the middle of the desert, Mountain/Ocean terrain would slow
 # travel over flat ground, and its encounter tables are vanilla regions (Arroyo,
 # Navarro, NCR...) with vanilla special encounters. Every subtile becomes
 # Desert and rolls the mod's own encounter table (FOC_ENCOUNTER_TABLE, added after
 # the base's tables by merged_worldmap_txt) at SUBTILE_FREQ ([Data]: Rare = 6%
 # per check).
+TILES_ACROSS, TILES_DOWN = 6, 4
+TILE_COUNT = TILES_ACROSS * TILES_DOWN
+INTRFACE_VFS = "art\\intrface\\intrface.lst"
 SUBTILE_TERRAIN = "Desert"
 SUBTILE_FREQ = "Rare"
 
@@ -368,7 +374,9 @@ def _map_section(rec: dict) -> list[str]:
     return lines
 
 
-def _area_section(rec: dict, area_id: int, members: list[dict] | None = None) -> list[str]:
+def _area_section(rec: dict, area_id: int, members: list[dict] | None = None,
+                  labels: dict[str, int] | None = None) -> list[str]:
+    """labels: the interface art number of each town-list label file (label_art_indices)."""
     s = rec["settings"]
     members = members or [rec]
     pos = s.get("world_pos")
@@ -389,7 +397,15 @@ def _area_section(rec: dict, area_id: int, members: list[dict] | None = None) ->
     lines.append(f"start_state={s.get('start_state', 'On')}")
     lines.append(f"size={size.capitalize()}")
     lines.append(f"townmap_art_idx={s.get('townmap_art_idx', -1)}")
-    lines.append(f"townmap_label_art_idx={s.get('townmap_label_art_idx', -1)}")
+    label = (s.get("label") or "").strip().lower()
+    if label:
+        if labels is None or label not in labels:
+            raise WorldmapError(f"map {rec['filename']}: label={label} has no number in the interface art list")
+        lines.append(f"townmap_label_art_idx={labels[label]}")
+    else:
+        lines.append(f"townmap_label_art_idx={s.get('townmap_label_art_idx', -1)}")
+    if "label_order" in s:      # the mod's engine: lower first in the town list, by name among equals (worldmap.cc)
+        lines.append(f"townmap_label_order={int(s['label_order'])}")
     if "entrance_0" in s and len(members) == 1:      # legacy single-map override
         lines.append(f"entrance_0={s['entrance_0']}")
         return lines
@@ -484,9 +500,10 @@ def merged_city_txt(gi: GameIndex, registry: list[dict] | None = None) -> str:
     area0 = base_area_count(gi)
 
     out = [base]
+    labels = label_art_indices(gi, registry)
     for i, (owner, members) in enumerate(area_groups(registry)):
         out.append("")
-        out.extend(_area_section(owner, area0 + i, members))
+        out.extend(_area_section(owner, area0 + i, members, labels))
     return "\r\n".join(out) + "\r\n"
 
 
@@ -504,22 +521,70 @@ def merged_map_msg(gi: GameIndex, registry: list[dict] | None = None) -> str:
     return "\r\n".join(out) + "\r\n"
 
 
-def _foc_tile_section(sec: str) -> str:
-    """One base [Tile N] section rewritten for the mod's art (see SUBTILE_TERRAIN)."""
-    name = re.match(r"\[Tile\s+\d+\]", sec).group(0)
-    art = re.search(r"(?mi)^\s*art_idx\s*=\s*(\d+)", sec)
-    if art is None:
-        raise WorldmapError(f"base worldmap.txt {name} has no art_idx")
-    lines = [name, f"art_idx={art.group(1)}"]
-    diff = re.search(r"(?mi)^\s*encounter_difficulty\s*=\s*(-?\d+)", sec)
-    if diff:
-        lines.append(f"encounter_difficulty={diff.group(1)}")
-    lines.append("; x_offset_yoffset=terrain,fill,morning,afternoon,night,encounter_type")
+def _intrface_names(gi: GameIndex) -> list[str]:
+    from foclib import parse_lst
+    return parse_lst(gi.vfs.read(INTRFACE_VFS))
+
+
+def tile_art_indices(gi: GameIndex) -> list[int]:
+    """The interface art index of each of the mod's tiles. The base's list has WRLDMP00..19; the tiles past them go on
+    the end of the list (merged_intrface_lst), so their numbers are worked out here on every deploy and nothing
+    else holds them."""
+    names = [n.split(",")[0].strip().lower() for n in _intrface_names(gi)]
+    out, extra = [], 0
+    for i in range(TILE_COUNT):
+        name = f"wrldmp{i:02d}.frm"
+        if name in names:
+            out.append(names.index(name))
+        else:
+            out.append(len(names) + extra)
+            extra += 1
+    return out
+
+
+def label_files(registry: list[dict] | None = None) -> list[str]:
+    """The town-list label art the mod's areas name (label= on an area owner's line in mod/ids/maps.txt; made by
+    tools/town_labels.py), in area order, lower case, without repeats."""
+    registry = registry if registry is not None else read_maps_registry()
+    out = []
+    for owner, _members in area_groups(registry):
+        label = (owner["settings"].get("label") or "").strip().lower()
+        if label and label not in out:
+            out.append(label)
+    return out
+
+
+def _appended_art(gi: GameIndex, registry: list[dict] | None = None) -> list[str]:
+    """The mod's interface art the list has no line for yet, in the order it goes on its end: the worldmap's tiles,
+    then the areas' labels. Only ever added to at the end, so a number once given stays."""
+    have = {n.split(",")[0].strip().lower() for n in _intrface_names(gi)}
+    extra = [f"WRLDMP{i:02d}.FRM" for i in range(TILE_COUNT) if f"wrldmp{i:02d}.frm" not in have]
+    extra += [name.upper() for name in label_files(registry) if name not in have]
+    return extra
+
+
+def label_art_indices(gi: GameIndex, registry: list[dict] | None = None) -> dict[str, int]:
+    """The interface art number of each label file (lower case name): its line in the list, or the line it will
+    have once merged_intrface_lst has put it on the end."""
+    names = [n.split(",")[0].strip().lower() for n in _intrface_names(gi)]
+    extra = [n.lower() for n in _appended_art(gi, registry)]
+    return {name: names.index(name) if name in names else len(names) + extra.index(name)
+            for name in label_files(registry)}
+
+
+def merged_intrface_lst(gi: GameIndex, registry: list[dict] | None = None) -> str:
+    """The base's interface art list with the mod's art the base has no line for added at its end: the worldmap's
+    tiles, then the town list's labels."""
+    lines = list(_intrface_names(gi)) + _appended_art(gi, registry)
+    return "\r\n".join(lines) + "\r\n"
+
+
+def _foc_tile_section(index: int, art_idx: int) -> str:
+    """One [Tile N] section for the mod's art (see SUBTILE_TERRAIN)."""
+    lines = [f"[Tile {index}]", f"art_idx={art_idx}", "encounter_difficulty=0",
+             "; x_offset_yoffset=terrain,fill,morning,afternoon,night,encounter_type"]
     for row in range(SUBTILE_ROWS):
         for col in range(SUBTILE_COLS):
-            m = re.search(rf"(?m)^\s*{col}_{row}\s*=([^\r\n;]*)", sec)
-            if m is None:
-                raise WorldmapError(f"base worldmap.txt {name} has no subtile {col}_{row}")
             lines.append(f"{col}_{row}={SUBTILE_TERRAIN},No_Fill,"
                          f"{SUBTILE_FREQ},{SUBTILE_FREQ},{SUBTILE_FREQ},{FOC_ENCOUNTER_NAME}")
     return "\r\n".join(lines) + "\r\n\r\n"
@@ -527,10 +592,11 @@ def _foc_tile_section(sec: str) -> str:
 
 def merged_worldmap_txt(gi: GameIndex) -> str:
     """
-    The base worldmap.txt with every [Tile N] section replaced for the mod's art:
-    same art_idx (the WRLDMP tiles are replaced by name), no walk mask, flat
-    desert, no random encounters. Everything before the tiles (frequencies,
-    terrain types, random-map lists, encounter tables) is kept verbatim.
+    The base worldmap.txt with its [Tile N] sections replaced by the mod's own
+    (TILE_COUNT of them, TILES_ACROSS to a row: no walk mask, flat desert,
+    the mod's encounter table) and [Tile Data] num_horizontal_tiles set to match.
+    Everything before the tiles (frequencies, terrain types, random-map lists,
+    encounter tables) is kept verbatim.
     """
     base = gi.vfs.read_text(WORLDMAP_VFS)
     parts = re.split(r"(?m)^(?=\[)", base)
@@ -540,16 +606,19 @@ def merged_worldmap_txt(gi: GameIndex) -> str:
     table_at = 0
     for sec in parts:
         if re.match(r"\[Tile\s+\d+\]", sec):
-            out.append(_foc_tile_section(sec))
-            tiles += 1
-        else:
-            m = re.match(r"\[Encounter Table\s+(\d+)\]", sec)
-            if m:
-                last_table = int(m.group(1))
-                table_at = len(out)
-            out.append(sec)
-    if tiles != 20:
-        raise WorldmapError(f"base worldmap.txt has {tiles} tiles; the mod's art has 20")
+            tiles += 1                                   # the base's own tiles: dropped, the mod's follow
+            continue
+        if re.match(r"\[Tile Data\]", sec):
+            sec, n = re.subn(r"(?mi)^(\s*num_horizontal_tiles\s*=\s*)\d+", rf"\g<1>{TILES_ACROSS}", sec)
+            if n != 1:
+                raise WorldmapError("base worldmap.txt [Tile Data] has no num_horizontal_tiles")
+        m = re.match(r"\[Encounter Table\s+(\d+)\]", sec)
+        if m:
+            last_table = int(m.group(1))
+            table_at = len(out)
+        out.append(sec)
+    if tiles == 0:
+        raise WorldmapError("base worldmap.txt has no [Tile N] sections")
     if last_table < 0:
         raise WorldmapError("base worldmap.txt has no [Encounter Table N] sections")
     # the engine reads tables by number until one is missing, so ours is the next
@@ -557,6 +626,10 @@ def merged_worldmap_txt(gi: GameIndex) -> str:
             + f"[Encounter Table {last_table + 1}]\r\nlookup_name={FOC_ENCOUNTER_NAME}\r\n"
             + "\r\n".join(FOC_ENCOUNTER_TABLE) + "\r\n\r\n")
     out.insert(table_at + 1, ours)
+    if not out[-1].endswith("\n"):
+        out[-1] += "\r\n"
+    for i, art_idx in enumerate(tile_art_indices(gi)):
+        out.append(_foc_tile_section(i, art_idx))
     return "".join(out)
 
 
@@ -715,7 +788,7 @@ def check(gi: GameIndex, registry: list[dict] | None = None) -> list[str]:
     except WorldmapError as e:
         problems.append(str(e))
     art_dir = ROOT / "mod" / "data" / "art" / "intrface"
-    for t in (range(20) if _config.own_worldmap() else ()):
+    for t in (range(TILE_COUNT) if _config.own_worldmap() else ()):
         p = art_dir / f"WRLDMP{t:02d}.FRM"
         if not p.is_file():
             problems.append(f"mod worldmap tile {p.name} missing from mod/data/art/intrface")
@@ -723,6 +796,16 @@ def check(gi: GameIndex, registry: list[dict] | None = None) -> list[str]:
         w, h = struct.unpack_from(">HH", p.read_bytes(), 0x3E)
         if (w, h) != (350, 300):
             problems.append(f"{p.name} is {w}x{h}, the engine draws tiles as 350x300")
+    # the town list's labels (tools/town_labels.py)
+    for name in label_files(registry):
+        p = art_dir / name.upper()
+        if not p.is_file():
+            problems.append(f"town list label {name} missing from mod/data/art/intrface: "
+                            f"run python tools/town_labels.py")
+            continue
+        w, h = struct.unpack_from(">HH", p.read_bytes(), 0x3E)
+        if (w, h) != (82, 18):
+            problems.append(f"{p.name} is {w}x{h}, a town list label is 82x18")
 
     # --- music files exist in the running install
     for rec in registry:

@@ -7,7 +7,9 @@
 # data\maps.txt + data\city.txt + text\english\game\map.msg on deploy; the
 # engine semantics behind them are documented in that file.
 #
-#   world_pos=x,y         worldmap pixel position (REQUIRED, else no marker)
+#   world_pos=x,y         worldmap pixel position of the circle's TOP-LEFT corner (REQUIRED, else no marker).
+#                         The map is 2100x1200 (tools/paint_worldmap.py); a real town's circle is centred
+#                         where the town really lies, so its world_pos is that point less half the circle
 #   size=Small|Medium|Large   worldmap circle; the clickable rect is 12/25/49px
 #   music=17arroyo        music file under sound\music, without extension
 #   ambient=...           ambient_sfx list (default: village wind/birds)
@@ -16,7 +18,11 @@
 #   start_state=On|Off    worldmap reveal state (default On)
 #   townmap_art_idx=-1    intrface.lst index for the town-map screen (-1=none,
 #                         so clicking the marker enters the map directly)
-#   townmap_label_art_idx=-1   worldmap tab label art (-1=none for now)
+#   label=wm_xxxxx.frm   the area's label in the world map's town list: a file in mod/data/art/intrface
+#                         that tools/town_labels.py makes from the area's name. An area with no label is
+#                         not in the list. tools/worldmap.py works out townmap_label_art_idx from it
+#   label_text=...        the words on the label, when not the area's name
+#   label_order=-1        the label's place in the list: lower first, by name among equals (default 0)
 #   entrance_0=...        override the entrance line (default maps to itself)
 #   map_msg_0/1/2=...     elevation names for map.msg (default name, empty, empty)
 #   area_of=<id>          join the worldmap area owned by map <id> instead of
