@@ -92,7 +92,7 @@ void TownLabelDialog::setupUI() {
 
     if (!ready()) {
         auto* why = new QLabel(
-            "The town list labels are made from Fallout 2's own, read from the game gecko has open, and "
+            "The town list labels are made from Fallout 2's own, read from the game M.U.C.K. has open, and "
             "these couldn't be read:\n\n"
                 + _problem + "\n\nAdd your Fallout 2 folder in File > Preferences.",
             this);

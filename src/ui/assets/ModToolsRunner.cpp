@@ -442,7 +442,7 @@ bool ModToolsRunner::offerToMakeWorkingCopy(const QJsonObject& answer) {
         ask.setWindowTitle("Working Copy of Fallout 2");
         ask.setText("The map tools need their own working copy of Fallout 2, made once from your Fallout 2 folder.");
         ask.setInformativeText(folder.isEmpty()
-                ? QString("gecko didn't find your Fallout 2 folder: choose it (the one with master.dat in it).")
+                ? QString("M.U.C.K. didn't find your Fallout 2 folder: choose it (the one with master.dat in it).")
                 : QString("From: %1\nInto: %2\n\nAbout 1.2 GB and a few minutes. Your Fallout 2 folder is only read. "
                           "Plain Fallout 2 works; with the Restoration Project Unofficial installed (mods\\rpu.dat in "
                           "it), maps and stamps made with its art draw as they were made.")
@@ -566,8 +566,8 @@ bool ModToolsRunner::offerToInstall(const QStringList& packages, const QString& 
     QMessageBox ask(parent);
     ask.setIcon(QMessageBox::Question);
     ask.setWindowTitle("Python Packages");
-    ask.setText(QString("The map tools need %1, which the Python gecko runs them with doesn't have.").arg(names.join(", ")));
-    ask.setInformativeText(QString("Install them now? gecko runs pip with that Python:\n%1\n\n"
+    ask.setText(QString("The map tools need %1, which the Python M.U.C.K. runs them with doesn't have.").arg(names.join(", ")));
+    ask.setInformativeText(QString("Install them now? M.U.C.K. runs pip with that Python:\n%1\n\n"
                                    "It needs the internet and takes a minute or two.")
                                .arg(python));
     ask.setStandardButtons(QMessageBox::Yes | QMessageBox::No);

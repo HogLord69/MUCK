@@ -69,7 +69,14 @@ void AboutDialog::createContent() {
     _titleLabel->setFont(titleFont);
 
     _descriptionLabel = new QLabel();
-    _descriptionLabel->setText(geck::version::description);
+    _descriptionLabel->setText(QString("The %1 for Fallout 2: a map editor with the tools to make a mod's maps, art, "
+                                       "critters and world.<br><br>Built on <a href=\"https://github.com/JanSimek/gecko\">"
+                                       "gecko</a>, Jan Simek's Fallout 2 map editor. Named by "
+                                       "<a href=\"https://www.youtube.com/@golbolco\">Golbolco</a>, who has advised on "
+                                       "its tools.")
+            .arg(geck::version::fullName));
+    _descriptionLabel->setTextFormat(Qt::RichText);
+    _descriptionLabel->setOpenExternalLinks(true);
     _descriptionLabel->setWordWrap(true);
 
     QLabel* buildInfoLabel = new QLabel();

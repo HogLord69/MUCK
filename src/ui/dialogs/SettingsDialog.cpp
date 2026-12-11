@@ -121,8 +121,8 @@ void SettingsDialog::setupModToolsTab() {
         "beside gecko.exe), or else python from PATH.\n\n"
         "This is not a data path: the mod folder is your project, not game data. Data paths stay on the "
         "General tab. What Apply New Art deploys (base\\mods\\foc in the mod folder) needs no data path: "
-        "gecko puts it on top of the game by itself. Once the tools have made their working copy of "
-        "Fallout 2, gecko offers to read the game from it (with the Restoration Project, where it is installed).");
+        "M.U.C.K. puts it on top of the game by itself. Once the tools have made their working copy of "
+        "Fallout 2, M.U.C.K. offers to read the game from it (with the Restoration Project, where it is installed).");
     intro->setWordWrap(true);
     layout->addWidget(intro);
 
@@ -150,7 +150,7 @@ void SettingsDialog::setupModToolsTab() {
     _pythonEdit = new QLineEdit();
     const QString bundledPython = ModToolsRunner::bundledPython();
     _pythonEdit->setPlaceholderText(bundledPython.isEmpty() ? QString("python (from PATH)")
-                                                            : "the Python that comes with gecko: " + bundledPython);
+                                                            : "the Python that comes with M.U.C.K.: " + bundledPython);
     pythonRow->addWidget(_pythonEdit, 1);
     auto* pythonBrowse = new QPushButton("Browse...");
     connect(pythonBrowse, &QPushButton::clicked, this, [this]() {
@@ -220,13 +220,13 @@ void SettingsDialog::checkModTools() {
     }
     if (!missing.isEmpty()) {
         _modToolsStatus->setStyleSheet(ui::theme::styles::statusError());
-        text += QString(" That Python lacks %1, which the tools need: gecko offers to install them the first time a "
+        text += QString(" That Python lacks %1, which the tools need: M.U.C.K. offers to install them the first time a "
                         "tool runs.")
                     .arg(missing.join(", "));
     }
     if (result.json.contains("base_ready") && !result.json.value("base_ready").toBool()) {
         _modToolsStatus->setStyleSheet(ui::theme::styles::statusError());
-        text += " The tools have no working copy of Fallout 2 yet: gecko offers to make it the first time a tool "
+        text += " The tools have no working copy of Fallout 2 yet: M.U.C.K. offers to make it the first time a tool "
                 "needs it.";
     }
     _modToolsStatus->setText(text);
@@ -442,7 +442,7 @@ void SettingsDialog::saveSettings() {
             dataPaths = util::withBaseGameDataPaths(dataPaths, gamePaths, Application::getResourcesPath());
             _dataPathsWidget->setDataPaths(dataPaths);
             adoptedGame = QDir::toNativeSeparators(QString::fromStdU16String(gamePaths.back().u16string()));
-            spdlog::info("No data path gave gecko a game; added the Game Location's install: {}", adoptedGame.toStdString());
+            spdlog::info("No data path gave M.U.C.K. a game; added the Game Location's install: {}", adoptedGame.toStdString());
         }
     }
     bool pathsHaveChanged = dataPaths != _originalDataPaths;
@@ -481,7 +481,7 @@ void SettingsDialog::saveSettings() {
 
     if (!adoptedGame.isEmpty()) {
         setMainStatus("Settings saved. The game data of the Game Location (" + adoptedGame
-                + ") is now a data path too, so gecko can read it.",
+                + ") is now a data path too, so M.U.C.K. can read it.",
             "success");
     } else if (!util::providesGameData(dataPaths)) {
         setMainStatus(noGameDataMessage(), "warning");

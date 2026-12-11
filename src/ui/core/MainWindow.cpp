@@ -167,7 +167,7 @@ MainWindow::MainWindow(std::shared_ptr<resource::GameResources> resources, std::
     , _fileBrowserPanelAction(nullptr)
     , _isRunning(false) {
 
-    setWindowTitle(QStringLiteral("%1 - Fallout 2 Map Editor").arg(geck::version::displayName));
+    setWindowTitle(QStringLiteral("%1 - %2").arg(geck::version::displayName, geck::version::fullName));
     setMinimumSize(ui::constants::dialog_sizes::MAIN_WINDOW_MIN_WIDTH, ui::constants::dialog_sizes::MAIN_WINDOW_MIN_HEIGHT);
 
     setDockOptions(QMainWindow::AllowTabbedDocks | QMainWindow::AllowNestedDocks | QMainWindow::AnimatedDocks);
@@ -820,13 +820,13 @@ void MainWindow::setupMenuBar() {
     addMenuAction(_toolsMenu, QString(), "Make Town &Label...", &MainWindow::showTownLabelDialog, QKeySequence(),
         "Set a place's name as a world map town list label, in the letters of Fallout 2's own labels");
     addMenuAction(_toolsMenu, QString(), "&Apply New Art...", &MainWindow::applyNewArt, QKeySequence(),
-        "Save the map, close gecko, deploy the mod with the new art, and open gecko again on this map");
+        "Save the map, close M.U.C.K., deploy the mod with the new art, and open it again on this map");
     _toolsMenu->addSeparator();
     addMenuAction(_toolsMenu, ":/icons/actions/settings.svg", "Mod Tools &Setup...", &MainWindow::showPreferences,
         QKeySequence(), "Where the mod's tools are (Preferences > Mod Tools)");
 
     _helpMenu = _menuBar->addMenu("&Help");
-    QAction* aboutAction = _helpMenu->addAction("&About Gecko...");
+    QAction* aboutAction = _helpMenu->addAction("&About M.U.C.K...");
     aboutAction->setStatusTip("Show information about the application");
     connect(aboutAction, &QAction::triggered, this, &MainWindow::showAbout);
 }
@@ -1648,7 +1648,7 @@ void MainWindow::noticeMissingArt(const resource::MapCompletenessReport& report,
                        .arg(report.missingObjectArt.size());
     if (!resource::restorationProjectMounted(report.mounts)) {
         text += "\n\nThe map was probably made with the Restoration Project Unofficial, which isn't installed in "
-                "the game gecko reads. Without it, its tiles and pieces are missing, and some of Fallout 2's own "
+                "the game M.U.C.K. reads. Without it, its tiles and pieces are missing, and some of Fallout 2's own "
                 "art shows as red UNUSED ART boxes. Install it into your Fallout 2 folder to see the map as it was "
                 "made: https://github.com/BGforgeNet/Fallout2_Restoration_Project";
     }
@@ -1895,7 +1895,7 @@ void MainWindow::offerToReadWorkingCopy(const std::filesystem::path& root) {
     QMessageBox ask(this);
     ask.setIcon(QMessageBox::Question);
     ask.setWindowTitle("Working Copy of Fallout 2");
-    ask.setText("The working copy is made. gecko can read Fallout 2 from it from now on, the way your mod's game "
+    ask.setText("The working copy is made. M.U.C.K. can read Fallout 2 from it from now on, the way your mod's game "
                 "has it: with the Restoration Project if it is installed, and what Apply New Art deploys on top.");
     ask.setInformativeText(QString("Its data paths replace the %1 in File > Preferences > General. Switching now "
                                    "reloads the game data: the map is closed (you're asked to save any changes) and "
@@ -3303,8 +3303,8 @@ void MainWindow::applyNewArt() {
     }
     if (info.json.value("browse_session").toBool()) {
         QtDialogs::showWarning(this, "Apply New Art",
-            "This gecko is open on another game (a gecko_browse launcher). Close it so your mod's "
-            "settings come back, then use Apply New Art from the gecko for your mod.");
+            "This M.U.C.K. is open on another game (a gecko_browse launcher). Close it so your mod's "
+            "settings come back, then use Apply New Art from the M.U.C.K. open on your mod.");
         return;
     }
     const QJsonArray running = info.json.value("games_running").toArray();
@@ -3324,7 +3324,7 @@ void MainWindow::applyNewArt() {
     QString question = pending > 0
         ? QString("%1 new piece(s) or name change(s) are waiting to go in.").arg(pending)
         : QString("Nothing new was made since the last Apply; this deploys the mod as it is.");
-    question += "\n\nGecko will " + QString(haveMap ? "save this map, " : "")
+    question += "\n\nM.U.C.K. will " + QString(haveMap ? "save this map, " : "")
         + "close, and deploy the mod in a console window (gen_ids, deploy, scenery_text, deploy, "
           "repack_art, validate). Then it opens again"
         + (haveMap ? QString(" on %1").arg(QString::fromStdString(_currentEditorWidget->getMap()->filename())) : QString())
@@ -3579,7 +3579,7 @@ void MainWindow::connectOtherGames() {
             return std::nullopt;
         }
         if (_settings->isBrowsingAnotherGame()) {
-            *error = "gecko is open on another game, whose lists don't hold your mod's pieces.";
+            *error = "M.U.C.K. is open on another game, whose lists don't hold your mod's pieces.";
             return std::nullopt;
         }
         ModToolsRunner runner(ModToolsRunner::resolveRoot(_settings->getModToolsRoot()), _settings->getPythonExecutable());
@@ -3712,7 +3712,7 @@ void MainWindow::showSavePatternDialog() {
     }
 
     const QString path = QFileDialog::getSaveFileName(
-        this, "Save Selection as Pattern", pattern::PatternLibrary::customDir(), "Gecko Pattern (*.json)");
+        this, "Save Selection as Pattern", pattern::PatternLibrary::customDir(), "M.U.C.K. Pattern (*.json)");
     if (path.isEmpty()) {
         return;
     }

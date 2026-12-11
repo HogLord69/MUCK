@@ -38,11 +38,11 @@ public:
 
     std::optional<pattern::Pattern> selectedPattern() const { return _selected; }
     /// The picked stamp's file, and the game it is in the numbers of when that isn't the map's own
-    /// (a "Came with gecko" folder cut from another game): such a stamp is converted before it is used.
+    /// (a "Came with M.U.C.K." folder cut from another game): such a stamp is converted before it is used.
     QString selectedPath() const { return _selectedPath; }
     QString selectedGameId() const { return _selectedGame; }
 
-    /// The game a "Came with gecko" folder was cut from, as the mod tools say (gecko_assets.py
+    /// The game a "Came with M.U.C.K." folder was cut from, as the mod tools say (gecko_assets.py
     /// stamp-games). Folders in the map's own numbers are not listed.
     struct StampGame {
         QString id;

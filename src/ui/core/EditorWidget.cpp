@@ -3673,7 +3673,7 @@ void EditorWidget::placeObjectAtPosition(sf::Vector2f worldPos) {
             } catch (const std::exception& e) {
                 spdlog::error("EditorWidget: brought in 0x{:08X} but could not place it: {}", *pid, e.what());
                 QtDialogs::showWarning(this, "Bring In from Another Game",
-                    QString("It is in your mod now (0x%1), but gecko couldn't load it to place it: %2\n\n"
+                    QString("It is in your mod now (0x%1), but M.U.C.K. couldn't load it to place it: %2\n\n"
                             "Tools > Apply New Art puts it in the palette.")
                         .arg(*pid, 8, 16, QChar('0'))
                         .arg(e.what()));
