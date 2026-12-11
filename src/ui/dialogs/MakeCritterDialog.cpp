@@ -179,8 +179,9 @@ void MakeCritterDialog::setupUI() {
     _colourSpin->setValue(100);
     _colourSpin->setSuffix("% toward Fallout 2's");
     _colourSpin->setToolTip("How far the colours are pulled toward Fallout 2's own sprites: each colour keeps its hue, "
-                            "and is made as light and as colourful as the same part of Fallout 2's own people. "
-                            "100%: no brighter than they are. 0%: the render's own colours.");
+                            "its lightest parts are brought down to the lightest of Fallout 2's own people and its "
+                            "darker parts kept, and it is made about as colourful as they are. 100%: no lighter than "
+                            "they are at their lightest. 0%: the render's own colours.");
     lookRow->addWidget(_colourSpin);
     _previewButton = new QPushButton("Preview");
     _previewButton->setObjectName("previewButton");
