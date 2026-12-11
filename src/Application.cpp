@@ -357,11 +357,11 @@ void Application::loadDataPaths() {
                           "--data argument was given to fall back to - not mounting.",
                 dataPaths.size());
             QtDialogs::showError(_mainWindow.get(), "No Game Data Yet",
-                "gecko has no game to read: its only data path is its own resources folder.\n\n"
+                "M.U.C.K. has no game to read: its only data path is its own resources folder.\n\n"
                 "In Preferences (it opens next, or File > Preferences), press Add Path..., then "
                 "Add Folder..., and choose your Fallout 2 folder, the one with master.dat in it. "
                 "Filling in the Game Location below the data paths works too.\n\n"
-                "Starting gecko with --data \"<your Fallout 2 folder>\" also works.");
+                "Starting gecko.exe with --data \"<your Fallout 2 folder>\" also works.");
             return;
         }
     }

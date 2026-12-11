@@ -41,7 +41,7 @@ from foclib import config  # noqa: E402
 
 REQUIRED_PY = (3, 10)
 PACKAGES = {"PIL": "pillow", "numpy": "numpy", "scipy": "scipy", "cv2": "opencv-python-headless"}
-RELEASES = "https://github.com/HogLord69/gecko/releases/latest"
+RELEASES = "https://github.com/HogLord69/MUCK/releases/latest"
 
 # key -> (what it is, folder-name pattern, a file that proves it is that game)
 GAMES = {

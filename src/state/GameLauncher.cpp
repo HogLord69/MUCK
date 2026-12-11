@@ -621,7 +621,7 @@ std::vector<std::string> collectLaunchConfigurationWarnings(
 
     if (executableDirectoryHasGameData && !isSameOrInside(executableDirectory, gameDataDirectory)) {
         warnings.push_back("The game executable sits in " + executableDirectory.string()
-            + ", which holds its own Fallout 2 data. Gecko runs the game against "
+            + ", which holds its own Fallout 2 data. M.U.C.K. runs the game against "
             + gameDataDirectory.string() + " instead, so that is the installation the map is written to.");
     }
 

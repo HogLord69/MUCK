@@ -50,6 +50,7 @@ class ExternalEditorLauncher;
 class ScriptSourceService;
 class SFMLWidget;
 class EditorWidget;
+struct MapObject;
 class LoadingWidget;
 class WelcomeWidget;
 class WorldMapWidget;
@@ -189,7 +190,10 @@ private slots:
     void showCutBuildingDialog();
     void showMakeTilesDialog();
     void showMakeCritterDialog();
+    void showMakeTalkingHeadDialog();
+    void showDialogueEditor(std::shared_ptr<MapObject> critter);
     void showMapMaker();
+    void showTownLabelDialog();
     /// Says once a session for each map when it uses art the game doesn't have (scanMapCompleteness).
     void noticeMissingArt(const resource::MapCompletenessReport& report, const QString& mapName);
     /// Save the map, start the deploy in its own console (it waits for gecko to exit and opens

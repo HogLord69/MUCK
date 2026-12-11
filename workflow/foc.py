@@ -97,7 +97,7 @@ def doctor() -> int:
             fail("gecko-cli.exe is not next to gecko.exe (render, exits and edges need it)",
                  "use the release zip, which ships both")
     else:
-        fail("gecko.exe not found", "download https://github.com/HogLord69/gecko/releases/latest, "
+        fail("gecko.exe not found", "download https://github.com/HogLord69/MUCK/releases/latest, "
              "unzip, then python setup.py")
 
     fo2 = config.fallout2_dir()

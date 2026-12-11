@@ -15,10 +15,10 @@ namespace geck {
 class GeckoException : public std::runtime_error {
 public:
     explicit GeckoException(const std::string& message)
-        : std::runtime_error("[Gecko] " + message) { }
+        : std::runtime_error("[M.U.C.K.] " + message) { }
 
     explicit GeckoException(const std::string& message, const std::string& context)
-        : std::runtime_error("[Gecko] " + message + " (context: " + context + ")") { }
+        : std::runtime_error("[M.U.C.K.] " + message + " (context: " + context + ")") { }
 };
 
 /**

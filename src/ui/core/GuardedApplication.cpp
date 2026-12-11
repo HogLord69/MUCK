@@ -34,11 +34,11 @@ bool GuardedApplication::guard(const std::function<bool()>& handler, QString* pr
 
 QString GuardedApplication::warningFor(const QString& problem) {
     if (problem == QLatin1String("out of memory")) {
-        return QStringLiteral("gecko could not get the memory it needed just now: the computer is nearly out of it "
-                              "(another program is using most of it).\n\ngecko is still running. Save your map now, "
+        return QStringLiteral("M.U.C.K. could not get the memory it needed just now: the computer is nearly out of it "
+                              "(another program is using most of it).\n\nM.U.C.K. is still running. Save your map now, "
                               "then close other programs or wait for them to finish.");
     }
-    return QStringLiteral("Something went wrong inside gecko just now:\n\n%1\n\ngecko is still running, but save "
+    return QStringLiteral("Something went wrong inside M.U.C.K. just now:\n\n%1\n\nM.U.C.K. is still running, but save "
                           "your map under a new name before going on.")
         .arg(problem);
 }
@@ -68,7 +68,7 @@ void GuardedApplication::report(const QString& problem) {
         _warningQueued = false;
         QString ignored;
         guard([&]() {
-            QMessageBox::warning(activeWindow(), QStringLiteral("gecko"), warningFor(problem));
+            QMessageBox::warning(activeWindow(), QStringLiteral("M.U.C.K."), warningFor(problem));
             return true;
         },
             &ignored);

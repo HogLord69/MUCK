@@ -35,7 +35,7 @@ Credits
   Credit the games below when you share something made with their art.
 
   gecko: Jan Simek (https://github.com/JanSimek/gecko), Apache 2.0; my changes are under the same
-    licence (https://github.com/HogLord69/gecko).
+    licence (https://github.com/HogLord69/MUCK).
   Fallout and Fallout 2: Black Isle Studios / Interplay. Fallout is a trademark of Bethesda
     Softworks LLC.
   The Restoration Project Unofficial: the Restoration Project by killap, maintained as RPU by

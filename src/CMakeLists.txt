@@ -143,8 +143,20 @@ set(GECK_APP_SOURCES
     ui/dialogs/CutBuildingDialog.cpp
     ui/dialogs/MakeTilesDialog.h
     ui/dialogs/MakeTilesDialog.cpp
+    ui/dialogs/TownLabelDialog.h
+    ui/dialogs/TownLabelDialog.cpp
     ui/dialogs/MakeCritterDialog.h
     ui/dialogs/MakeCritterDialog.cpp
+    ui/dialogs/MakeTalkingHeadDialog.h
+    ui/dialogs/MakeTalkingHeadDialog.cpp
+    ui/dialogs/SoundPlayback.h
+    ui/dialogs/SoundPlayback.cpp
+    ui/dialogs/DialogueScreenWidget.h
+    ui/dialogs/DialogueScreenWidget.cpp
+    ui/dialogs/DialogueEditorDialog.h
+    ui/dialogs/DialogueEditorDialog.cpp
+    ui/dialogs/BodyViewWidget.h
+    ui/dialogs/BodyViewWidget.cpp
     ui/dialogs/JointMarksWidget.h
     ui/dialogs/JointMarksWidget.cpp
 
@@ -579,6 +591,8 @@ add_library(gecko_core STATIC
     editor/helper/MapClipboard.cpp
     editor/worldmap/WorldMapScene.h
     editor/worldmap/WorldMapScene.cpp
+    editor/worldmap/TownLabels.h
+    editor/worldmap/TownLabels.cpp
 )
 add_library(gecko::core ALIAS gecko_core)
 

@@ -152,7 +152,7 @@ PatternBrowserDialog::PatternBrowserDialog(resource::GameResources& resources, Q
         for (int column = 1; column < _bundledModel->columnCount(); ++column) {
             _bundledTree->hideColumn(column);
         }
-        auto* heading = new QLabel("Came with gecko", folders);
+        auto* heading = new QLabel("Came with M.U.C.K.", folders);
         heading->setToolTip("Each folder is for the game it is named after: a stamp holds that game's "
                             "object numbers, not pictures.");
         foldersLayout->addWidget(heading);
@@ -402,7 +402,7 @@ void PatternBrowserDialog::openFolder(const QString& path) {
 
 void PatternBrowserDialog::onImport() {
     const QString source = QFileDialog::getOpenFileName(
-        this, "Import Pattern", QString(), "Gecko Pattern (*.json)");
+        this, "Import Pattern", QString(), "M.U.C.K. Pattern (*.json)");
     if (source.isEmpty()) {
         return;
     }

@@ -3,6 +3,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QToolTip>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <cmath>
@@ -15,6 +16,8 @@ namespace {
     constexpr double GRAB_RADIUS = 14.0;
     constexpr double GAP = 10.0;
     constexpr double MARGIN = 0.06; ///< of the model's height, kept round it in each view
+    constexpr double ZOOM_MOST = 12.0;
+    constexpr double ZOOM_STEP = 1.25; ///< a notch of the wheel
 
     const QColor BACKGROUND(40, 36, 30);
     const QColor LEFT_SIDE(230, 70, 60);
@@ -103,6 +106,70 @@ void JointMarksWidget::layoutPanes() {
     _layout[0].target = QRectF(left, top, _layout[0].source.width() * zoom, _layout[0].source.height() * zoom);
     _layout[1].target = QRectF(_layout[0].target.right() + GAP, top, _layout[1].source.width() * zoom,
         _layout[1].source.height() * zoom);
+    for (PaneLayout& l : _layout) { // whole again: a new model or a new size
+        l.base = l.source;
+        l.zoom = 1.0;
+    }
+}
+
+int JointMarksWidget::paneAt(const QPointF& at) const {
+    for (int i = 0; i < 2; ++i) {
+        if (_layout[i].target.contains(at)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void JointMarksWidget::zoomAt(Pane pane, const QPointF& at, double factor) {
+    PaneLayout& l = _layout[pane == Pane::Front ? 0 : 1];
+    if (l.target.width() <= 0 || l.base.width() <= 0) {
+        return;
+    }
+    const double zoom = std::clamp(l.zoom * factor, 1.0, ZOOM_MOST);
+    if (std::abs(zoom - l.zoom) < 1e-9) {
+        return;
+    }
+    if (zoom <= 1.0 + 1e-9) {
+        l.source = l.base;
+        l.zoom = 1.0;
+        update();
+        return;
+    }
+    // the picture's point under the pointer stays under it
+    const QPointF held(std::clamp(at.x(), l.target.left(), l.target.right()),
+        std::clamp(at.y(), l.target.top(), l.target.bottom()));
+    const double fx = (held.x() - l.target.left()) / l.target.width();
+    const double fy = (held.y() - l.target.top()) / l.target.height();
+    const QPointF point(l.source.left() + fx * l.source.width(), l.source.top() + fy * l.source.height());
+    const double w = l.base.width() / zoom;
+    const double h = l.base.height() / zoom;
+    l.source = QRectF(point.x() - fx * w, point.y() - fy * h, w, h);
+    l.zoom = zoom;
+    pan(pane == Pane::Front ? 0 : 1, {}); // kept on the picture
+    update();
+}
+
+void JointMarksWidget::pan(int pane, const QPointF& by) {
+    PaneLayout& l = _layout[pane];
+    if (l.target.width() <= 0) {
+        return;
+    }
+    const double k = l.source.width() / l.target.width();
+    QRectF s = l.source.translated(-by.x() * k, -by.y() * k);
+    const double size = _view.size;
+    s.moveLeft(std::clamp(s.left(), 0.0, std::max(0.0, size - s.width())));
+    s.moveTop(std::clamp(s.top(), 0.0, std::max(0.0, size - s.height())));
+    l.source = s;
+    update();
+}
+
+void JointMarksWidget::resetZoom() {
+    for (PaneLayout& l : _layout) {
+        l.source = l.base;
+        l.zoom = 1.0;
+    }
+    update();
 }
 
 QPointF JointMarksWidget::toWidget(const QVector3D& p, Pane pane) const {
@@ -158,7 +225,8 @@ void JointMarksWidget::moveTo(const QString& joint, Pane pane, const QPointF& at
     _joints[joint] = p;
     const QString twin = twinOf(joint);
     if (_mirror && _joints.contains(twin)) {
-        _joints[twin] = QVector3D(-p.x(), p.y(), p.z()); // x = 0 runs between the hips
+        // mirrored across the middle line: x = 0 between a critter's hips, a face's own middle for a head
+        _joints[twin] = QVector3D(static_cast<float>(2.0 * _mirrorAxis - p.x()), p.y(), p.z());
     }
     update();
 }
@@ -190,10 +258,23 @@ void JointMarksWidget::paintEvent(QPaintEvent*) {
             const double r = lit ? DOT_RADIUS + 1.5 : DOT_RADIUS;
             painter.drawEllipse(toWidget(it.value(), pane), r, r);
         }
+        const PaneLayout& l = _layout[pane == Pane::Front ? 0 : 1];
+        if (l.zoom > 1.0 + 1e-9) {
+            painter.setPen(QColor(255, 255, 255));
+            painter.drawText(l.target.adjusted(6, 4, -6, -4), Qt::AlignLeft | Qt::AlignTop,
+                QString("x%1").arg(l.zoom, 0, 'f', 1));
+        }
     }
 }
 
 void JointMarksWidget::mousePressEvent(QMouseEvent* event) {
+    const int under = paneAt(event->position());
+    if (event->button() == Qt::MiddleButton && under >= 0) { // moving about a zoomed view
+        _panPane = under;
+        _panFrom = event->position();
+        setCursor(Qt::SizeAllCursor);
+        return;
+    }
     if (event->button() != Qt::LeftButton) {
         return;
     }
@@ -205,10 +286,19 @@ void JointMarksWidget::mousePressEvent(QMouseEvent* event) {
         setCursor(Qt::ClosedHandCursor);
         emit hovered(labelOf(joint));
         update();
+    } else if (under >= 0 && _layout[under].zoom > 1.0 + 1e-9) {
+        _panPane = under;
+        _panFrom = event->position();
+        setCursor(Qt::SizeAllCursor);
     }
 }
 
 void JointMarksWidget::mouseMoveEvent(QMouseEvent* event) {
+    if (_panPane >= 0) {
+        pan(_panPane, event->position() - _panFrom);
+        _panFrom = event->position();
+        return;
+    }
     if (!_dragging.isEmpty()) {
         moveTo(_dragging, _dragPane, event->position());
         return;
@@ -226,6 +316,11 @@ void JointMarksWidget::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void JointMarksWidget::mouseReleaseEvent(QMouseEvent* event) {
+    if (_panPane >= 0) {
+        _panPane = -1;
+        setCursor(Qt::ArrowCursor);
+        return;
+    }
     if (event->button() != Qt::LeftButton || _dragging.isEmpty()) {
         return;
     }
@@ -246,6 +341,27 @@ void JointMarksWidget::leaveEvent(QEvent*) {
 
 void JointMarksWidget::resizeEvent(QResizeEvent*) {
     layoutPanes();
+}
+
+void JointMarksWidget::wheelEvent(QWheelEvent* event) {
+    const int under = paneAt(event->position());
+    if (under < 0 || event->angleDelta().y() == 0) {
+        event->ignore();
+        return;
+    }
+    zoomAt(under == 0 ? Pane::Front : Pane::Side, event->position(), std::pow(ZOOM_STEP, event->angleDelta().y() / 120.0));
+    event->accept();
+}
+
+void JointMarksWidget::mouseDoubleClickEvent(QMouseEvent* event) {
+    QString joint;
+    Pane pane = Pane::Front;
+    const int under = paneAt(event->position());
+    if (under >= 0 && !nearest(event->position(), &joint, &pane)) { // an empty spot: the view whole again
+        _layout[under].source = _layout[under].base;
+        _layout[under].zoom = 1.0;
+        update();
+    }
 }
 
 } // namespace geck

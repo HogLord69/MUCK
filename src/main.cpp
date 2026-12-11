@@ -61,10 +61,10 @@ int main(int argc, char** argv) {
         instanceLock.getLockInfo(&otherPid, &hostname, &appname);
 #ifdef _WIN32
         MessageBoxW(nullptr,
-            L"gecko is already running. Only one instance can run at a time - a second one would "
+            L"M.U.C.K. is already running. Only one instance can run at a time - a second one would "
             L"silently race the first for the same settings file, which is exactly what's been "
-            L"causing wrong/missing data on some launches.\n\nClose the other gecko window first.",
-            L"gecko - Already Running", MB_OK | MB_ICONWARNING);
+            L"causing wrong/missing data on some launches.\n\nClose the other M.U.C.K. window first.",
+            L"M.U.C.K. - Already Running", MB_OK | MB_ICONWARNING);
 #endif
         return 1;
     }

@@ -205,7 +205,7 @@ void AddSceneryDialog::setupUI() {
     main->addWidget(_infoLabel);
 
     auto* note = new QLabel("A new piece goes into the Scenery palette with Tools > Apply New Art, which "
-                            "saves the map, deploys the mod and opens gecko again.");
+                            "saves the map, deploys the mod and opens M.U.C.K. again.");
     note->setWordWrap(true);
     main->addWidget(note);
 

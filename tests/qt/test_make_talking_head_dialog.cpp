@@ -1,0 +1,235 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include "ui/assets/ModToolsRunner.h"
+#include "ui/dialogs/JointMarksWidget.h"
+#include "ui/dialogs/MakeTalkingHeadDialog.h"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QDir>
+#include <QFile>
+#include <QImage>
+#include <QLabel>
+#include <QLineEdit>
+#include <QLineF>
+#include <QPushButton>
+#include <QTabWidget>
+#include <QTableWidget>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QWheelEvent>
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+
+namespace {
+
+std::string joined(const QStringList& list) {
+    return list.join(" | ").toStdString();
+}
+
+void writeText(const std::filesystem::path& path, const std::string& text) {
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary) << text;
+}
+
+// A stand-in for the mod's tools/gecko_assets.py: answers the head commands, and notes each one's arguments.
+const char* FAKE_TOOLS = R"PY(import json, os, sys
+kit = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+with open(os.path.join(kit, "calls.txt"), "a", encoding="utf-8") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\n")
+cmd = sys.argv[1]
+work = os.path.join(kit, "work")
+if cmd == "head-load":
+    os.makedirs(work, exist_ok=True)
+    out = {"ok": True, "work": work, "front": os.path.join(kit, "view.png"), "side": os.path.join(kit, "view.png"),
+           "view": {"size": 640, "scale": 1000.0, "cx": 0.0, "cy": 0.0, "cz": 0.3, "lo": [-0.3, -0.2, 0.0],
+                    "hi": [0.3, 0.2, 0.6]},
+           "joints": {"L Pupil": [-0.06, -0.1, 0.4], "R Pupil": [0.06, -0.1, 0.4], "Chin": [0.0, -0.1, 0.1],
+                      "Top": [0.0, 0.0, 0.55]},
+           "bones": [["L Pupil", "R Pupil"]],
+           "labels": {"L Pupil": "its left pupil", "R Pupil": "its right pupil", "Chin": "the bottom of the chin",
+                      "Top": "the top of the head"}, "turn": int(sys.argv[sys.argv.index("--turn") + 1])}
+elif cmd == "head-test":
+    import time
+    if "--points" in sys.argv:
+        import shutil
+        shutil.copy(sys.argv[sys.argv.index("--points") + 1], os.path.join(kit, "points_seen.json"))
+    out = {"ok": True, "work": work, "name": sys.argv[sys.argv.index("--name") + 1],
+           "preview": os.path.join(kit, "mouth.png"), "rest": os.path.join(kit, "mouth.png"),
+           "mouths": [os.path.join(kit, "mouth.png")] * 9}
+elif cmd == "head-voice":
+    stem = sys.argv[sys.argv.index("--stem") + 1]
+    out = {"ok": True, "stem": stem, "wav": os.path.join(kit, "line.wav"), "seconds": 1.5,
+           "mouths": [[0, 0], [200, 1], [450, 6], [900, 3], [1300, 0]]}
+elif cmd == "head-name":
+    name = sys.argv[sys.argv.index("--name") + 1] or "vault"
+    out = {"ok": True, "name": name, "problem": "The mod already has a head called taken." if name == "taken" else None}
+elif cmd == "head-make":
+    name = sys.argv[sys.argv.index("--name") + 1]
+    lines = sys.argv[sys.argv.index("--lines") + 1:]
+    out = {"ok": True, "name": name, "index": 59, "lines": lines}
+else:
+    out = {"ok": False, "error": "not this command"}
+print(json.dumps(out))
+)PY";
+
+} // namespace
+
+TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and makes it", "[qt][talkinghead]") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const std::filesystem::path kit(tmp.path().toStdU16String());
+    writeText(kit / "tools" / "gecko_assets.py", FAKE_TOOLS);
+    QImage view(640, 640, QImage::Format_RGB32);
+    view.fill(QColor(200, 200, 200));
+    REQUIRE(view.save(QDir(tmp.path()).filePath("view.png")));
+    QImage mouth(388, 200, QImage::Format_RGB32);
+    mouth.fill(QColor(30, 20, 10));
+    REQUIRE(mouth.save(QDir(tmp.path()).filePath("mouth.png")));
+    writeText(kit / "Vault_Head.glb", "glTF");
+    writeText(kit / "line.wav", "RIFF");
+
+    geck::ModToolsRunner runner(kit, "python");
+    if (!runner.runAndWait({ "head-name", "--name", "" }, 60000).ok) {
+        SKIP("no python on this machine's PATH");
+    }
+    geck::MakeTalkingHeadDialog dialog(&runner);
+    auto* make = dialog.findChild<QPushButton*>("makeButton");
+    auto* test = dialog.findChild<QPushButton*>("testButton");
+    auto* name = dialog.findChild<QLineEdit*>("headNameEdit");
+    auto* teeth = dialog.findChild<QCheckBox*>("teethCheck");
+    auto* points = dialog.findChild<geck::JointMarksWidget*>("facePoints");
+    auto* tabs = dialog.findChild<QTabWidget*>("headTabs");
+    auto* table = dialog.findChild<QTableWidget*>("lineTable");
+    auto* play = dialog.findChild<QPushButton*>("playButton");
+    REQUIRE((make && test && name && teeth && points && tabs && table && play));
+    CHECK_FALSE(make->isEnabled());
+    CHECK_FALSE(test->isEnabled()); // nothing read yet
+    CHECK(tabs->tabText(0) == "Face");
+    CHECK(tabs->tabText(1) == "Voice");
+
+    // reading the model shows its face's points and tests it by itself; a free name is suggested
+    dialog.loadModel(QDir(tmp.path()).filePath("Vault_Head.glb"));
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    CHECK(name->text() == "vault");
+    CHECK(points->joints().size() == 4);
+    const QString work = QDir::toNativeSeparators(QDir(tmp.path()).filePath("work")); // as the tools say it
+    CHECK(joined(dialog.testArguments()) == joined(QStringList{ work, "--name", "vault" }));
+
+    // a moved point or the teeth taken off needs a new Test before Make
+    const QPointF from = points->dotAt("L Pupil", geck::JointMarksWidget::Pane::Front);
+    QTest::mousePress(points, Qt::LeftButton, Qt::NoModifier, from.toPoint());
+    QTest::mouseMove(points, (from + QPointF(5, -5)).toPoint());
+    QTest::mouseRelease(points, Qt::LeftButton, Qt::NoModifier, (from + QPointF(5, -5)).toPoint());
+    CHECK_FALSE(make->isEnabled());
+    teeth->setChecked(false);
+    const QStringList args = dialog.testArguments();
+    CHECK(args.contains("--points"));
+    CHECK(args.contains("--no-teeth"));
+    test->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    CHECK(QFile::exists(QDir(tmp.path()).filePath("points_seen.json")));
+
+    // the mouse wheel zooms a view about the point under the pointer, that view only
+    using Pane = geck::JointMarksWidget::Pane;
+    const QPointF eye = points->dotAt("R Pupil", Pane::Front);
+    const double apart = QLineF(eye, points->dotAt("Chin", Pane::Front)).length();
+    QWheelEvent wheel(eye, points->mapToGlobal(eye), QPoint(), QPoint(0, 120 * 4), Qt::NoButton, Qt::NoModifier,
+        Qt::NoScrollPhase, false);
+    QApplication::sendEvent(points, &wheel);
+    CHECK(points->zoomOf(Pane::Front) > 2.0);
+    CHECK(points->zoomOf(Pane::Side) == 1.0);
+    CHECK(QLineF(eye, points->dotAt("R Pupil", Pane::Front)).length() < 1.0); // the point under the pointer stays
+    CHECK(QLineF(points->dotAt("R Pupil", Pane::Front), points->dotAt("Chin", Pane::Front)).length() > apart * 2.0);
+    points->resetZoom();
+    CHECK(points->zoomOf(Pane::Front) == 1.0);
+
+    // a line from a recording: named for the head, made, and played on its mouths as the engine picks them
+    dialog.addLine(QDir(tmp.path()).filePath("line.wav"), "Welcome to the wastes.");
+    CHECK(dialog.lineCount() == 1);
+    CHECK(tabs->currentIndex() == 1);
+    REQUIRE(QTest::qWaitFor([&]() { return dialog.lineMade(0); }, 60000));
+    CHECK(table->item(0, 0)->text() == "vault1");
+    CHECK(table->item(0, 2)->text() == "Welcome to the wastes.");
+    CHECK(dialog.mouthAt(0, 0) == 0);
+    CHECK(dialog.mouthAt(0, 300) == 1);
+    CHECK(dialog.mouthAt(0, 450) == 6);
+    CHECK(dialog.mouthAt(0, 1000) == 3);
+    CHECK(dialog.mouthAt(0, 5000) == 0);
+    table->selectRow(0);
+    CHECK(play->isEnabled());
+    play->click(); // no sound off screen; the mouths change on the clock
+    QTest::qWait(100);
+    dialog.addLine(QDir(tmp.path()).filePath("line.wav"), "");
+    REQUIRE(QTest::qWaitFor([&]() { return dialog.lineMade(1); }, 60000));
+    CHECK(table->item(1, 0)->text() == "vault2");
+
+    // Make: the last Test's files under the head's name, and the lines that have their sound
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    CHECK(joined(dialog.makeArguments().mid(1, 4)) == joined(QStringList{ "--test-name", "vault", "--name", "vault" }));
+    CHECK(dialog.makeArguments().mid(dialog.makeArguments().indexOf("--lines") + 1) == QStringList({ "vault1", "vault2" }));
+    make->click();
+    REQUIRE(QTest::qWaitFor([&]() { return dialog.headsMade() == 1; }, 60000));
+    const auto* info = dialog.findChild<QLabel*>("infoLabel");
+    REQUIRE(info != nullptr);
+    CHECK(info->text().contains("head number 59"));
+    CHECK(info->text().contains("2 voiced line(s)"));
+
+    // a name that is taken is said, and Make waits for another
+    name->setText("taken");
+    emit name->textEdited(name->text());
+    REQUIRE(QTest::qWaitFor([&]() {
+        const auto labels = dialog.findChildren<QLabel*>();
+        return std::any_of(labels.begin(), labels.end(),
+            [](const QLabel* l) { return l->text().contains("already has a head called taken"); });
+    },
+        60000));
+    CHECK_FALSE(make->isEnabled());
+
+    QFile calls(QDir(tmp.path()).filePath("calls.txt"));
+    REQUIRE(calls.open(QIODevice::ReadOnly));
+    const QString log = QString::fromUtf8(calls.readAll());
+    CHECK(log.count("\"head-test\"") == 2);
+    CHECK(log.count("\"head-voice\"") == 2);
+    CHECK(log.count("\"head-make\"") == 1);
+}
+
+// Hidden: the dialog on the mod's real tools, off screen, from a model to its Test and a voiced line, as pictures.
+//   GECKO_HEAD_ROOT=<mod folder> GECKO_HEAD_MODEL=<a head model> GECKO_HEAD_SOUND=<a .wav> GECKO_HEAD_WORDS=<its words>
+//   GECKO_SHOTS_DIR=<folder> qt_tests "[.talkinghead-live]"
+TEST_CASE("Make Talking Head on the mod's own tools, from a model to a voiced line", "[.talkinghead-live]") {
+    const QString root = qEnvironmentVariable("GECKO_HEAD_ROOT");
+    const QString model = qEnvironmentVariable("GECKO_HEAD_MODEL");
+    const QString sound = qEnvironmentVariable("GECKO_HEAD_SOUND");
+    const QString shots = qEnvironmentVariable("GECKO_SHOTS_DIR");
+    if (root.isEmpty() || model.isEmpty() || sound.isEmpty() || shots.isEmpty()) {
+        SKIP("set GECKO_HEAD_ROOT, GECKO_HEAD_MODEL, GECKO_HEAD_SOUND and GECKO_SHOTS_DIR");
+    }
+    geck::ModToolsRunner runner(std::filesystem::path(root.toStdU16String()), "python");
+    geck::MakeTalkingHeadDialog dialog(&runner);
+    dialog.show();
+    auto* test = dialog.findChild<QPushButton*>("testButton");
+    auto* tabs = dialog.findChild<QTabWidget*>("headTabs");
+    auto* table = dialog.findChild<QTableWidget*>("lineTable");
+    auto* play = dialog.findChild<QPushButton*>("playButton");
+    REQUIRE((test && tabs && table && play));
+    dialog.loadModel(model);
+    REQUIRE(QTest::qWaitFor([&]() { return test->isEnabled(); }, 900000)); // read, then tested
+    QTest::qWait(600);                                                     // a few frames of the head
+    REQUIRE(dialog.grab().save(QDir(shots).filePath("talking-head.png")));
+    auto* dots = dialog.findChild<geck::JointMarksWidget*>("facePoints");
+    REQUIRE(dots != nullptr);
+    const QPointF mouth = dots->dotAt("Bite", geck::JointMarksWidget::Pane::Front);
+    dots->zoomAt(geck::JointMarksWidget::Pane::Front, mouth, 4.0); // the mouth close up
+    QTest::qWait(200);
+    REQUIRE(dialog.grab().save(QDir(shots).filePath("talking-head-zoom.png")));
+    dots->resetZoom();
+    dialog.addLine(sound, qEnvironmentVariable("GECKO_HEAD_WORDS"));
+    REQUIRE(QTest::qWaitFor([&]() { return dialog.lineMade(0); }, 300000));
+    table->selectRow(0);
+    play->click();
+    QTest::qWait(1900); // mid-line: a mouth on the head
+    REQUIRE(dialog.grab().save(QDir(shots).filePath("talking-head-voice.png")));
+}

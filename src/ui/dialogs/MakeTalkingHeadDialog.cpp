@@ -1,0 +1,738 @@
+#include "MakeTalkingHeadDialog.h"
+
+#include "ui/QtDialogs.h"
+#include "ui/assets/ModToolsRunner.h"
+#include "ui/dialogs/JointMarksWidget.h"
+#include "ui/dialogs/SoundPlayback.h"
+#include "ui/theme/ThemeManager.h"
+
+#include <QBuffer>
+#include <QCheckBox>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMovie>
+#include <QPixmap>
+#include <QProcess>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QRegularExpressionValidator>
+#include <QSaveFile>
+#include <QTabWidget>
+#include <QTableWidget>
+#include <QTimer>
+#include <QVBoxLayout>
+
+#include <algorithm>
+
+
+namespace geck {
+
+using namespace ui::constants;
+
+namespace {
+
+    constexpr int MARKS_W = 560;
+    constexpr int MARKS_H = 430;
+    constexpr int HEAD_W = 582; ///< the dialogue window's head area (388 x 200), half as big again
+    constexpr int HEAD_H = 300;
+    constexpr int NAME_DELAY_MS = 350;
+    constexpr int TICK_MS = 25;
+
+    QPixmap headPixmap(const QImage& image) {
+        return QPixmap::fromImage(image.scaled(HEAD_W, HEAD_H, Qt::KeepAspectRatio, Qt::FastTransformation));
+    }
+
+} // namespace
+
+MakeTalkingHeadDialog::MakeTalkingHeadDialog(ModToolsRunner* runner, QWidget* parent)
+    : QDialog(parent)
+    , _runner(runner) {
+    setWindowTitle("Make Talking Head from 3D Model");
+    setModal(true);
+    setupUI();
+    _nameTimer = new QTimer(this);
+    _nameTimer->setSingleShot(true);
+    _nameTimer->setInterval(NAME_DELAY_MS);
+    connect(_nameTimer, &QTimer::timeout, this, &MakeTalkingHeadDialog::checkName);
+    _playTimer = new QTimer(this);
+    _playTimer->setInterval(TICK_MS);
+    connect(_playTimer, &QTimer::timeout, this, &MakeTalkingHeadDialog::tickPlaying);
+    updateButtons();
+}
+
+MakeTalkingHeadDialog::~MakeTalkingHeadDialog() {
+    sound::stop();
+}
+
+void MakeTalkingHeadDialog::setupUI() {
+    auto* main = new QVBoxLayout(this);
+    main->setContentsMargins(SPACING_LOOSE, SPACING_LOOSE, SPACING_LOOSE, SPACING_LOOSE);
+    main->setSpacing(SPACING_LOOSE);
+
+    auto* modelRow = new QHBoxLayout();
+    modelRow->addWidget(new QLabel("Model:"));
+    _modelEdit = new QLineEdit();
+    _modelEdit->setReadOnly(true);
+    _modelEdit->setPlaceholderText("A head or a bust, facing you: .glb, .gltf, .fbx, .obj, .dae or .blend");
+    modelRow->addWidget(_modelEdit, 1);
+    _chooseButton = new QPushButton("Choose...");
+    connect(_chooseButton, &QPushButton::clicked, this, &MakeTalkingHeadDialog::chooseModel);
+    modelRow->addWidget(_chooseButton);
+    _turnButton = new QPushButton("Turn It");
+    _turnButton->setObjectName("turnButton");
+    _turnButton->setToolTip("Read it again turned a quarter round, for a model that does not face you in the views");
+    connect(_turnButton, &QPushButton::clicked, this, [this]() { loadModelTurned(_modelPath, (_turn + 90) % 360); });
+    modelRow->addWidget(_turnButton);
+    main->addLayout(modelRow);
+
+    auto* panes = new QHBoxLayout();
+    panes->setSpacing(SPACING_LOOSE);
+    auto* modelBox = new QGroupBox("The head");
+    auto* modelLayout = new QVBoxLayout(modelBox);
+    _tabs = new QTabWidget();
+    _tabs->setObjectName("headTabs");
+
+    auto* faceTab = new QWidget();
+    auto* faceLayout = new QVBoxLayout(faceTab);
+    _points = new JointMarksWidget();
+    _points->setObjectName("facePoints");
+    _points->setFixedSize(MARKS_W, MARKS_H);
+    faceLayout->addWidget(_points);
+    auto* pointRow = new QHBoxLayout();
+    _mirrorCheck = new QCheckBox("Left and right together");
+    _mirrorCheck->setObjectName("mirrorCheck");
+    _mirrorCheck->setChecked(true);
+    _mirrorCheck->setToolTip("Moving a point on one side moves its twin on the other as its mirror image");
+    pointRow->addWidget(_mirrorCheck);
+    _resetButton = new QPushButton("Back to the Guess");
+    _resetButton->setObjectName("resetPointsButton");
+    pointRow->addWidget(_resetButton);
+    _pointLabel = new QLabel();
+    pointRow->addWidget(_pointLabel, 1);
+    faceLayout->addLayout(pointRow);
+    auto* hint = new QLabel("The head from the front and from its right side. Each dot is a point the face is rigged "
+                            "from: its pupils, the corners and tops of its eyes, brows, cheeks, the bottom of its "
+                            "nose, its lips and mouth corners, chin and crown (red: its left, blue: its right). "
+                            "<b>Drag a dot</b> to where that point is, then press Test. The jaw's hinge and the "
+                            "neck's pivot are set in the side view. <b>Turn the mouse wheel</b> over a view to zoom "
+                            "in; drag an empty spot to move about, double-click one to see it whole.");
+    hint->setWordWrap(true);
+    hint->setMaximumWidth(MARKS_W);
+    faceLayout->addWidget(hint);
+    faceLayout->addStretch();
+    connect(_points, &JointMarksWidget::jointsEdited, this, &MakeTalkingHeadDialog::pointsMoved);
+    connect(_points, &JointMarksWidget::hovered, _pointLabel, &QLabel::setText);
+    connect(_mirrorCheck, &QCheckBox::toggled, _points, &JointMarksWidget::setMirror);
+    connect(_resetButton, &QPushButton::clicked, this, [this]() {
+        _points->setJoints(_guess);
+        pointsMoved();
+    });
+    _tabs->addTab(faceTab, "Face");
+
+    auto* voiceTab = new QWidget();
+    auto* voiceLayout = new QVBoxLayout(voiceTab);
+    _lineTable = new QTableWidget(0, 4);
+    _lineTable->setObjectName("lineTable");
+    _lineTable->setHorizontalHeaderLabels({ "Line", "Recording", "Words", "Sound" });
+    _lineTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    _lineTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    _lineTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    _lineTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    _lineTable->setMinimumHeight(MARKS_H - 40);
+    voiceLayout->addWidget(_lineTable, 1);
+    auto* lineRow = new QHBoxLayout();
+    _addLineButton = new QPushButton("Add Line...");
+    _addLineButton->setObjectName("addLineButton");
+    _addLineButton->setToolTip("A recording of one line (.wav; .mp3, .ogg and the rest where ffmpeg is installed), "
+                               "and the words it says");
+    connect(_addLineButton, &QPushButton::clicked, this, &MakeTalkingHeadDialog::chooseLine);
+    _removeLineButton = new QPushButton("Remove");
+    _removeLineButton->setObjectName("removeLineButton");
+    connect(_removeLineButton, &QPushButton::clicked, this, &MakeTalkingHeadDialog::removeLine);
+    _playButton = new QPushButton("Play");
+    _playButton->setObjectName("playButton");
+    _playButton->setToolTip("The line on the head's mouths, as the game plays it, with its sound");
+    connect(_playButton, &QPushButton::clicked, this, &MakeTalkingHeadDialog::playLine);
+    lineRow->addWidget(_addLineButton);
+    lineRow->addWidget(_removeLineButton);
+    lineRow->addWidget(_playButton);
+    lineRow->addStretch();
+    voiceLayout->addLayout(lineRow);
+    auto* voiceHint = new QLabel("Each line is made the game's speech (22050 Hz, one level) and given its lip-sync, "
+                                 "read from the sound and its words by Rhubarb Lip Sync. In a dialogue's .msg, a "
+                                 "line plays its sound when it names it in its middle field: "
+                                 "<code>{100}{name}{What it says.}</code>");
+    voiceHint->setWordWrap(true);
+    voiceHint->setMaximumWidth(MARKS_W);
+    voiceLayout->addWidget(voiceHint);
+    connect(_lineTable, &QTableWidget::itemSelectionChanged, this, &MakeTalkingHeadDialog::updateButtons);
+    connect(_lineTable, &QTableWidget::cellDoubleClicked, this, [this]() { playLine(); });
+    _tabs->addTab(voiceTab, "Voice");
+    modelLayout->addWidget(_tabs);
+    panes->addWidget(modelBox);
+
+    auto* testBox = new QGroupBox("Test: the head as the dialogue window shows it");
+    auto* testLayout = new QVBoxLayout(testBox);
+    _headLabel = new QLabel("Test shows the head here: its blinks, glances, nods and changes of mood, as the game "
+                            "plays them. Play shows a line on its mouths.");
+    _headLabel->setObjectName("headLabel");
+    _headLabel->setAlignment(Qt::AlignCenter);
+    _headLabel->setWordWrap(true);
+    _headLabel->setMinimumSize(HEAD_W, HEAD_H);
+    _headLabel->setStyleSheet("QLabel { background: #141210; color: #ddd; }");
+    testLayout->addWidget(_headLabel);
+    testLayout->addStretch();
+    panes->addWidget(testBox, 1);
+    main->addLayout(panes, 1);
+
+    auto* form = new QFormLayout();
+    auto* nameRow = new QHBoxLayout();
+    _nameEdit = new QLineEdit();
+    _nameEdit->setObjectName("headNameEdit");
+    _nameEdit->setMaxLength(5);
+    _nameEdit->setValidator(new QRegularExpressionValidator(QRegularExpression("[a-z][a-z0-9]{0,4}"), _nameEdit));
+    _nameEdit->setPlaceholderText("5 letters");
+    _nameEdit->setMaximumWidth(90);
+    _nameEdit->setToolTip("The head's name: five letters or numbers, as the game's are (mrcus, elder). Its files are "
+                          "this and two or three letters (mrcusnp.frm), and its lines are in sound\\speech\\<name>.");
+    nameRow->addWidget(_nameEdit);
+    _teethCheck = new QCheckBox("Teeth behind the lips");
+    _teethCheck->setObjectName("teethCheck");
+    _teethCheck->setChecked(true);
+    _teethCheck->setToolTip("A row of teeth is made behind the lips, which show on the open sounds. Leave it off for "
+                            "a model whose mouth has teeth of its own.");
+    nameRow->addWidget(_teethCheck);
+    _testButton = new QPushButton("Test");
+    _testButton->setObjectName("testButton");
+    _testButton->setToolTip("Rig the face from its points and render every frame the game needs (about three "
+                            "minutes): see it before Make Talking Head puts it in the mod");
+    connect(_testButton, &QPushButton::clicked, this, &MakeTalkingHeadDialog::runTest);
+    nameRow->addWidget(_testButton);
+    nameRow->addStretch();
+    form->addRow("Head name:", nameRow);
+    _problemLabel = new QLabel();
+    _problemLabel->setStyleSheet(ui::theme::styles::statusError());
+    _problemLabel->setWordWrap(true);
+    form->addRow(QString(), _problemLabel);
+    main->addLayout(form);
+
+    _infoLabel = new QLabel();
+    _infoLabel->setObjectName("infoLabel");
+    _infoLabel->setWordWrap(true);
+    main->addWidget(_infoLabel);
+    auto* note = new QLabel("Make Talking Head puts the head's 16 files and its lines into your mod. Tools > Apply "
+                            "New Art puts them in the game; a script shows the head with start_gdialog(), by the "
+                            "number it is given.");
+    note->setWordWrap(true);
+    main->addWidget(note);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+    _makeButton = buttons->addButton("Make Talking Head", QDialogButtonBox::ActionRole);
+    _makeButton->setObjectName("makeButton");
+    connect(_makeButton, &QPushButton::clicked, this, &MakeTalkingHeadDialog::make);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    main->addWidget(buttons);
+
+    connect(_nameEdit, &QLineEdit::textEdited, this, [this]() {
+        _nameEdited = !_nameEdit->text().isEmpty();
+        scheduleNameCheck();
+    });
+    connect(_teethCheck, &QCheckBox::toggled, this, [this]() { settingsChanged(); });
+    resize(1240, 820);
+}
+
+// ---------------------------------------------------------------- state
+
+void MakeTalkingHeadDialog::setBusy(const QString& text) {
+    _busy = true;
+    setInfo(text);
+    updateButtons();
+}
+
+void MakeTalkingHeadDialog::setInfo(const QString& text, bool error) {
+    _infoLabel->setStyleSheet(error ? ui::theme::styles::statusError() : ui::theme::styles::statusInfo());
+    _infoLabel->setText(text);
+}
+
+void MakeTalkingHeadDialog::settingsChanged() {
+    ++_settingsSerial;
+    _testOk = false;
+    updateButtons();
+}
+
+QString MakeTalkingHeadDialog::headName() const {
+    return _nameEdit->text().trimmed().toLower();
+}
+
+void MakeTalkingHeadDialog::updateButtons() {
+    const bool loaded = !_work.isEmpty();
+    _chooseButton->setEnabled(!_busy);
+    _turnButton->setEnabled(!_busy && !_modelPath.isEmpty());
+    _testButton->setEnabled(!_busy && loaded);
+    _points->setEnabled(loaded);
+    _resetButton->setEnabled(_pointsMoved && loaded);
+    _addLineButton->setEnabled(loaded);
+    const int row = _lineTable->currentRow();
+    _removeLineButton->setEnabled(row >= 0 && row < lineCount() && !_lines[row].busy);
+    _playButton->setEnabled(row >= 0 && row < lineCount() && _lines[row].made);
+    const bool linesBusy = std::any_of(_lines.begin(), _lines.end(), [](const Line& l) { return l.busy; });
+    _makeButton->setEnabled(!_busy && _testOk && _nameOk && !linesBusy);
+    QString why;
+    if (loaded && !_busy) {
+        if (!_testOk) {
+            why = "Still needed: a Test of the face as it is now";
+        } else if (!_nameOk) {
+            why = "Still needed: a free head name";
+        } else if (linesBusy) {
+            why = "Still needed: the lines' sound, being made";
+        }
+    }
+    _makeButton->setToolTip(why);
+}
+
+// ---------------------------------------------------------------- the model and its points
+
+void MakeTalkingHeadDialog::chooseModel() {
+    const QString path = QtDialogs::openFile(this, "Choose a 3D Model of a Head",
+        "3D models (*.glb *.gltf *.fbx *.obj *.dae *.blend);;All Files (*.*)");
+    if (!path.isEmpty()) {
+        loadModel(path);
+    }
+}
+
+void MakeTalkingHeadDialog::loadModel(const QString& path) {
+    loadModelTurned(path, 0);
+}
+
+void MakeTalkingHeadDialog::loadModelTurned(const QString& path, int turn) {
+    if (_busy || path.isEmpty()) {
+        return;
+    }
+    stopPlaying();
+    _modelPath = path;
+    _turn = turn;
+    _work.clear();
+    _testOk = false;
+    _pointsMoved = false;
+    _guess.clear();
+    _points->clear();
+    _modelEdit->setText(QDir::toNativeSeparators(path));
+    if (!_nameEdited) {
+        _nameEdit->clear();
+    }
+    setBusy(turn ? QString("Reading the model turned %1 degrees...").arg(turn)
+                 : QString("Reading the model and guessing its face's points..."));
+    _runner->run({ "head-load", path, "--turn", QString::number(turn) },
+        [this](const ModToolResult& result) { showLoaded(result); });
+}
+
+void MakeTalkingHeadDialog::showLoaded(const ModToolResult& result) {
+    _busy = false;
+    if (!result.ok) {
+        setInfo("Not read.\n" + result.error, true);
+        updateButtons();
+        return;
+    }
+    _work = result.json.value("work").toString();
+    const QJsonObject view = result.json.value("view").toObject();
+    const auto point = [](const QJsonValue& v) {
+        const QJsonArray a = v.toArray();
+        return QVector3D(static_cast<float>(a.at(0).toDouble()), static_cast<float>(a.at(1).toDouble()),
+            static_cast<float>(a.at(2).toDouble()));
+    };
+    JointMarksWidget::View frame;
+    frame.size = view.value("size").toDouble();
+    frame.scale = view.value("scale").toDouble();
+    frame.centre = QVector3D(static_cast<float>(view.value("cx").toDouble()),
+        static_cast<float>(view.value("cy").toDouble()), static_cast<float>(view.value("cz").toDouble()));
+    frame.lo = point(view.value("lo"));
+    frame.hi = point(view.value("hi"));
+    _guess.clear();
+    const QJsonObject joints = result.json.value("joints").toObject();
+    for (auto it = joints.constBegin(); it != joints.constEnd(); ++it) {
+        _guess.insert(it.key(), point(it.value()));
+    }
+    QList<QPair<QString, QString>> bones;
+    for (const auto& bone : result.json.value("bones").toArray()) {
+        bones.append({ bone.toArray().at(0).toString(), bone.toArray().at(1).toString() });
+    }
+    QHash<QString, QString> labels;
+    const QJsonObject names = result.json.value("labels").toObject();
+    for (auto it = names.constBegin(); it != names.constEnd(); ++it) {
+        labels.insert(it.key(), it.value().toString());
+    }
+    _points->setBones(bones);
+    _points->setLabels(labels);
+    _points->setModel(QImage(result.json.value("front").toString()), QImage(result.json.value("side").toString()), frame);
+    _points->setJoints(_guess);
+    // a face is mirrored across its own middle: where the model's pupils' midpoint is
+    if (_guess.contains("L Pupil") && _guess.contains("R Pupil")) {
+        _points->setMirrorAxis((_guess.value("L Pupil").x() + _guess.value("R Pupil").x()) / 2.0);
+    }
+    _tabs->setCurrentIndex(0);
+    setInfo("Read. The face's points are a guess from its shape: check them, then the Test comes by itself.");
+    if (_nameEdit->text().isEmpty()) {
+        scheduleNameCheck();
+    }
+    updateButtons();
+    runTest();
+}
+
+void MakeTalkingHeadDialog::pointsMoved() {
+    _pointsMoved = true;
+    settingsChanged();
+    setInfo(_busy ? "A point was moved. The Test being made now is of the points as they were: when it is done, "
+                    "press Test again."
+                  : "A point was moved: press Test to rig the face from the points as they are now.");
+}
+
+QString MakeTalkingHeadDialog::pointsFile() const {
+    return QDir::toNativeSeparators(QDir(_work).filePath("points_moved.json"));
+}
+
+bool MakeTalkingHeadDialog::writePoints() {
+    QJsonObject out;
+    const auto& joints = _points->joints();
+    for (auto it = joints.constBegin(); it != joints.constEnd(); ++it) {
+        out.insert(it.key(), QJsonArray{ it.value().x(), it.value().y(), it.value().z() });
+    }
+    QSaveFile file(pointsFile());
+    return file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(out).toJson()) > 0 && file.commit();
+}
+
+// ---------------------------------------------------------------- Test
+
+QStringList MakeTalkingHeadDialog::testArguments() const {
+    // the files are named for the test: a name not yet checked is the test's own
+    const QString name = QRegularExpression("^[a-z][a-z0-9]{4}$").match(headName()).hasMatch() ? headName() : "thtst";
+    QStringList args{ _work, "--name", name };
+    if (_pointsMoved) {
+        args << "--points" << pointsFile();
+    }
+    if (!_teethCheck->isChecked()) {
+        args << "--no-teeth";
+    }
+    return args;
+}
+
+void MakeTalkingHeadDialog::runTest() {
+    if (_busy || _work.isEmpty()) {
+        return;
+    }
+    if (_pointsMoved && !writePoints()) {
+        setInfo("The points could not be saved to " + pointsFile(), true);
+        return;
+    }
+    stopPlaying();
+    _testSerial = _settingsSerial;
+    _testing = true;
+    setBusy("Testing: the face rigged from its points and every frame rendered (about three minutes). The dots "
+            "can be moved meanwhile, and lines added.");
+    _runner->run(QStringList{ "head-test" } + testArguments(), [this](const ModToolResult& result) { showTest(result); });
+}
+
+void MakeTalkingHeadDialog::showTest(const ModToolResult& result) {
+    _busy = false;
+    _testing = false;
+    if (!result.ok) {
+        _testOk = false;
+        setInfo("No Test.\n" + result.error, true);
+        updateButtons();
+        return;
+    }
+    _testName = result.json.value("name").toString();
+    _rest = QImage(result.json.value("rest").toString());
+    _mouths.clear();
+    for (const auto& m : result.json.value("mouths").toArray()) {
+        _mouths.append(QImage(m.toString()));
+    }
+    showMovie(result.json.value("preview").toString());
+    _testOk = _testSerial == _settingsSerial;
+    setInfo(_testOk ? QString("The Test is the head as the game will show it. Add its lines in the Voice tab, then "
+                              "Make Talking Head.")
+                    : QString("This Test is of the points or the teeth as they were when it was asked for: press "
+                              "Test to see them as they are now."));
+    updateButtons();
+}
+
+void MakeTalkingHeadDialog::showMovie(const QString& gif) {
+    // read whole and played from memory: a file a movie plays from stays open, and the next Test clears it away
+    stopMovie();
+    QFile file(gif);
+    if (file.open(QIODevice::ReadOnly)) {
+        _movieBytes = file.readAll();
+    }
+    if (_movieBytes.isEmpty()) {
+        return;
+    }
+    _movieBuffer = new QBuffer(&_movieBytes, this);
+    _movieBuffer->open(QIODevice::ReadOnly);
+    _movie = new QMovie(_movieBuffer, "gif", this);
+    if (_movie->isValid()) {
+        const QImage first = QImage::fromData(_movieBytes, "gif");
+        if (!first.isNull()) {
+            _movie->setScaledSize(first.size().scaled(HEAD_W, HEAD_H, Qt::KeepAspectRatio));
+        }
+        _headLabel->setWordWrap(false);
+        _headLabel->setText(QString());
+        _headLabel->setMovie(_movie);
+        _movie->start();
+    }
+}
+
+void MakeTalkingHeadDialog::stopMovie() {
+    _headLabel->setMovie(nullptr);
+    delete _movie;
+    _movie = nullptr;
+    delete _movieBuffer;
+    _movieBuffer = nullptr;
+    _movieBytes.clear();
+}
+
+// ---------------------------------------------------------------- the voice
+
+QString MakeTalkingHeadDialog::nextStem() const {
+    const QString base = headName().isEmpty() ? QString("line") : headName();
+    for (int n = 1; n < 1000; ++n) {
+        const QString stem = (base + QString::number(n)).left(8);
+        if (std::none_of(_lines.begin(), _lines.end(), [&](const Line& l) { return l.stem == stem; })) {
+            return stem;
+        }
+    }
+    return base.left(5) + "999";
+}
+
+void MakeTalkingHeadDialog::chooseLine() {
+    const QString sound = QtDialogs::openFile(this, "Choose a Recording of One Line",
+        "Recordings (*.wav *.mp3 *.ogg *.flac *.m4a);;All Files (*.*)");
+    if (sound.isEmpty()) {
+        return;
+    }
+    const QString words = QtDialogs::getString(this, "The Line's Words",
+        "What it says (the lip-sync reads the words by it; leave it empty to go by the sound alone):");
+    addLine(sound, words);
+}
+
+void MakeTalkingHeadDialog::addLine(const QString& sound, const QString& words) {
+    if (_work.isEmpty()) {
+        return;
+    }
+    Line line;
+    line.stem = nextStem();
+    line.sound = sound;
+    line.words = words.trimmed();
+    _lines.append(line);
+    refreshLines();
+    _lineTable->selectRow(lineCount() - 1);
+    _tabs->setCurrentIndex(1);
+    makeLine(lineCount() - 1);
+}
+
+void MakeTalkingHeadDialog::makeLine(int row) {
+    Line& line = _lines[row];
+    line.busy = true;
+    line.problem.clear();
+    refreshLines();
+    updateButtons();
+    const QString stem = line.stem;
+    _runner->run({ "head-voice", _work, "--stem", stem, "--sound", line.sound, "--words", line.words },
+        [this, stem](const ModToolResult& result) {
+            const auto it = std::find_if(_lines.begin(), _lines.end(), [&](const Line& l) { return l.stem == stem; });
+            if (it == _lines.end()) {
+                return; // removed meanwhile
+            }
+            it->busy = false;
+            it->made = result.ok;
+            if (!result.ok) {
+                it->problem = result.error.section('\n', -1).trimmed();
+            } else {
+                it->wav = result.json.value("wav").toString();
+                it->seconds = result.json.value("seconds").toDouble();
+                it->mouths.clear();
+                for (const auto& cue : result.json.value("mouths").toArray()) {
+                    it->mouths.append({ cue.toArray().at(0).toInt(), cue.toArray().at(1).toInt() });
+                }
+            }
+            refreshLines();
+            updateButtons();
+        });
+}
+
+void MakeTalkingHeadDialog::removeLine() {
+    const int row = _lineTable->currentRow();
+    if (row < 0 || row >= lineCount() || _lines[row].busy) {
+        return;
+    }
+    if (row == _playRow) {
+        stopPlaying();
+    }
+    _lines.removeAt(row);
+    refreshLines();
+    updateButtons();
+}
+
+void MakeTalkingHeadDialog::refreshLines() {
+    const int keep = _lineTable->currentRow();
+    _lineTable->setRowCount(lineCount());
+    for (int r = 0; r < lineCount(); ++r) {
+        const Line& l = _lines[r];
+        const QString state = l.busy ? QString("making...")
+            : l.made                 ? QString("%1 s").arg(l.seconds, 0, 'f', 1)
+            : l.problem.isEmpty()    ? QString()
+                                     : "not made: " + l.problem;
+        const QStringList cells{ l.stem, QFileInfo(l.sound).fileName(), l.words, state };
+        for (int c = 0; c < cells.size(); ++c) {
+            auto* item = _lineTable->item(r, c);
+            if (!item) {
+                item = new QTableWidgetItem();
+                _lineTable->setItem(r, c, item);
+            }
+            item->setText(cells[c]);
+            item->setToolTip(c == 3 && !l.problem.isEmpty() ? l.problem : cells[c]);
+        }
+    }
+    if (keep >= 0 && keep < lineCount()) {
+        _lineTable->selectRow(keep);
+    }
+}
+
+bool MakeTalkingHeadDialog::lineMade(int row) const {
+    return row >= 0 && row < lineCount() && _lines[row].made;
+}
+
+int MakeTalkingHeadDialog::mouthAt(int row, int ms) const {
+    if (!lineMade(row)) {
+        return -1;
+    }
+    // the last cue at or before the moment (lips.cc: the marker the sound's position has passed)
+    int frame = 0;
+    for (const auto& [at, mouth] : _lines[row].mouths) {
+        if (at > ms) {
+            break;
+        }
+        frame = mouth;
+    }
+    return frame;
+}
+
+void MakeTalkingHeadDialog::playLine() {
+    const int row = _lineTable->currentRow();
+    if (!lineMade(row)) {
+        return;
+    }
+    stopPlaying();
+    stopMovie();
+    _playRow = row;
+    sound::play(_lines[row].wav);
+    _playClock.start();
+    _playTimer->start();
+    tickPlaying();
+}
+
+void MakeTalkingHeadDialog::tickPlaying() {
+    if (_playRow < 0 || _playRow >= lineCount()) {
+        stopPlaying();
+        return;
+    }
+    const int ms = static_cast<int>(_playClock.elapsed());
+    if (ms > static_cast<int>(_lines[_playRow].seconds * 1000) + 150) {
+        stopPlaying();
+        if (!_rest.isNull()) {
+            _headLabel->setPixmap(headPixmap(_rest));
+        }
+        return;
+    }
+    const int frame = mouthAt(_playRow, ms);
+    if (frame >= 0 && frame < _mouths.size() && !_mouths[frame].isNull()) {
+        _headLabel->setWordWrap(false);
+        _headLabel->setPixmap(headPixmap(_mouths[frame]));
+    } else if (_mouths.isEmpty()) {
+        _headLabel->setText("Test the head to see its mouths: the sound plays meanwhile.");
+    }
+}
+
+void MakeTalkingHeadDialog::stopPlaying() {
+    if (_playRow >= 0) {
+        sound::stop();
+    }
+    _playTimer->stop();
+    _playRow = -1;
+}
+
+// ---------------------------------------------------------------- the name, and Make
+
+void MakeTalkingHeadDialog::scheduleNameCheck() {
+    _nameOk = false;
+    updateButtons();
+    _nameTimer->start();
+}
+
+void MakeTalkingHeadDialog::checkName() {
+    const QString words = QFileInfo(_modelPath).completeBaseName();
+    _runner->run({ "head-name", "--name", headName(), "--words", words }, [this](const ModToolResult& result) {
+        if (!result.ok) {
+            _problemLabel->setText(result.error);
+            _nameOk = false;
+            updateButtons();
+            return;
+        }
+        if (_nameEdit->text().isEmpty()) {
+            _nameEdit->setText(result.json.value("name").toString());
+        }
+        const QString problem = result.json.value("problem").toString();
+        _problemLabel->setText(problem);
+        _nameOk = problem.isEmpty() && result.json.value("name").toString() == headName();
+        updateButtons();
+    });
+}
+
+QStringList MakeTalkingHeadDialog::makeArguments() const {
+    QStringList args{ _work, "--test-name", _testName, "--name", headName(), "--source", _modelPath, "--lines" };
+    for (const Line& l : _lines) {
+        if (l.made) {
+            args << l.stem;
+        }
+    }
+    return args;
+}
+
+void MakeTalkingHeadDialog::make() {
+    if (!_makeButton->isEnabled()) {
+        return;
+    }
+    stopPlaying();
+    setBusy("Putting the head into your mod...");
+    _runner->run(QStringList{ "head-make" } + makeArguments(), [this](const ModToolResult& result) {
+        _busy = false;
+        if (!result.ok) {
+            setInfo("Not made.\n" + result.error, true);
+            updateButtons();
+            return;
+        }
+        ++_made;
+        const int lines = static_cast<int>(result.json.value("lines").toArray().size());
+        _infoLabel->setStyleSheet(ui::theme::styles::statusSuccess());
+        _infoLabel->setText(QString("%1 is in your mod: head number %2%3. Tools > Apply New Art puts it in the game.")
+                .arg(result.json.value("name").toString())
+                .arg(result.json.value("index").toInt())
+                .arg(lines ? QString(", with %1 voiced line(s) in sound\\speech\\%2")
+                                 .arg(lines)
+                                 .arg(result.json.value("name").toString())
+                           : QString()));
+        _nameEdited = false;
+        scheduleNameCheck(); // the name is taken now
+        updateButtons();
+    });
+}
+
+} // namespace geck

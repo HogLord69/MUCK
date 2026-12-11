@@ -522,8 +522,8 @@ namespace ui {
             constexpr int SMALL_WIDTH = 400;
             constexpr int SMALL_HEIGHT = 300;
             // About dialog
-            constexpr int ABOUT_WIDTH = 400;
-            constexpr int ABOUT_HEIGHT = 200;
+            constexpr int ABOUT_WIDTH = 480;
+            constexpr int ABOUT_HEIGHT = 260;
             // Loading widget
             constexpr int LOADING_WIDTH = 400;
             constexpr int LOADING_HEIGHT = 150;

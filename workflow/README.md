@@ -20,7 +20,7 @@ python foc.py
 |---|---|
 | **Windows 10 or 11** | gecko and the game are Windows programs |
 | **Fallout 2** (GOG or Steam) | your own copy. Nothing from the game is in this repo |
-| **gecko** | the zip from [Releases](https://github.com/HogLord69/gecko/releases/latest). Unzip it into a new folder |
+| **gecko** | the zip from [Releases](https://github.com/HogLord69/MUCK/releases/latest). Unzip it into a new folder |
 | **Python 3.10+** | comes in the zip, with the packages the tools need (gecko's `python` folder). Building gecko yourself: [python.org](https://www.python.org/downloads/), tick "Add python.exe to PATH" |
 
 **Optional:** the [Restoration Project Unofficial](https://github.com/BGforgeNet/Fallout2_Restoration_Project)
@@ -38,7 +38,7 @@ Game list (object palette) and in **File > Browse Maps**, and gets a launcher in
 ## Set up (once)
 
 1. Get it. The easiest way is the zip from
-   [Releases](https://github.com/HogLord69/gecko/releases/latest): gecko, its own Python, the
+   [Releases](https://github.com/HogLord69/MUCK/releases/latest): gecko, its own Python, the
    stamps and this `workflow` folder in one download. Unzip it into a new folder. (Or clone
    this repo, if you build gecko yourself.)
 2. Run `gecko.exe` and give it your Fallout 2 folder when Preferences asks. The first time

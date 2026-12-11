@@ -371,7 +371,7 @@ void MapBrowserDialog::setGames(const QList<Game>& others, const QString& curren
         const QString label = _gameCombo->currentText();
         setWindowTitle("Browse Maps: " + label);
         _gameNote->setText(QString("%1's maps, drawn with its own data. They can't be opened here: their object "
-                                   "numbers mean other pieces in your game. To work on one, start gecko on %1 with "
+                                   "numbers mean other pieces in your game. To work on one, start M.U.C.K. on %1 with "
                                    "the map workflow (python foc.py browse, in the workflow folder).")
                                .arg(label));
         _gameNote->setVisible(true);
