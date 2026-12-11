@@ -44,6 +44,7 @@
 #include "ui/dialogs/MakeTilesDialog.h"
 #include "ui/dialogs/TownLabelDialog.h"
 #include "ui/dialogs/MakeCritterDialog.h"
+#include "ui/dialogs/MakeTalkingHeadDialog.h"
 #include "ui/assets/ModAssetAction.h"
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/theme/ThemeManager.h"
@@ -813,6 +814,8 @@ void MainWindow::setupMenuBar() {
         QKeySequence(), "Turn a top-down picture of a surface into new floor or roof tiles, and a stamp that lays a patch");
     addMenuAction(_toolsMenu, QString(), "Make &Critter from 3D Model...", &MainWindow::showMakeCritterDialog,
         QKeySequence(), "Turn a 3D model of a person into a critter with every animation, on the mod's 3D rigging");
+    addMenuAction(_toolsMenu, QString(), "Make Talking &Head from 3D Model...", &MainWindow::showMakeTalkingHeadDialog,
+        QKeySequence(), "Turn a 3D model of a head into a talking head with its moods and mouths, and give it voiced lines");
     addMenuAction(_toolsMenu, QString(), "Make &World Map from Picture...", &MainWindow::showMapMaker,
         QKeySequence(),
         "Open the Fallout Map Maker: a picture of a map painted as a Fallout world map, with towns, craters and "
@@ -3261,6 +3264,26 @@ void MainWindow::showMakeCritterDialog() {
         showStatusMessage(QString("%1 critter(s) building in their own window. When it says FINISHED, Tools > Apply "
                                   "New Art puts them in the game.")
                               .arg(dialog.crittersStarted()));
+    }
+}
+
+void MainWindow::showMakeTalkingHeadDialog() {
+    auto runner = makeModToolsRunner();
+    if (!runner) {
+        return;
+    }
+    const ModToolResult info = runWithWaitCursor(*runner, { "critter-info" }); // the same 3D kit
+    if (!info.ok || !info.json.value("available").toBool()) {
+        QtDialogs::showWarning(this, "Make Talking Head from 3D Model",
+            info.ok ? info.json.value("problem").toString().replace("Make Critter", "Make Talking Head")
+                    : "The mod tools didn't answer:\n\n" + info.error);
+        return;
+    }
+    MakeTalkingHeadDialog dialog(runner.get(), this);
+    dialog.exec();
+    if (dialog.headsMade() > 0) {
+        showStatusMessage(QString("%1 talking head(s) in your mod. Tools > Apply New Art puts them in the game.")
+                              .arg(dialog.headsMade()));
     }
 }
 

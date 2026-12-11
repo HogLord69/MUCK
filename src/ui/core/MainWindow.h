@@ -189,6 +189,7 @@ private slots:
     void showCutBuildingDialog();
     void showMakeTilesDialog();
     void showMakeCritterDialog();
+    void showMakeTalkingHeadDialog();
     void showMapMaker();
     void showTownLabelDialog();
     /// Says once a session for each map when it uses art the game doesn't have (scanMapCompleteness).

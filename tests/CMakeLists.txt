@@ -135,6 +135,7 @@ add_executable(qt_tests
     qt/test_brush_tools.cpp
     qt/test_erase_tiles.cpp
     qt/test_make_critter_dialog.cpp
+    qt/test_make_talking_head_dialog.cpp
     qt/test_guarded_application.cpp
     qt/test_plugin_ui_registration.cpp
     # hintForContext is the pure status-bar key-hint provider (lives in gecko_app).
