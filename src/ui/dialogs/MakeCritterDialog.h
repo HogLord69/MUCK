@@ -97,7 +97,9 @@ private:
     QPushButton* _resetButton = nullptr;
     QLabel* _sheetLabel = nullptr;
     QLabel* _walkLabel = nullptr;
-    QComboBox* _sexCombo = nullptr;
+    QComboBox* _kindCombo = nullptr;
+    bool _heightEdited = false;  ///< the height was set by hand: a new kind leaves it
+    bool _settingHeight = false; ///< the height is being set by the dialog
     QSpinBox* _heightSpin = nullptr;
     QSpinBox* _colourSpin = nullptr;
     QSpinBox* _shouldersSpin = nullptr;

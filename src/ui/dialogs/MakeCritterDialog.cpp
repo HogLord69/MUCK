@@ -14,6 +14,7 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QHash>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -156,20 +157,27 @@ void MakeCritterDialog::setupUI() {
     form->setSpacing(SPACING_NORMAL);
 
     auto* lookRow = new QHBoxLayout();
-    _sexCombo = new QComboBox();
-    _sexCombo->setObjectName("sexCombo");
-    _sexCombo->addItem("A man", "m");
-    _sexCombo->addItem("A woman", "f");
-    _sexCombo->setToolTip("Whose moves and timing it gets: Fallout 2's man's or woman's");
-    lookRow->addWidget(_sexCombo);
+    _kindCombo = new QComboBox();
+    _kindCombo->setObjectName("kindCombo");
+    // the kinds of the mod's kinds.py: each timed to Fallout 2's own sprite of it (its man, its woman, its power armour,
+    // its super mutant) and its head and shoulders held to its own kind's
+    _kindCombo->addItem("A man", "man");
+    _kindCombo->addItem("A woman", "woman");
+    _kindCombo->addItem("Power armour", "power");
+    _kindCombo->addItem("A super mutant", "mutant");
+    _kindCombo->setToolTip("What it is. Its moves and timing are Fallout 2's own man's, woman's, power armour's or "
+                           "super mutant's, and its head and shoulders are held to that kind's: a helmet may be "
+                           "bigger than a head, a super mutant broader than a man. A super mutant has his own "
+                           "weapons only: the sledgehammer, SMG, rifle, flamer, minigun and launcher.");
+    lookRow->addWidget(_kindCombo);
     lookRow->addWidget(new QLabel("Height:"));
     _heightSpin = new QSpinBox();
     _heightSpin->setObjectName("heightSpin");
     _heightSpin->setRange(40, 100);
     _heightSpin->setValue(61);
     _heightSpin->setSuffix(" px");
-    _heightSpin->setToolTip("How tall it stands in the game. Fallout 2's man and woman stand about 61 pixels; "
-                            "a big man in armour 65 to 75.");
+    _heightSpin->setToolTip("How tall it stands in the game. Fallout 2's own: a man or woman about 61 pixels, power "
+                            "armour 72, a super mutant 81. It follows what the critter is until you set it.");
     lookRow->addWidget(_heightSpin);
     lookRow->addWidget(new QLabel("Colours:"));
     _colourSpin = new QSpinBox();
@@ -258,12 +266,23 @@ void MakeCritterDialog::setupUI() {
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     main->addWidget(buttons);
 
-    connect(_sexCombo, &QComboBox::currentIndexChanged, this, [this]() {
+    connect(_kindCombo, &QComboBox::currentIndexChanged, this, [this]() {
         if (!_baseEdited) {
-            _baseEdit->clear(); // a new suggestion: hm... or hf...
+            _baseEdit->clear(); // a new suggestion: hm..., hf..., hp... or ma...
+        }
+        if (!_heightEdited) { // Fallout 2's own height for that kind
+            static const QHash<QString, int> HEIGHT{ { "man", 61 }, { "woman", 61 }, { "power", 72 }, { "mutant", 81 } };
+            _settingHeight = true;
+            _heightSpin->setValue(HEIGHT.value(_kindCombo->currentData().toString(), 61));
+            _settingHeight = false;
         }
         scheduleNameCheck();
         settingsChanged();
+    });
+    connect(_heightSpin, &QSpinBox::valueChanged, this, [this]() {
+        if (!_settingHeight) {
+            _heightEdited = true;
+        }
     });
     for (QSpinBox* spin : { _heightSpin, _colourSpin, _shouldersSpin, _widthSpin }) {
         connect(spin, &QSpinBox::valueChanged, this, [this]() { settingsChanged(); });
@@ -381,8 +400,8 @@ void MakeCritterDialog::showLoaded(const ModToolResult& result) {
 }
 
 QStringList MakeCritterDialog::previewArguments() const {
-    QStringList args{ _work, "--height", QString::number(_heightSpin->value()), "--sex",
-        _sexCombo->currentData().toString(), "--strength", QString::number(_colourSpin->value() / 100.0) };
+    QStringList args{ _work, "--height", QString::number(_heightSpin->value()), "--kind",
+        _kindCombo->currentData().toString(), "--strength", QString::number(_colourSpin->value() / 100.0) };
     // the body's build is the preview's: Make Critter builds the body the last preview put on the rigging
     if (_shouldersSpin->value() != 100) {
         args << "--shoulders" << QString::number(_shouldersSpin->value() / 100.0);
@@ -504,8 +523,8 @@ void MakeCritterDialog::scheduleNameCheck() {
 }
 
 void MakeCritterDialog::checkName() {
-    _runner->run({ "critter-name", "--name", _nameEdit->text().trimmed(), "--base", _baseEdit->text(), "--sex",
-                     _sexCombo->currentData().toString() },
+    _runner->run({ "critter-name", "--name", _nameEdit->text().trimmed(), "--base", _baseEdit->text(), "--kind",
+                     _kindCombo->currentData().toString() },
         [this](const ModToolResult& result) {
             if (!result.ok) {
                 _problemLabel->setText(result.error);
@@ -531,7 +550,7 @@ void MakeCritterDialog::checkName() {
 
 QStringList MakeCritterDialog::makeArguments() const {
     return { _work, _baseEdit->text(), _nameEdit->text().trimmed(), "--height", QString::number(_heightSpin->value()),
-        "--sex", _sexCombo->currentData().toString(), "--strength", QString::number(_colourSpin->value() / 100.0) };
+        "--kind", _kindCombo->currentData().toString(), "--strength", QString::number(_colourSpin->value() / 100.0) };
 }
 
 void MakeCritterDialog::updateButtons() {

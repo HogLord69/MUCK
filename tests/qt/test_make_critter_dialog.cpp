@@ -108,7 +108,7 @@ TEST_CASE("Make Critter reads a model, previews it and asks for a free sprite na
     auto* base = dialog.findChild<QLineEdit*>("baseEdit");
     auto* height = dialog.findChild<QSpinBox*>("heightSpin");
     auto* colour = dialog.findChild<QSpinBox*>("colourSpin");
-    auto* sex = dialog.findChild<QComboBox*>("sexCombo");
+    auto* sex = dialog.findChild<QComboBox*>("kindCombo");
     REQUIRE((make && preview && name && base && height && colour && sex));
     CHECK_FALSE(make->isEnabled());
     CHECK_FALSE(preview->isEnabled()); // nothing read yet
@@ -119,8 +119,8 @@ TEST_CASE("Make Critter reads a model, previews it and asks for a free sprite na
     REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
     CHECK(base->text() == "hmvalt");
     const QString work = QDir::toNativeSeparators(QDir(tmp.path()).filePath("work")); // as the tools say it
-    CHECK(joined(dialog.previewArguments()) == joined(QStringList{ work, "--height", "61", "--sex", "m", "--strength", "1" }));
-    CHECK(joined(dialog.makeArguments()) == joined(QStringList{ work, "hmvalt", "Vault Dweller", "--height", "61", "--sex", "m", "--strength", "1" }));
+    CHECK(joined(dialog.previewArguments()) == joined(QStringList{ work, "--height", "61", "--kind", "man", "--strength", "1" }));
+    CHECK(joined(dialog.makeArguments()) == joined(QStringList{ work, "hmvalt", "Vault Dweller", "--height", "61", "--kind", "man", "--strength", "1" }));
 
     // a new height or colour needs a new preview before Make
     height->setValue(65);
@@ -129,7 +129,7 @@ TEST_CASE("Make Critter reads a model, previews it and asks for a free sprite na
     colour->setValue(50);
     preview->click();
     REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
-    CHECK(joined(dialog.previewArguments()) == joined(QStringList{ work, "--height", "65", "--sex", "m", "--strength", "0.5" }));
+    CHECK(joined(dialog.previewArguments()) == joined(QStringList{ work, "--height", "65", "--kind", "man", "--strength", "0.5" }));
 
     // its build: wider shoulders and a wider body go to the preview, which Make then builds; 100% sends nothing
     auto* shoulders = dialog.findChild<QSpinBox*>("shouldersSpin");
@@ -140,7 +140,7 @@ TEST_CASE("Make Critter reads a model, previews it and asks for a free sprite na
     shoulders->setValue(125);
     CHECK_FALSE(make->isEnabled()); // the body on the rigging is the last preview's
     width->setValue(115);
-    CHECK(joined(dialog.previewArguments()) == joined(QStringList{ work, "--height", "65", "--sex", "m", "--strength", "0.5", "--shoulders", "1.25", "--width", "1.15" }));
+    CHECK(joined(dialog.previewArguments()) == joined(QStringList{ work, "--height", "65", "--kind", "man", "--strength", "0.5", "--shoulders", "1.25", "--width", "1.15" }));
     CHECK_FALSE(dialog.makeArguments().contains("--shoulders"));
     preview->click();
     REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
@@ -169,7 +169,22 @@ TEST_CASE("Make Critter reads a model, previews it and asks for a free sprite na
     sex->setCurrentIndex(1);
     preview->click();
     REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
-    CHECK(joined(dialog.makeArguments().mid(5, 2)) == joined(QStringList{ "--sex", "f" }));
+    CHECK(joined(dialog.makeArguments().mid(5, 2)) == joined(QStringList{ "--kind", "woman" }));
+    CHECK(height->value() == 65); // set by hand: a new kind leaves it
+
+    // power armour and a super mutant: their own kinds, at Fallout 2's heights for them while it is not set by hand
+    {
+        geck::MakeCritterDialog fresh(&runner);
+        auto* kind = fresh.findChild<QComboBox*>("kindCombo");
+        auto* tall = fresh.findChild<QSpinBox*>("heightSpin");
+        REQUIRE((kind && tall));
+        CHECK(kind->count() == 4);
+        kind->setCurrentIndex(kind->findData("power"));
+        CHECK(tall->value() == 72);
+        kind->setCurrentIndex(kind->findData("mutant"));
+        CHECK(tall->value() == 81);
+        CHECK(fresh.makeArguments().contains("mutant"));
+    }
     CHECK(dialog.crittersStarted() == 0); // Make itself opens a window of its own: not pressed here
 
     // the joints are dots that can be dragged: a left joint in the front view, and its twin follows as its mirror
