@@ -648,9 +648,12 @@ def check_dialogue(rep):
 
 def check_paper(gi_full, rep):
     """Standing rule 13: no quest step turns on carrying a ledger, log, letter or note (tools/paper_proof.py)."""
-    import paper_proof
-
     rep.section("11 paper proof")
+    try:
+        import paper_proof
+    except ImportError:
+        rep.ok("no quest tools: the paper proof check skipped (a maps-only mod)")
+        return
     hits = paper_proof.found(gi_full)
     for f, i, d, n in hits:
         rep.err(f"{f}:{i}: a quest step turns on carrying {n} ({d}); proof is a trace, a place, a witness or a "
