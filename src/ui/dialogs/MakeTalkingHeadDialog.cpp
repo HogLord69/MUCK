@@ -125,7 +125,8 @@ void MakeTalkingHeadDialog::setupUI() {
                             "from: its pupils, the corners and tops of its eyes, brows, cheeks, the bottom of its "
                             "nose, its lips and mouth corners, chin and crown (red: its left, blue: its right). "
                             "<b>Drag a dot</b> to where that point is, then press Test. The jaw's hinge and the "
-                            "neck's pivot are set in the side view.");
+                            "neck's pivot are set in the side view. <b>Turn the mouse wheel</b> over a view to zoom "
+                            "in; drag an empty spot to move about, double-click one to see it whole.");
     hint->setWordWrap(true);
     hint->setMaximumWidth(MARKS_W);
     faceLayout->addWidget(hint);
@@ -374,6 +375,10 @@ void MakeTalkingHeadDialog::showLoaded(const ModToolResult& result) {
     _points->setLabels(labels);
     _points->setModel(QImage(result.json.value("front").toString()), QImage(result.json.value("side").toString()), frame);
     _points->setJoints(_guess);
+    // a face is mirrored across its own middle: where the model's pupils' midpoint is
+    if (_guess.contains("L Pupil") && _guess.contains("R Pupil")) {
+        _points->setMirrorAxis((_guess.value("L Pupil").x() + _guess.value("R Pupil").x()) / 2.0);
+    }
     _tabs->setCurrentIndex(0);
     setInfo("Read. The face's points are a guess from its shape: check them, then the Test comes by itself.");
     if (_nameEdit->text().isEmpty()) {

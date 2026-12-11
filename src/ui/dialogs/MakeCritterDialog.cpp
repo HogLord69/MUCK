@@ -125,7 +125,8 @@ void MakeCritterDialog::setupUI() {
     marksLayout->addLayout(jointRow);
     auto* hint = new QLabel("Seen from the front and from its right side. Each dot is a joint the skeleton is fitted "
                             "to (red: its left side, blue: its right). <b>Drag a dot</b> to where the joint really is, "
-                            "in either view, at any time: the Shape tab is fitted to it again, and Test uses it. A "
+                            "in either view, at any time: the Shape tab is fitted to it again, and Test uses it. "
+                            "<b>Turn the mouse wheel</b> over a view to zoom in; drag an empty spot to move about. A "
                             "model with a rig of its own keeps its own weights; one without is bound by where each "
                             "point is.");
     hint->setWordWrap(true);

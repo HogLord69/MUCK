@@ -4,17 +4,20 @@
 #include "ui/dialogs/JointMarksWidget.h"
 #include "ui/dialogs/MakeTalkingHeadDialog.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QDir>
 #include <QFile>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLineF>
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <filesystem>
@@ -129,6 +132,20 @@ TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and m
     REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
     CHECK(QFile::exists(QDir(tmp.path()).filePath("points_seen.json")));
 
+    // the mouse wheel zooms a view about the point under the pointer, that view only
+    using Pane = geck::JointMarksWidget::Pane;
+    const QPointF eye = points->dotAt("R Pupil", Pane::Front);
+    const double apart = QLineF(eye, points->dotAt("Chin", Pane::Front)).length();
+    QWheelEvent wheel(eye, points->mapToGlobal(eye), QPoint(), QPoint(0, 120 * 4), Qt::NoButton, Qt::NoModifier,
+        Qt::NoScrollPhase, false);
+    QApplication::sendEvent(points, &wheel);
+    CHECK(points->zoomOf(Pane::Front) > 2.0);
+    CHECK(points->zoomOf(Pane::Side) == 1.0);
+    CHECK(QLineF(eye, points->dotAt("R Pupil", Pane::Front)).length() < 1.0); // the point under the pointer stays
+    CHECK(QLineF(points->dotAt("R Pupil", Pane::Front), points->dotAt("Chin", Pane::Front)).length() > apart * 2.0);
+    points->resetZoom();
+    CHECK(points->zoomOf(Pane::Front) == 1.0);
+
     // a line from a recording: named for the head, made, and played on its mouths as the engine picks them
     dialog.addLine(QDir(tmp.path()).filePath("line.wav"), "Welcome to the wastes.");
     CHECK(dialog.lineCount() == 1);
@@ -202,6 +219,13 @@ TEST_CASE("Make Talking Head on the mod's own tools, from a model to a voiced li
     REQUIRE(QTest::qWaitFor([&]() { return test->isEnabled(); }, 900000)); // read, then tested
     QTest::qWait(600);                                                     // a few frames of the head
     REQUIRE(dialog.grab().save(QDir(shots).filePath("talking-head.png")));
+    auto* dots = dialog.findChild<geck::JointMarksWidget*>("facePoints");
+    REQUIRE(dots != nullptr);
+    const QPointF mouth = dots->dotAt("Bite", geck::JointMarksWidget::Pane::Front);
+    dots->zoomAt(geck::JointMarksWidget::Pane::Front, mouth, 4.0); // the mouth close up
+    QTest::qWait(200);
+    REQUIRE(dialog.grab().save(QDir(shots).filePath("talking-head-zoom.png")));
+    dots->resetZoom();
     dialog.addLine(sound, qEnvironmentVariable("GECKO_HEAD_WORDS"));
     REQUIRE(QTest::qWaitFor([&]() { return dialog.lineMade(0); }, 300000));
     table->selectRow(0);
