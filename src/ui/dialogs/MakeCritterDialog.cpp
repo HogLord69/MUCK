@@ -1,6 +1,7 @@
 #include "MakeCritterDialog.h"
 
 #include "ui/QtDialogs.h"
+#include "ui/dialogs/BodyViewWidget.h"
 #include "ui/dialogs/JointMarksWidget.h"
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/theme/ThemeManager.h"
@@ -13,6 +14,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QHash>
 #include <QHBoxLayout>
@@ -28,7 +30,9 @@
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
 #include <QScrollArea>
+#include <QSlider>
 #include <QSpinBox>
+#include <QTabWidget>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -42,6 +46,7 @@ namespace {
 
     constexpr int MARKS_W = 560;
     constexpr int MARKS_H = 430;
+    constexpr int BODY_H = 330;
     constexpr int SHEET_W = 600;
     constexpr int NAME_DELAY_MS = 350;
 
@@ -93,8 +98,13 @@ void MakeCritterDialog::setupUI() {
     auto* panes = new QHBoxLayout();
     panes->setSpacing(SPACING_LOOSE);
 
-    auto* marksBox = new QGroupBox("The model and its joints");
-    auto* marksLayout = new QVBoxLayout(marksBox);
+    auto* modelBox = new QGroupBox("The model");
+    auto* modelLayout = new QVBoxLayout(modelBox);
+    _modelTabs = new QTabWidget();
+    _modelTabs->setObjectName("modelTabs");
+    _modelTabs->addTab(makeShapeTab(), "Shape");
+    auto* jointsTab = new QWidget();
+    auto* marksLayout = new QVBoxLayout(jointsTab);
     _joints = new JointMarksWidget();
     _joints->setObjectName("jointMarks");
     _joints->setFixedSize(MARKS_W, MARKS_H);
@@ -115,8 +125,9 @@ void MakeCritterDialog::setupUI() {
     marksLayout->addLayout(jointRow);
     auto* hint = new QLabel("Seen from the front and from its right side. Each dot is a joint the skeleton is fitted "
                             "to (red: its left side, blue: its right). <b>Drag a dot</b> to where the joint really is, "
-                            "in either view, at any time, then press Preview. A model with a rig of its own keeps its "
-                            "own weights; one without is bound by where each point is.");
+                            "in either view, at any time: the Shape tab is fitted to it again, and Test uses it. A "
+                            "model with a rig of its own keeps its own weights; one without is bound by where each "
+                            "point is.");
     hint->setWordWrap(true);
     hint->setMaximumWidth(MARKS_W);
     marksLayout->addWidget(hint);
@@ -128,9 +139,11 @@ void MakeCritterDialog::setupUI() {
         _joints->setJoints(_guess);
         jointsMoved();
     });
-    panes->addWidget(marksBox);
+    _modelTabs->addTab(jointsTab, "Joints");
+    modelLayout->addWidget(_modelTabs);
+    panes->addWidget(modelBox);
 
-    auto* previewBox = new QGroupBox("Preview: Fallout 2's own above, the new critter below");
+    auto* previewBox = new QGroupBox("Test: Fallout 2's own above, the new critter below");
     auto* previewLayout = new QVBoxLayout(previewBox);
     auto* scroll = new QScrollArea();
     scroll->setMinimumSize(SHEET_W + 24, 300);
@@ -138,7 +151,7 @@ void MakeCritterDialog::setupUI() {
     scroll->setStyleSheet(QString("QScrollArea { background: %1; }").arg(PANE_BACKGROUND.name()));
     auto* inner = new QWidget();
     auto* innerLayout = new QVBoxLayout(inner);
-    _sheetLabel = new QLabel("The preview shows here: standing in the six facings, then walking.");
+    _sheetLabel = new QLabel("Test shows the sprites here: standing in the six facings, then walking.");
     _sheetLabel->setAlignment(Qt::AlignCenter);
     _sheetLabel->setWordWrap(true);
     _sheetLabel->setStyleSheet("QLabel { color: #ddd; }");
@@ -191,39 +204,14 @@ void MakeCritterDialog::setupUI() {
                             "darker parts kept, and it is made about as colourful as they are. 100%: no lighter than "
                             "they are at their lightest. 0%: the render's own colours.");
     lookRow->addWidget(_colourSpin);
-    _previewButton = new QPushButton("Preview");
+    _previewButton = new QPushButton("Test");
     _previewButton->setObjectName("previewButton");
-    _previewButton->setToolTip("Put the model on the rigging and draw it standing and walking (about two minutes)");
+    _previewButton->setToolTip("Make its sprites from the settings as they are, standing and walking beside Fallout 2's "
+                               "own (about two minutes), to see it before Make Critter builds every animation");
     connect(_previewButton, &QPushButton::clicked, this, &MakeCritterDialog::runPreview);
     lookRow->addWidget(_previewButton);
     lookRow->addStretch();
     form->addRow("It is:", lookRow);
-
-    // its build: every critter is laid on the same skeleton, so a model's own shoulders are lost on the way
-    auto* buildRow = new QHBoxLayout();
-    buildRow->addWidget(new QLabel("Shoulders:"));
-    _shouldersSpin = new QSpinBox();
-    _shouldersSpin->setObjectName("shouldersSpin");
-    _shouldersSpin->setRange(80, 150);
-    _shouldersSpin->setSingleStep(5);
-    _shouldersSpin->setValue(100);
-    _shouldersSpin->setSuffix("%");
-    _shouldersSpin->setToolTip("How far apart its shoulders stand. 100%: where the model has them. Fallout 2's own "
-                               "man is broad in the shoulder: a slim model may want 110 to 125%.");
-    buildRow->addWidget(_shouldersSpin);
-    buildRow->addWidget(new QLabel("Width:"));
-    _widthSpin = new QSpinBox();
-    _widthSpin->setObjectName("widthSpin");
-    _widthSpin->setRange(80, 140);
-    _widthSpin->setSingleStep(5);
-    _widthSpin->setValue(100);
-    _widthSpin->setSuffix("%");
-    _widthSpin->setToolTip("How wide the whole body is from side to side: its trunk, its arms and its legs, with its "
-                           "shoulders and hips moved apart to match. Front to back it stays as deep as it is, and its "
-                           "head, hands and feet keep their size.");
-    buildRow->addWidget(_widthSpin);
-    buildRow->addStretch();
-    form->addRow("Its build:", buildRow);
 
     auto* nameRow = new QHBoxLayout();
     _nameEdit = new QLineEdit();
@@ -278,13 +266,14 @@ void MakeCritterDialog::setupUI() {
         }
         scheduleNameCheck();
         settingsChanged();
+        requestShape(); // its head, shoulders and arms are held to its own kind's
     });
     connect(_heightSpin, &QSpinBox::valueChanged, this, [this]() {
         if (!_settingHeight) {
             _heightEdited = true;
         }
     });
-    for (QSpinBox* spin : { _heightSpin, _colourSpin, _shouldersSpin, _widthSpin }) {
+    for (QSpinBox* spin : { _heightSpin, _colourSpin }) {
         connect(spin, &QSpinBox::valueChanged, this, [this]() { settingsChanged(); });
     }
     connect(_nameEdit, &QLineEdit::textEdited, this, [this]() {
@@ -299,6 +288,125 @@ void MakeCritterDialog::setupUI() {
     });
 
     resize(1260, 860);
+}
+
+const QList<MakeCritterDialog::ShapeSetting>& MakeCritterDialog::shapeSettings() {
+    // critter.py's SETTINGS, in limbs.py's ranges; strong: limbs.STRONG, Fallout 2's tribal man, with the shoulders
+    // the dialog gives where critter.py --strong lets them stand as the model has them
+    static const QList<ShapeSetting> SETTINGS{
+        { "shoulders", "Shoulders", 80, 150, 110,
+            "How far apart its shoulders stand. 100%: where the model has them, no further apart than its kind's (a "
+            "man's at most 0.24 of his height). Fallout 2's own man is broad in the shoulder." },
+        { "width", "Width", 80, 140, 100,
+            "How wide the whole body is from side to side: its trunk, its arms and its legs, with its shoulders and "
+            "hips moved apart to match. Front to back it stays as deep as it is, and its head, hands and feet keep "
+            "their size." },
+        { "chest", "Chest", 80, 130, 108, "How wide its chest is at the armpits, narrowing to nothing at the waist." },
+        { "waist", "Waist", 70, 130, 88,
+            "How wide its waist is from side to side (front to back half as much), between the hips and the ribs." },
+        { "belly", "Belly", 0, 150, 20,
+            "How far its belly stands out past a straight line from its chest to its groin. 0%: no further than that "
+            "line, a flat belly." },
+        { "arms", "Arms", 80, 160, 136, "How thick its arms are at the biceps, the shoulder's cap and the forearm with them." },
+        { "head", "Head", 70, 130, 100,
+            "Its head's size. 100%: as big as its kind's may be (a man's no bigger than New Vegas's people's)." },
+        { "tone", "Skin", 60, 140, 100,
+            "How light or dark its skin is. 100%: as the colours are pulled toward Fallout 2's people's skin; lower "
+            "is darker, higher is lighter. Leather and khaki go with it: to the colours they are all skin's." },
+    };
+    return SETTINGS;
+}
+
+int MakeCritterDialog::shapeValue(const QString& name) const {
+    const QSlider* slider = _shapeSliders.value(name);
+    return slider ? slider->value() : 100;
+}
+
+void MakeCritterDialog::setShapeValue(const QString& name, int percent) {
+    if (QSlider* slider = _shapeSliders.value(name)) {
+        slider->setValue(percent);
+    }
+}
+
+QWidget* MakeCritterDialog::makeShapeTab() {
+    auto* tab = new QWidget();
+    auto* layout = new QVBoxLayout(tab);
+    _body = new BodyViewWidget();
+    _body->setObjectName("bodyView");
+    _body->setFixedSize(MARKS_W, BODY_H);
+    layout->addWidget(_body);
+    auto* grid = new QGridLayout();
+    grid->setHorizontalSpacing(SPACING_NORMAL);
+    int i = 0;
+    for (const ShapeSetting& s : shapeSettings()) {
+        const QString name = s.name;
+        auto* label = new QLabel(QString(s.label) + ":");
+        auto* slider = new QSlider(Qt::Horizontal);
+        slider->setObjectName("shape_" + name);
+        slider->setRange(s.lo, s.hi);
+        slider->setValue(100);
+        slider->setSingleStep(1);
+        slider->setPageStep(5);
+        slider->setToolTip(s.tip);
+        label->setToolTip(s.tip);
+        auto* value = new QLabel("100%");
+        value->setObjectName("shapeValue_" + name);
+        value->setMinimumWidth(40);
+        const int row = i / 2;
+        const int col = (i % 2) * 3;
+        grid->addWidget(label, row, col);
+        grid->addWidget(slider, row, col + 1);
+        grid->addWidget(value, row, col + 2);
+        _shapeSliders.insert(name, slider);
+        _shapeValues.insert(name, value);
+        connect(slider, &QSlider::valueChanged, this, [this, name](int percent) {
+            _shapeValues.value(name)->setText(QString("%1%").arg(percent));
+            _body->setSetting(name, percent / 100.0);
+            settingsChanged();
+        });
+        ++i;
+    }
+    grid->setColumnStretch(1, 1);
+    grid->setColumnStretch(4, 1);
+    layout->addLayout(grid);
+    auto* buttons = new QHBoxLayout();
+    auto* strong = new QPushButton("Strong");
+    strong->setObjectName("strongButton");
+    QStringList strongSays;
+    for (const ShapeSetting& s : shapeSettings()) {
+        if (s.strong != 100) {
+            strongSays << QString("%1 %2%").arg(QString(s.label).toLower()).arg(s.strong);
+        }
+    }
+    strong->setToolTip("Fallout 2's tribal man's build: " + strongSays.join(", "));
+    connect(strong, &QPushButton::clicked, this, [this]() {
+        for (const ShapeSetting& s : shapeSettings()) {
+            setShapeValue(s.name, s.strong);
+        }
+    });
+    auto* asModel = new QPushButton("As the Model Is");
+    asModel->setObjectName("asModelButton");
+    asModel->setToolTip("Every slider back to 100%");
+    connect(asModel, &QPushButton::clicked, this, [this]() {
+        for (const ShapeSetting& s : shapeSettings()) {
+            setShapeValue(s.name, 100);
+        }
+    });
+    _shapeLabel = new QLabel();
+    _shapeLabel->setObjectName("shapeLabel");
+    _shapeLabel->setWordWrap(true);
+    buttons->addWidget(strong);
+    buttons->addWidget(asModel);
+    buttons->addWidget(_shapeLabel, 1);
+    layout->addLayout(buttons);
+    auto* hint = new QLabel("<b>Drag the body</b> to turn it. Each slider reshapes it here at once, near enough to "
+                            "judge by; <b>Test</b> makes the real sprites from them, standing and walking beside "
+                            "Fallout 2's own, before Make Critter builds every animation.");
+    hint->setWordWrap(true);
+    hint->setMaximumWidth(MARKS_W);
+    layout->addWidget(hint);
+    layout->addStretch();
+    return tab;
 }
 
 void MakeCritterDialog::settingsChanged() {
@@ -327,15 +435,18 @@ void MakeCritterDialog::chooseModel() {
 }
 
 void MakeCritterDialog::loadModel(const QString& path) {
-    if (_busy) {
+    if (_busy || _shaping) {
         return;
     }
     _modelPath = path;
     _work.clear();
     _previewOk = false;
     _jointsMoved = false;
+    _shapeStale = false;
+    _previewQueued = false;
     _guess.clear();
     _joints->clear();
+    _body->clear();
     _modelEdit->setText(QDir::toNativeSeparators(path));
     // the file's name is offered as the critter's when it reads as one (an AI model's is a string of hex)
     const QString stem = QFileInfo(path).completeBaseName().replace('_', ' ').simplified();
@@ -394,20 +505,20 @@ void MakeCritterDialog::showLoaded(const ModToolResult& result) {
     if (!notes.isEmpty()) {
         text += "\n" + notes;
     }
-    setInfo(text + "\nMaking the preview...");
-    updateButtons();
-    runPreview();
+    setInfo(text + "\nFitting the body, then making the Test sprites (about two minutes)...");
+    _previewQueued = true; // Test runs by itself once the body is fitted
+    runShape();
 }
 
 QStringList MakeCritterDialog::previewArguments() const {
     QStringList args{ _work, "--height", QString::number(_heightSpin->value()), "--kind",
         _kindCombo->currentData().toString(), "--strength", QString::number(_colourSpin->value() / 100.0) };
-    // the body's build is the preview's: Make Critter builds the body the last preview put on the rigging
-    if (_shouldersSpin->value() != 100) {
-        args << "--shoulders" << QString::number(_shouldersSpin->value() / 100.0);
-    }
-    if (_widthSpin->value() != 100) {
-        args << "--width" << QString::number(_widthSpin->value() / 100.0);
+    // the body's build is the Test's: Make Critter builds the body the last Test put on the rigging; 100% sends nothing
+    for (const ShapeSetting& s : shapeSettings()) {
+        const int percent = shapeValue(s.name);
+        if (percent != 100) {
+            args << QString("--%1").arg(s.name) << QString::number(percent / 100.0);
+        }
     }
     if (_jointsMoved) {
         args << "--joints" << jointsFile();
@@ -433,9 +544,70 @@ void MakeCritterDialog::jointsMoved() {
     _jointsMoved = true;
     ++_jointsSerial;
     _previewOk = false;
-    setInfo(_busy ? "A joint was moved. The preview being made now is of the joints as they were: when it is "
-                    "done, press Preview again."
-                  : "A joint was moved: press Preview to fit the skeleton to the joints as they are now.");
+    setInfo(_busy ? "A joint was moved. The Test being made now is of the joints as they were: when it is "
+                    "done, press Test again."
+                  : "A joint was moved: the Shape tab is fitted to it again, and Test makes the sprites from it.");
+    updateButtons();
+    requestShape();
+}
+
+void MakeCritterDialog::requestShape() {
+    if (_work.isEmpty()) {
+        return;
+    }
+    if (_busy || _shaping) { // the tools write the same folder: once what is running is done
+        _shapeStale = true;
+        return;
+    }
+    runShape();
+}
+
+void MakeCritterDialog::runShape() {
+    if (_jointsMoved && !writeJoints()) {
+        setInfo("The joints could not be saved to " + jointsFile(), true);
+        _previewQueued = false;
+        updateButtons();
+        return;
+    }
+    _shaping = true;
+    _shapeStale = false;
+    _shapeLabel->setText("Fitting the body...");
+    updateButtons();
+    QStringList args{ "critter-shape", _work, "--kind", _kindCombo->currentData().toString() };
+    if (_jointsMoved) {
+        args << "--joints" << jointsFile();
+    }
+    _runner->run(args, [this](const ModToolResult& result) { showShape(result); });
+}
+
+void MakeCritterDialog::showShape(const ModToolResult& result) {
+    _shaping = false;
+    if (!result.ok) {
+        _body->clear();
+        _shapeLabel->setText("No Shape view: " + result.error.section('\n', -1).trimmed());
+    } else {
+        QStringList names;
+        for (const auto& s : result.json.value("settings").toArray()) {
+            names << s.toObject().value("name").toString();
+        }
+        const bool read = _body->load(result.json.value("bin").toString(), result.json.value("points").toInt(),
+            result.json.value("triangles").toInt(), names);
+        _shapeLabel->setText(read ? QString() : QString("No Shape view: its file could not be read."));
+    }
+    afterRun();
+}
+
+void MakeCritterDialog::afterRun() {
+    // what waited for the run that has just ended: the body fitted again (the joints or the kind changed), then Test
+    if (!_busy && !_shaping && _shapeStale) {
+        runShape();
+        return;
+    }
+    if (!_busy && !_shaping && _previewQueued) {
+        _previewQueued = false;
+        startPreview();
+        return;
+    }
     updateButtons();
 }
 
@@ -443,14 +615,23 @@ void MakeCritterDialog::runPreview() {
     if (_busy || _work.isEmpty()) {
         return;
     }
+    if (_shaping) { // the body is being fitted: Test runs after it
+        _previewQueued = true;
+        updateButtons();
+        return;
+    }
+    startPreview();
+}
+
+void MakeCritterDialog::startPreview() {
     if (_jointsMoved && !writeJoints()) {
         setInfo("The joints could not be saved to " + jointsFile(), true);
         return;
     }
     _previewSerial = _jointsSerial;
     _previewSettings = _settingsSerial;
-    setBusy("Making the preview: the model on the rigging, standing and walking (about two minutes). "
-            "The dots can be dragged meanwhile.");
+    setBusy("Making the Test sprites: the body on the rigging, standing and walking (about two minutes). "
+            "The sliders, the body and the dots can be moved meanwhile.");
     _runner->run(QStringList{ "critter-preview" } + previewArguments(),
         [this](const ModToolResult& result) { showPreview(result); });
 }
@@ -459,8 +640,8 @@ void MakeCritterDialog::showPreview(const ModToolResult& result) {
     _busy = false;
     _previewOk = result.ok;
     if (!result.ok) {
-        setInfo("No preview.\n" + result.error, true);
-        updateButtons();
+        setInfo("No Test sprites.\n" + result.error, true);
+        afterRun();
         return;
     }
     _sheet = QImage(result.json.value("sheet").toString()); // QImage: no pixmap cache to go stale
@@ -493,18 +674,18 @@ void MakeCritterDialog::showPreview(const ModToolResult& result) {
     if (_jointsSerial != _previewSerial) {
         // a dot was dragged while this was being made: it shows the joints as they were
         _previewOk = false;
-        setInfo("This preview is of the joints as they were before you moved them: press Preview to see them as "
-                "they are now.");
+        setInfo("This Test is of the joints as they were before you moved them: press Test to see them as they "
+                "are now.");
     } else if (_settingsSerial != _previewSettings) {
         // the height, the colours, the build or the sex was changed while this was being made
         _previewOk = false;
-        setInfo("This preview is of the settings as they were when it was asked for: press Preview to see them as "
-                "they are now.");
+        setInfo("This Test is of the settings as they were when it was asked for: press Test to see them as they "
+                "are now.");
     } else {
-        setInfo(QString("The preview is %1 px tall. Make Critter builds every animation the same way.")
-                    .arg(_heightSpin->value()));
+        setInfo(QString("The Test sprites are %1 px tall. Make Critter builds every animation the same way.")
+                .arg(_heightSpin->value()));
     }
-    updateButtons();
+    afterRun();
 }
 
 void MakeCritterDialog::stopWalk() {
@@ -549,21 +730,27 @@ void MakeCritterDialog::checkName() {
 }
 
 QStringList MakeCritterDialog::makeArguments() const {
-    return { _work, _baseEdit->text(), _nameEdit->text().trimmed(), "--height", QString::number(_heightSpin->value()),
-        "--kind", _kindCombo->currentData().toString(), "--strength", QString::number(_colourSpin->value() / 100.0) };
+    QStringList args{ _work, _baseEdit->text(), _nameEdit->text().trimmed(), "--height",
+        QString::number(_heightSpin->value()), "--kind", _kindCombo->currentData().toString(), "--strength",
+        QString::number(_colourSpin->value() / 100.0) };
+    // the skin's tone is the colours': Make recolours every sprite as Test did (the body's build is the last Test's)
+    if (shapeValue("tone") != 100) {
+        args << "--tone" << QString::number(shapeValue("tone") / 100.0);
+    }
+    return args;
 }
 
 void MakeCritterDialog::updateButtons() {
-    _chooseButton->setEnabled(!_busy);
-    _previewButton->setEnabled(!_busy && !_work.isEmpty());
+    _chooseButton->setEnabled(!_busy && !_shaping);
+    _previewButton->setEnabled(!_busy && !_previewQueued && !_work.isEmpty());
     _joints->setEnabled(!_work.isEmpty()); // also while a preview is being made: it takes a minute or two
     _resetButton->setEnabled(_jointsMoved && !_work.isEmpty());
-    const bool ready = !_busy && _previewOk && _nameOk;
+    const bool ready = !_busy && !_shaping && !_previewQueued && _previewOk && _nameOk;
     _makeButton->setEnabled(ready);
     QString why;
     if (!_busy && !_work.isEmpty()) {
         if (!_previewOk) {
-            why = "Still needed: a preview with these settings";
+            why = "Still needed: a Test with these settings";
         } else if (!_nameOk) {
             why = "Still needed: a name and a free sprite name";
         }
@@ -584,7 +771,7 @@ void MakeCritterDialog::make() {
     _infoLabel->setStyleSheet(ui::theme::styles::statusSuccess());
     _infoLabel->setText(QString("Building %1 (%2) in its own window: about half an hour. When it says FINISHED, "
                                 "Tools > Apply New Art puts it in the game and the critter palette.")
-                            .arg(_nameEdit->text().trimmed(), _baseEdit->text()));
+            .arg(_nameEdit->text().trimmed(), _baseEdit->text()));
     _nameEdit->clear();
     _baseEdit->clear();
     _baseEdited = false;

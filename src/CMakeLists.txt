@@ -147,6 +147,8 @@ set(GECK_APP_SOURCES
     ui/dialogs/TownLabelDialog.cpp
     ui/dialogs/MakeCritterDialog.h
     ui/dialogs/MakeCritterDialog.cpp
+    ui/dialogs/BodyViewWidget.h
+    ui/dialogs/BodyViewWidget.cpp
     ui/dialogs/JointMarksWidget.h
     ui/dialogs/JointMarksWidget.cpp
 

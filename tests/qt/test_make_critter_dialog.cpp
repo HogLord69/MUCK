@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "ui/assets/ModToolsRunner.h"
+#include "ui/dialogs/BodyViewWidget.h"
 #include "ui/dialogs/JointMarksWidget.h"
 #include "ui/dialogs/MakeCritterDialog.h"
 
@@ -15,7 +16,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QSlider>
 #include <QSpinBox>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -68,6 +71,25 @@ elif cmd == "critter-preview":
         out = {"ok": True, "sheet": os.path.join(kit, "sheet.png"), "walk": walk}
     except OSError as e:
         out = {"ok": False, "error": "the last walk is still open: " + str(e)}
+elif cmd == "critter-shape":
+    # the body for the Shape view: a tetrahedron 2 tall, which the waist moves out along x as far as each point is
+    import struct
+    names = ["shoulders", "width", "chest", "waist", "belly", "arms", "head"]
+    pts = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 2.0)]
+    path = os.path.join(kit, "shape_view.bin")
+    with open(path, "wb") as f:
+        for p in pts:
+            f.write(struct.pack("<3f", *p))
+        for _ in pts:
+            f.write(bytes([200, 160, 120, 255]))
+        for tri in ((0, 1, 2), (0, 1, 3), (1, 2, 3), (0, 2, 3)):
+            f.write(struct.pack("<3I", *tri))
+        for n in names:
+            for p in pts:
+                f.write(struct.pack("<3f", p[0] if n == "waist" else 0.0, 0.0, 0.0))
+        f.write(bytes([255, 255, 0, 0]))  # how much each point is skin's
+    out = {"ok": True, "bin": path, "points": 4, "triangles": 4,
+           "settings": [{"name": n, "lo": 0.5, "hi": 1.5} for n in names]}
 elif cmd == "critter-name":
     i = sys.argv.index("--base")
     base = sys.argv[i + 1] or "hmvalt"
@@ -131,9 +153,9 @@ TEST_CASE("Make Critter reads a model, previews it and asks for a free sprite na
     REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
     CHECK(joined(dialog.previewArguments()) == joined(QStringList{ work, "--height", "65", "--kind", "man", "--strength", "0.5" }));
 
-    // its build: wider shoulders and a wider body go to the preview, which Make then builds; 100% sends nothing
-    auto* shoulders = dialog.findChild<QSpinBox*>("shouldersSpin");
-    auto* width = dialog.findChild<QSpinBox*>("widthSpin");
+    // its build: wider shoulders and a wider body go to the Test, which Make then builds; 100% sends nothing
+    auto* shoulders = dialog.findChild<QSlider*>("shape_shoulders");
+    auto* width = dialog.findChild<QSlider*>("shape_width");
     REQUIRE((shoulders && width));
     CHECK(shoulders->value() == 100);
     CHECK(width->value() == 100);
@@ -160,7 +182,8 @@ TEST_CASE("Make Critter reads a model, previews it and asks for a free sprite na
             }
         }
         return false;
-    }, 60000));
+    },
+        60000));
     CHECK_FALSE(make->isEnabled());
 
     // a woman: her own moves; the arguments say so
@@ -244,6 +267,7 @@ TEST_CASE("Make Critter reads a model, previews it and asks for a free sprite na
     REQUIRE(calls.open(QIODevice::ReadOnly));
     const QString log = QString::fromUtf8(calls.readAll());
     CHECK(log.contains("\"critter-load\""));
+    CHECK(log.contains("\"critter-shape\"")); // the body fitted for the Shape view
     // the model as read, the new height and colour, the wider build, the build put back, the moved joints, ...
     CHECK(log.count("\"critter-preview\"") == 6);
     CHECK(log.count("\"--shoulders\"") == 1); // only the preview that asked for a wider build says so
@@ -272,18 +296,23 @@ TEST_CASE("Make Critter on the mod's own tools, from a model to its preview", "[
     QTest::qWait(400); // a few frames of the walk
     REQUIRE(dialog.grab().save(QDir(shots).filePath("make-critter.png")));
 
-    // a broader build, previewed by the real tools: wider shoulders and a wider body
+    // the Shape tab on the real tools: the body fitted, Strong pressed, turned a little, and tested
     auto* dots = dialog.findChild<geck::JointMarksWidget*>("jointMarks");
     auto* preview = dialog.findChild<QPushButton*>("previewButton");
-    auto* shoulders = dialog.findChild<QSpinBox*>("shouldersSpin");
-    auto* width = dialog.findChild<QSpinBox*>("widthSpin");
-    REQUIRE((dots && preview && shoulders && width));
-    shoulders->setValue(125);
-    width->setValue(115);
+    auto* strong = dialog.findChild<QPushButton*>("strongButton");
+    auto* body = dialog.findChild<geck::BodyViewWidget*>("bodyView");
+    auto* tabs = dialog.findChild<QTabWidget*>("modelTabs");
+    REQUIRE((dots && preview && strong && body && tabs));
+    CHECK_FALSE(body->isEmpty());
+    strong->click();
+    body->setTurn(35.0);
+    QTest::qWait(100);
+    REQUIRE(dialog.grab().save(QDir(shots).filePath("make-critter-shape.png")));
     preview->click();
     REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 600000));
     QTest::qWait(400);
-    REQUIRE(dialog.grab().save(QDir(shots).filePath("make-critter-wide.png")));
+    REQUIRE(dialog.grab().save(QDir(shots).filePath("make-critter-strong.png")));
+    tabs->setCurrentIndex(1); // the joints
 
     // a joint moved, and a second preview while the first one's walk is playing: the real tools clear the last
     // preview away first, which Windows refused them while the dialog kept that walk's file open
@@ -326,6 +355,11 @@ TEST_CASE("Make Critter's dots can be dragged with the mouse, through the window
     geck::MakeCritterDialog dialog(&runner);
     dialog.show();
     REQUIRE(QTest::qWaitForWindowExposed(&dialog));
+    auto* tabs = dialog.findChild<QTabWidget*>("modelTabs");
+    REQUIRE(tabs != nullptr);
+    CHECK(tabs->tabText(tabs->currentIndex()) == "Shape"); // the body and its sliders first
+    tabs->setCurrentIndex(1);                              // the dots, as a person opens them
+    CHECK(tabs->tabText(1) == "Joints");
     auto* dots = dialog.findChild<geck::JointMarksWidget*>("jointMarks");
     auto* preview = dialog.findChild<QPushButton*>("previewButton");
     auto* make = dialog.findChild<QPushButton*>("makeButton");
@@ -342,9 +376,13 @@ TEST_CASE("Make Critter's dots can be dragged with the mouse, through the window
     };
 
     dialog.loadModel(QDir(tmp.path()).filePath("Vault_Dweller.glb"));
-    // the model is read and its dots are there, while the first preview is still being made
+    // the model is read and its dots are there, while the first preview is still being made (the body is fitted
+    // for the Shape tab first: a dot moved then goes into the Test that follows)
     REQUIRE(QTest::qWaitFor([&]() { return !dots->joints().isEmpty(); }, 60000));
     CHECK_FALSE(preview->isEnabled()); // still busy with the preview
+    const auto* info = dialog.findChild<QLabel*>("infoLabel");
+    REQUIRE(info != nullptr);
+    REQUIRE(QTest::qWaitFor([&]() { return info->text().startsWith("Making the Test sprites"); }, 60000));
     const QVector3D before = dots->joints().value("L Forearm");
     drag("L Forearm", Pane::Front, QPoint(18, -24));
     const QVector3D during = dots->joints().value("L Forearm");
@@ -357,9 +395,12 @@ TEST_CASE("Make Critter's dots can be dragged with the mouse, through the window
 
     // a setting changed while a preview is made: that preview is of the setting as it was, and Make waits
     auto* height = dialog.findChild<QSpinBox*>("heightSpin");
-    REQUIRE(height != nullptr);
+    auto* shapeSays = dialog.findChild<QLabel*>("shapeLabel");
+    REQUIRE((height && shapeSays));
+    REQUIRE(QTest::qWaitFor([&]() { return shapeSays->text().isEmpty(); }, 60000)); // the moved dot's body fitted
     preview->click();
     CHECK_FALSE(preview->isEnabled());
+    CHECK(info->text().startsWith("Making the Test sprites")); // running, not waiting for the body
     height->setValue(66);
     REQUIRE(QTest::qWaitFor([&]() { return preview->isEnabled(); }, 60000));
     CHECK_FALSE(make->isEnabled());
@@ -369,4 +410,92 @@ TEST_CASE("Make Critter's dots can be dragged with the mouse, through the window
     CHECK(dots->joints().value("Neck").y() < 0.0f);
     preview->click();
     REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+}
+
+TEST_CASE("Make Critter's Shape tab: the body in 3D, reshaped at once by its sliders and turned by dragging",
+    "[qt][critter][shape]") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const std::filesystem::path kit(tmp.path().toStdU16String());
+    writeText(kit / "tools" / "gecko_assets.py", FAKE_TOOLS);
+    QImage view(640, 640, QImage::Format_RGB32);
+    view.fill(QColor(200, 200, 200));
+    REQUIRE(view.save(QDir(tmp.path()).filePath("view.png")));
+    REQUIRE(view.save(QDir(tmp.path()).filePath("sheet.png")));
+    writeText(kit / "Vault_Dweller.glb", "glTF");
+
+    geck::ModToolsRunner runner(kit, "python");
+    if (!runner.runAndWait({ "critter-name", "--base", "" }, 60000).ok) {
+        SKIP("no python on this machine's PATH");
+    }
+    geck::MakeCritterDialog dialog(&runner);
+    auto* body = dialog.findChild<geck::BodyViewWidget*>("bodyView");
+    auto* waist = dialog.findChild<QSlider*>("shape_waist");
+    auto* waistSays = dialog.findChild<QLabel*>("shapeValue_waist");
+    auto* strong = dialog.findChild<QPushButton*>("strongButton");
+    auto* asModel = dialog.findChild<QPushButton*>("asModelButton");
+    auto* preview = dialog.findChild<QPushButton*>("previewButton");
+    REQUIRE((body && waist && waistSays && strong && asModel && preview));
+    CHECK(body->isEmpty());
+    CHECK(preview->text() == "Test");
+    CHECK(dialog.shapeSettings().size() == 8);
+
+    // reading the model fits the body for the Shape view, then makes the Test sprites by itself
+    dialog.loadModel(QDir(tmp.path()).filePath("Vault_Dweller.glb"));
+    REQUIRE(QTest::qWaitFor([&]() { return !body->isEmpty() && preview->isEnabled(); }, 60000));
+    CHECK(body->pointAt(1) == QVector3D(1.0f, 0.0f, 0.0f));
+
+    // a slider reshapes it at once, by the field the tools measured, and goes to the next Test
+    waist->setValue(88);
+    CHECK(waistSays->text() == "88%");
+    CHECK(std::abs(body->pointAt(1).x() - 0.88f) < 1e-5f);
+    CHECK(body->pointAt(3) == QVector3D(0.0f, 0.0f, 2.0f)); // on the middle: not moved
+    const QStringList args = dialog.previewArguments();
+    REQUIRE(args.contains("--waist"));
+    CHECK(args.at(args.indexOf("--waist") + 1) == "0.88");
+
+    // it is drawn: not only the background
+    const QImage drawn = body->render(QSize(200, 200));
+    const QRgb background = drawn.pixel(0, 0);
+    bool painted = false;
+    for (int y = 0; y < drawn.height() && !painted; ++y) {
+        for (int x = 0; x < drawn.width() && !painted; ++x) {
+            painted = drawn.pixel(x, y) != background;
+        }
+    }
+    CHECK(painted);
+
+    // dragging it turns it
+    const double before = body->turn();
+    QTest::mousePress(body, Qt::LeftButton, Qt::NoModifier, QPoint(100, 100));
+    QTest::mouseMove(body, QPoint(160, 100));
+    QTest::mouseRelease(body, Qt::LeftButton, Qt::NoModifier, QPoint(160, 100));
+    CHECK(std::abs(body->turn() - before) > 10.0);
+
+    // Strong: Fallout 2's tribal man's build; As the Model Is: every slider back to 100%
+    strong->click();
+    for (const auto& s : geck::MakeCritterDialog::shapeSettings()) {
+        CHECK(dialog.shapeValue(s.name) == s.strong);
+    }
+    CHECK(dialog.previewArguments().contains("--arms"));
+    asModel->click();
+    for (const auto& s : geck::MakeCritterDialog::shapeSettings()) {
+        CHECK(dialog.shapeValue(s.name) == 100);
+    }
+    CHECK_FALSE(dialog.previewArguments().contains("--waist"));
+    CHECK(body->pointAt(1) == QVector3D(1.0f, 0.0f, 0.0f));
+
+    // the skin's tone: darker skin in the view, and the colours of the Test and of Make
+    auto* skin = dialog.findChild<QSlider*>("shape_tone");
+    REQUIRE(skin != nullptr);
+    const QImage asIs = body->render(QSize(200, 200));
+    skin->setValue(70);
+    CHECK(body->render(QSize(200, 200)) != asIs);
+    const QStringList test = dialog.previewArguments();
+    REQUIRE(test.contains("--tone"));
+    CHECK(test.at(test.indexOf("--tone") + 1) == "0.7");
+    const QStringList make = dialog.makeArguments();
+    REQUIRE(make.contains("--tone"));
+    CHECK(make.at(make.indexOf("--tone") + 1) == "0.7");
+    CHECK(body->pointAt(1) == QVector3D(1.0f, 0.0f, 0.0f)); // its shape stays
 }
