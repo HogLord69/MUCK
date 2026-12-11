@@ -259,18 +259,14 @@ void MakeCritterDialog::setupUI() {
     main->addWidget(buttons);
 
     connect(_sexCombo, &QComboBox::currentIndexChanged, this, [this]() {
-        _previewOk = false;
         if (!_baseEdited) {
             _baseEdit->clear(); // a new suggestion: hm... or hf...
         }
         scheduleNameCheck();
-        updateButtons();
+        settingsChanged();
     });
     for (QSpinBox* spin : { _heightSpin, _colourSpin, _shouldersSpin, _widthSpin }) {
-        connect(spin, &QSpinBox::valueChanged, this, [this]() {
-            _previewOk = false;
-            updateButtons();
-        });
+        connect(spin, &QSpinBox::valueChanged, this, [this]() { settingsChanged(); });
     }
     connect(_nameEdit, &QLineEdit::textEdited, this, [this]() {
         if (!_baseEdited) {
@@ -284,6 +280,12 @@ void MakeCritterDialog::setupUI() {
     });
 
     resize(1260, 860);
+}
+
+void MakeCritterDialog::settingsChanged() {
+    ++_settingsSerial;
+    _previewOk = false;
+    updateButtons();
 }
 
 void MakeCritterDialog::setBusy(const QString& text) {
@@ -427,6 +429,7 @@ void MakeCritterDialog::runPreview() {
         return;
     }
     _previewSerial = _jointsSerial;
+    _previewSettings = _settingsSerial;
     setBusy("Making the preview: the model on the rigging, standing and walking (about two minutes). "
             "The dots can be dragged meanwhile.");
     _runner->run(QStringList{ "critter-preview" } + previewArguments(),
@@ -472,6 +475,11 @@ void MakeCritterDialog::showPreview(const ModToolResult& result) {
         // a dot was dragged while this was being made: it shows the joints as they were
         _previewOk = false;
         setInfo("This preview is of the joints as they were before you moved them: press Preview to see them as "
+                "they are now.");
+    } else if (_settingsSerial != _previewSettings) {
+        // the height, the colours, the build or the sex was changed while this was being made
+        _previewOk = false;
+        setInfo("This preview is of the settings as they were when it was asked for: press Preview to see them as "
                 "they are now.");
     } else {
         setInfo(QString("The preview is %1 px tall. Make Critter builds every animation the same way.")

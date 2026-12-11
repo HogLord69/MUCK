@@ -64,6 +64,7 @@ private:
     void checkName();
     void make();
     void updateButtons();
+    void settingsChanged();
     void setBusy(const QString& text);
     void setInfo(const QString& text, bool error = false);
 
@@ -80,6 +81,8 @@ private:
     bool _jointsMoved = false;
     int _jointsSerial = 0;  ///< counts every move of a joint
     int _previewSerial = 0; ///< the count when the preview now running (or last shown) was asked for
+    int _settingsSerial = 0;  ///< counts every change of a setting a preview is made from (sex, height, ...)
+    int _previewSettings = 0; ///< the count when the preview now running (or last shown) was asked for
     int _started = 0;
     QTimer* _nameTimer = nullptr;
     QMovie* _walk = nullptr;

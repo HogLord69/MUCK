@@ -340,6 +340,15 @@ TEST_CASE("Make Critter's dots can be dragged with the mouse, through the window
     CHECK_FALSE(make->isEnabled());
     CHECK(dialog.previewArguments().contains("--joints"));
 
+    // a setting changed while a preview is made: that preview is of the setting as it was, and Make waits
+    auto* height = dialog.findChild<QSpinBox*>("heightSpin");
+    REQUIRE(height != nullptr);
+    preview->click();
+    CHECK_FALSE(preview->isEnabled());
+    height->setValue(66);
+    REQUIRE(QTest::qWaitFor([&]() { return preview->isEnabled(); }, 60000));
+    CHECK_FALSE(make->isEnabled());
+
     // and once nothing is running
     drag("Neck", Pane::Side, QPoint(-12, 0));
     CHECK(dots->joints().value("Neck").y() < 0.0f);
