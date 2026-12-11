@@ -6,6 +6,8 @@ M.U.C.K. is a creation kit for Fallout 2: a map editor with the tools I use to m
 
 The name is Golbolco's: he came up with it, and he has advised on the tools M.U.C.K. adds. Thank you, Golbolco. His channel: [youtube.com/@golbolco](https://www.youtube.com/@golbolco).
 
+M.U.C.K. was called the HogLord Build of Gecko until December 2026. Its repository moved with the name, from `HogLord69/gecko` to [HogLord69/MUCK](https://github.com/HogLord69/MUCK); the old address still leads here.
+
 It keeps gecko's own files and folders, so an update keeps your settings: the program is `gecko.exe`, and its settings and stamps live where gecko keeps them (`%LOCALAPPDATA%\gecko\gecko`).
 
 ## Download
@@ -210,4 +212,14 @@ It builds exactly as gecko does: see [gecko's README](https://github.com/JanSime
 
 ## Credits
 
-M.U.C.K. is built on gecko, which is Jan Simek's, under the Apache 2.0 licence ([LICENSE](LICENSE)); M.U.C.K.'s changes are under the same licence. The name M.U.C.K. is Golbolco's, who has also advised on its tools ([youtube.com/@golbolco](https://www.youtube.com/@golbolco)). The welcome screen's Vault Boy with a hog's head is the HogLord's. Fallout is a trademark of Bethesda Softworks LLC. The stamps carry the credits of the games they were cut from. The Map Maker paints with the world map of *Fallout: Sonora* (2020-2021), the work of Alexander "BLACK DESIGNER" Poshelyuzhin, Alexander "Red888guns" Berezin and their team, used with their permission: credit them when you share a map made with it. Make Talking Head reads lip-sync with Daniel Wolf's Rhubarb Lip Sync (MIT) through Dwelt Vauller's VOCK (MIT), and makes the game's sound files with snd2acm by ABel of TeamX. The road, spray and eraser brushes and the desert generator follow Lucek's brushes and MapGen for the FOnline mapper ([FOffline/FOnline-rev412-engine-mods](https://github.com/FOffline/FOnline-rev412-engine-mods)), which their author made free to use: the road brush's rules are ported from them, the rest is written afresh.
+- **gecko**, the editor M.U.C.K. is built on, is [Jan Simek's](https://github.com/JanSimek/gecko), under the Apache 2.0 licence ([LICENSE](LICENSE)). M.U.C.K.'s changes are under the same licence.
+- **The name M.U.C.K.** is Golbolco's, who has also advised on its tools. Thank you, Golbolco: [youtube.com/@golbolco](https://www.youtube.com/@golbolco).
+- **M.U.C.K.'s tools**, and the welcome screen's Vault Boy with a hog's head, are the HogLord's.
+- **The Map Maker** paints with the world map of *Fallout: Sonora* (2020-2021), the work of Alexander "BLACK DESIGNER" Poshelyuzhin, Alexander "Red888guns" Berezin and their team, used with their permission. Credit them when you share a map made with it.
+- **The stamps** carry the credits of the games they were cut from ([`resources/stamps/README.md`](resources/stamps/README.md)).
+- **The road, spray and eraser brushes and the desert generator** follow Lucek's brushes and MapGen for the FOnline mapper ([FOffline/FOnline-rev412-engine-mods](https://github.com/FOffline/FOnline-rev412-engine-mods)), which their author made free to use. The road brush's rules are ported from them; the rest is written afresh.
+- **Make Talking Head's lip-sync** is read by Daniel Wolf's [Rhubarb Lip Sync](https://github.com/DanielSWolf/rhubarb-lip-sync) (MIT), through the lip-sync step of Dwelt Vauller's [VOCK](https://github.com/dweltvauller/vock) (MIT).
+- **The game's sound files** for a voiced line are made with snd2acm by ABel of TeamX, free for entertainment and evaluation and never for making money, as its notes say.
+- **The 3D kit** beside `gecko.exe` (Make Critter and Make Talking Head) carries [Blender](https://www.blender.org) by the Blender Foundation (GPL; its source is at blender.org), which does the rendering, and Arseny Kapoulkine's [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), which reads packed .glb models.
+- **The release zip** carries its own [Python](https://www.python.org), the Python Software Foundation's (PSF licence), to run the tools.
+- **Fallout** is a trademark of Bethesda Softworks LLC.
