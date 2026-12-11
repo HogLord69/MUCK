@@ -114,12 +114,14 @@ def main() -> int:
                     for i in range(256)], float)
 
     # the deployed tiles, i.e. what the engine will load
-    img = np.zeros((1500, 1400, 3), float)
-    for t in range(20):
+    across, down = worldmap.TILES_ACROSS, worldmap.TILES_DOWN
+    map_w, map_h = across * 350, down * 300
+    img = np.zeros((map_h, map_w, 3), float)
+    for t in range(across * down):
         blob = (DEPLOY / "art" / "intrface" / f"WRLDMP{t:02d}.FRM").read_bytes()
         w, h, px = frm_first_frame(blob)
-        img[(t // 4) * 300:(t // 4) * 300 + h,
-            (t % 4) * 350:(t % 4) * 350 + w] = pal[px]
+        img[(t // across) * 300:(t // across) * 300 + h,
+            (t % across) * 350:(t % across) * 350 + w] = pal[px]
     img *= DARKEN
 
     lst = parse_lst(gi.vfs.read("art/intrface/intrface.lst"))
@@ -151,7 +153,7 @@ def main() -> int:
                 if not v:
                     continue
                 ty, tx = y + gy, x + gx
-                if 0 <= ty < 1500 and 0 <= tx < 1400:
+                if 0 <= ty < map_h and 0 <= tx < map_w:
                     f = min(1.0, pal[v].mean() / 255.0)
                     img[ty, tx] = img[ty, tx] * (1 - f) + GREEN * f
         # Draw the real name. Note this is the ONE place this render knowingly

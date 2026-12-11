@@ -284,6 +284,25 @@ def registry_entries(path: Path) -> list[str]:
     return [l.strip() for l in registry_lines(path) if not l.strip().startswith("#")]
 
 
+def registry_slots(path: Path) -> tuple[list[str], list[str]]:
+    """(the comment lines at the top, then every slot after them). A blank line is a retired slot and keeps its
+    place: dropping it moves every entry after it down one number (on 2026-12-04 a tool that dropped the two at
+    critters 1079 and 1081 gave every mod critter the proto two below its own). Write back head + slots + new ones."""
+    lines = registry_lines(path)
+    head = 0
+    while head < len(lines) and lines[head].strip().startswith("#"):
+        head += 1
+    slots = [l.strip() for l in lines[head:] if not l.strip().startswith("#")]
+    while slots and not slots[-1]:
+        slots.pop()                     # blank lines at the very end are the file's, not retired slots
+    return lines[:head], slots
+
+
+def proto_slots_wrong(slots: list[str], start: int) -> list[str]:
+    """Every proto list entry that is not at its own number (line i must be <start + i>.pro, or blank)."""
+    return [f"line for {start + i} is {e!r}" for i, e in enumerate(slots) if e and e != f"{start + i:08d}.pro"]
+
+
 def allocate(registry: Path, name: str, start: int) -> int:
     """Append `name` to a registry file and return its absolute index."""
     entries = registry_entries(registry)

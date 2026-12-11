@@ -59,13 +59,14 @@ class Refused(Exception):
 
 
 def art_entries() -> list[str]:
-    return [ln for ln in registry(ART_REG) if ln.strip() and not ln.startswith("#")]
+    """Every slot of the art list, a retired one blank (port.registry_slots): its index is ART_START + position."""
+    return port.registry_slots(ART_REG)[1]
 
 
 def base_problem(base: str) -> str | None:
     if not re.fullmatch(r"[a-z][a-z0-9]{2,5}", base):
         return "The sprite name is 3 to 6 letters or digits, starting with a letter."
-    if any(e.split(",")[0].strip().lower() == base for e in art_entries()):
+    if any(e and e.split(",")[0].strip().lower() == base for e in art_entries()):
         return f"There is already a critter called {base}."
     if glob.glob(str(ART_DIR / f"{base}*")):
         return f"There are already sprite files called {base}..."
@@ -81,7 +82,13 @@ def frm_files(frm_dir: Path, base: str) -> list[Path]:
     return sorted(out)
 
 
-def install(frm_dir: Path, base: str, name: str, sex: str, desc: str, source: str, dry_run: bool) -> dict:
+# its line in critters.lst after the name, by kind (as Fallout 2's own: hmjmps, the mod's women, hapowr, mamtnt)
+ART_LINE = {"man": "11,1", "woman": "11", "power": "21,1", "mutant": "21"}
+
+
+def install(frm_dir: Path, base: str, name: str, sex: str, desc: str, source: str, dry_run: bool,
+            kind: str | None = None) -> dict:
+    kind = kind or ("woman" if sex == "f" else "man")
     base = base.strip().lower()
     problem = base_problem(base)
     if problem:
@@ -92,11 +99,14 @@ def install(frm_dir: Path, base: str, name: str, sex: str, desc: str, source: st
     files = frm_files(frm_dir, base)
     entries = art_entries()
     art_index = ART_START + len(entries)
-    reg = registry(REG)
-    pro_entries = [ln for ln in reg if ln.strip() and not ln.startswith("#")]
-    header = len(reg) - len(pro_entries)
+    head, pro_entries = port.registry_slots(REG)
+    wrong = port.proto_slots_wrong(pro_entries, PROTO_START)
+    if wrong:
+        raise Refused("mod/ids/proto_critters.txt is out of order (" + "; ".join(wrong[:3]) + "): fix it first.")
     index = PROTO_START + len(pro_entries)
     fn = f"{index:08d}.pro"
+    if (CRIT_DIR / fn).exists():
+        raise Refused(f"{fn} is there already but not in mod/ids/proto_critters.txt: fix the list first.")
     names = port.registry_entries(NAMES)
     if name in names:
         raise Refused(f"There is already a critter named {name!r}: give this one another name.")
@@ -116,12 +126,13 @@ def install(frm_dir: Path, base: str, name: str, sex: str, desc: str, source: st
     ART_DIR.mkdir(parents=True, exist_ok=True)
     for p in files:
         (ART_DIR / p.name.lower()).write_bytes(p.read_bytes())
-    lines = registry(ART_REG)
-    lines.append(f"{base},11,1" if sex == "m" else f"{base},11")
-    ART_REG.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    art_head, art_slots = port.registry_slots(ART_REG)
+    assert ART_START + len(art_slots) == art_index
+    ART_REG.write_text("\n".join(art_head + art_slots + [f"{base},{ART_LINE[kind]}"]) + "\n",
+                       encoding="utf-8")
     CRIT_DIR.mkdir(parents=True, exist_ok=True)
     (CRIT_DIR / fn).write_bytes(bytes(buf))
-    REG.write_text("\n".join(reg[:header] + pro_entries + [fn]) + "\n", encoding="utf-8")
+    REG.write_text("\n".join(head + pro_entries + [fn]) + "\n", encoding="utf-8")
     names.append(name)
     NAMES.write_text("\n".join(names) + "\n", encoding="utf-8")
     descs = {k: v for k, v in (ln.split("\t", 1) for ln in registry(DESCS) if "\t" in ln)}

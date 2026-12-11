@@ -85,7 +85,8 @@ def scripts_lst_text(gi: GameIndex) -> list[str]:
 
 def proto_lst(gi: GameIndex, obj_type: int) -> list[str]:
     key = PROTO_KEY[obj_type]
-    foc = read_registry(IDS / f"{key}.txt")
+    # a retired slot (a blank line) is rendered as the filler, so the .lst never carries an empty line
+    foc = [e or FILLER["proto"] for e in read_registry(IDS / f"{key}.txt")]
     if not foc:
         return list(gi.proto_lst(obj_type))
     return _assemble(gi.proto_lst(obj_type), foc, FOC_START[key] - 1,
@@ -107,7 +108,7 @@ def art_lst(gi: GameIndex, art_dir: str) -> list[str]:
     happens to sit at that line in the base's list.
     """
     key = ART_KEY[art_dir]
-    foc = read_registry(IDS / f"{key}.txt")
+    foc = [e or FILLER["art"] for e in read_registry(IDS / f"{key}.txt")]      # a retired slot: the filler
     base = base_art_lst(gi, art_dir)
     out = list(base) if not foc else _assemble(base, foc, FOC_START[key] - 1, FILLER["art"], key)
     if art_dir == "tiles":
