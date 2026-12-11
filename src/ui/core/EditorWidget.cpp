@@ -2650,6 +2650,10 @@ void EditorWidget::showObjectContextMenu(sf::Vector2f worldPos, sf::Vector2i scr
                 addModAction("Bigger or &Smaller Copy...", ModAssetAction::ResizedCopy);
             }
             addModAction("&Name and Examine Text...", ModAssetAction::NameAndText);
+            if (type == 1) { // a critter: its conversation, on the game's own dialogue screen
+                connect(menu.addAction("&Dialogue..."), &QAction::triggered, this,
+                    [this, mapObject]() { Q_EMIT dialogueRequested(mapObject); });
+            }
         }
     }
     menu.exec(_sfmlWidget->mapToGlobal(QPoint(screenPos.x, screenPos.y)));

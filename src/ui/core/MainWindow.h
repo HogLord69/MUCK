@@ -50,6 +50,7 @@ class ExternalEditorLauncher;
 class ScriptSourceService;
 class SFMLWidget;
 class EditorWidget;
+struct MapObject;
 class LoadingWidget;
 class WelcomeWidget;
 class WorldMapWidget;
@@ -190,6 +191,7 @@ private slots:
     void showMakeTilesDialog();
     void showMakeCritterDialog();
     void showMakeTalkingHeadDialog();
+    void showDialogueEditor(std::shared_ptr<MapObject> critter);
     void showMapMaker();
     void showTownLabelDialog();
     /// Says once a session for each map when it uses art the game doesn't have (scanMapCompleteness).

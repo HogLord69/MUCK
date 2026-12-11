@@ -45,6 +45,7 @@
 #include "ui/dialogs/TownLabelDialog.h"
 #include "ui/dialogs/MakeCritterDialog.h"
 #include "ui/dialogs/MakeTalkingHeadDialog.h"
+#include "ui/dialogs/DialogueEditorDialog.h"
 #include "ui/assets/ModAssetAction.h"
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/theme/ThemeManager.h"
@@ -65,6 +66,10 @@
 #include "ui/ScriptSourceService.h"
 #include "reader/lst/LstReader.h"
 #include "format/lst/Lst.h"
+#include "format/msg/Msg.h"
+#include "format/pro/Pro.h"
+#include "resource/ResourcePaths.h"
+#include "util/ProHelper.h"
 #include "format/map/MapObject.h"
 #include "editor/Object.h"
 #include "ui/IconHelper.h"
@@ -2531,6 +2536,7 @@ void MainWindow::connectToEditorWidget() {
     connect(_currentEditorWidget, &EditorWidget::statusMessageClearRequested, this, &MainWindow::clearStatusMessage);
     _currentEditorWidget->setModToolsAvailable(modToolsConfigured());
     connect(_currentEditorWidget, &EditorWidget::modAssetActionRequested, this, &MainWindow::onModAssetAction);
+    connect(_currentEditorWidget, &EditorWidget::dialogueRequested, this, &MainWindow::showDialogueEditor);
     // Keep the checkable tool-mode toolbar actions in sync with the active mode
     // (entering any mode exits the others via EditorWidget::setMode).
     connect(_currentEditorWidget, &EditorWidget::editorModeChanged, this, [this](EditorMode mode) {
@@ -3284,6 +3290,62 @@ void MainWindow::showMakeTalkingHeadDialog() {
     if (dialog.headsMade() > 0) {
         showStatusMessage(QString("%1 talking head(s) in your mod. Tools > Apply New Art puts them in the game.")
                               .arg(dialog.headsMade()));
+    }
+}
+
+void MainWindow::showDialogueEditor(std::shared_ptr<MapObject> critter) {
+    Map* map = _currentEditorWidget ? _currentEditorWidget->getMap() : nullptr;
+    if (!critter || !map) {
+        return;
+    }
+    auto runner = makeModToolsRunner();
+    if (!runner) {
+        return;
+    }
+    const ModToolResult info = runWithWaitCursor(*runner, { "dialogue-info" });
+    if (!info.ok || !info.json.value("available").toBool()) {
+        QtDialogs::showWarning(this, "Dialogue",
+            info.ok ? info.json.value("problem").toString() : "The mod tools didn't answer:\n\n" + info.error);
+        return;
+    }
+    // its script now: the program its map script runs, by scripts.lst's name
+    QString script;
+    int current = -1;
+    if (critter->map_scripts_pid != -1) {
+        const auto sid = static_cast<uint32_t>(critter->map_scripts_pid);
+        const int section = MapScript::sidSection(sid);
+        if (section >= 0 && section < Map::SCRIPT_SECTIONS) {
+            for (const auto& s : map->getMapFile().map_scripts[section]) {
+                if (s.pid == sid) {
+                    current = static_cast<int>(s.script_id);
+                    auto* lst = resources().repository().load<Lst>(ResourcePaths::Lst::SCRIPTS);
+                    if (lst && s.script_id < lst->list().size()) {
+                        script = QString::fromStdString(lst->list().at(s.script_id)).section('.', 0, 0).trimmed();
+                    } else {
+                        QtDialogs::showWarning(this, "Dialogue", QString("Its script, number %1, is not in the game's "
+                                                                         "script list (Apply New Art brings a new one in).")
+                                                                     .arg(s.script_id));
+                        return;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    QString name;
+    if (const Pro* pro = resources().loadPro(critter->pro_pid)) {
+        if (Msg* msg = ProHelper::msgFile(resources(), pro->type())) {
+            name = QString::fromStdString(msg->message(pro->header.message_id).text);
+        }
+    }
+    DialogueEditorDialog dialog(runner.get(), script, name, critter->frm_pid, this);
+    dialog.exec();
+    if (dialog.savedIndex() >= 0 && dialog.savedIndex() != current) {
+        _currentEditorWidget->attachScript(critter, static_cast<int>(MapScript::ScriptType::CRITTER),
+            static_cast<uint32_t>(dialog.savedIndex()));
+        showStatusMessage(QString("The critter has its conversation's script, %1. Save the map; Tools > Apply New Art "
+                                  "puts the script in the game.")
+                              .arg(dialog.savedScript()));
     }
 }
 

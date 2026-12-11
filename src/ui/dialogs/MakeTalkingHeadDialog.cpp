@@ -3,6 +3,7 @@
 #include "ui/QtDialogs.h"
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/dialogs/JointMarksWidget.h"
+#include "ui/dialogs/SoundPlayback.h"
 #include "ui/theme/ThemeManager.h"
 
 #include <QBuffer>
@@ -34,14 +35,6 @@
 
 #include <algorithm>
 
-#ifdef Q_OS_WIN
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#include <mmsystem.h>
-#pragma comment(lib, "winmm.lib")
-#endif
 
 namespace geck {
 
@@ -55,28 +48,6 @@ namespace {
     constexpr int HEAD_H = 300;
     constexpr int NAME_DELAY_MS = 350;
     constexpr int TICK_MS = 25;
-
-    /// A recording played as it is (the system's own player: Windows' PlaySound, afplay, aplay). Not off screen,
-    /// where the tests run.
-    void playSound(const QString& wav) {
-        if (qEnvironmentVariable("QT_QPA_PLATFORM") == "offscreen") {
-            return;
-        }
-#ifdef Q_OS_WIN
-        const QString native = QDir::toNativeSeparators(wav);
-        PlaySoundW(reinterpret_cast<LPCWSTR>(native.utf16()), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
-#elif defined(Q_OS_MACOS)
-        QProcess::startDetached("afplay", { wav });
-#else
-        QProcess::startDetached("aplay", { "-q", wav });
-#endif
-    }
-
-    void stopSound() {
-#ifdef Q_OS_WIN
-        PlaySoundW(nullptr, nullptr, 0);
-#endif
-    }
 
     QPixmap headPixmap(const QImage& image) {
         return QPixmap::fromImage(image.scaled(HEAD_W, HEAD_H, Qt::KeepAspectRatio, Qt::FastTransformation));
@@ -101,7 +72,7 @@ MakeTalkingHeadDialog::MakeTalkingHeadDialog(ModToolsRunner* runner, QWidget* pa
 }
 
 MakeTalkingHeadDialog::~MakeTalkingHeadDialog() {
-    stopSound();
+    sound::stop();
 }
 
 void MakeTalkingHeadDialog::setupUI() {
@@ -657,7 +628,7 @@ void MakeTalkingHeadDialog::playLine() {
     stopPlaying();
     stopMovie();
     _playRow = row;
-    playSound(_lines[row].wav);
+    sound::play(_lines[row].wav);
     _playClock.start();
     _playTimer->start();
     tickPlaying();
@@ -687,7 +658,7 @@ void MakeTalkingHeadDialog::tickPlaying() {
 
 void MakeTalkingHeadDialog::stopPlaying() {
     if (_playRow >= 0) {
-        stopSound();
+        sound::stop();
     }
     _playTimer->stop();
     _playRow = -1;

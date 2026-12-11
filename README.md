@@ -74,6 +74,10 @@ Everything it needs comes in the zip: the `critter_kit` folder beside `gecko.exe
 
 The kit beside `gecko.exe` carries everything it uses: Blender, Rhubarb Lip Sync and its models (MIT), the lip-sync step of Dwelt Vauller's [VOCK](https://github.com/dweltvauller/vock) (MIT), and TeamX's snd2acm, which makes the game's sound files (free for entertainment and evaluation, never for making money).
 
+### Dialogue for any critter
+
+**Right-click a critter > Dialogue...** opens its conversation on Fallout 2's own dialogue screen, drawn from the game's own art and font as the engine draws it: the talking head over its backdrop (or, for a critter with no head, the critter itself, as the game shows the speaker on the map), the NPC's reply, the player's numbered options. **Click an option** to follow it as the player would. The head moves with the talk as the engine moves it: an option can be good or bad, which moves its mood one step that way when it is picked, and a reply can move it too as it is said; options show their mood in the Empathy perk's colours, blue for good and red for bad. A reply can be voiced with one of the head's lines from Make Talking Head, and it is then spoken on the head's mouths. **Right-click an option** to change its words, where it goes (another reply, a new one, the end of the talk, a fight, the trade screen), its mood, whether a player of low Intelligence sees it, when it shows, and what it does; **double-click the reply** to change its words. The side panel picks the head and the backdrop, lists the replies, sets a reply's mood and voice, and shows the options a player of low Intelligence sees. **Save** writes the conversation into the mod's dialogue file for the critter's script (a new one for a critter with none), keeping everything else in it as it was, makes the script and compiles it, and gives the critter that script on the map.
+
 ### A world map from a picture
 
 ![A relief picture of West Texas, and the Fallout world map the Map Maker painted from it](docs/hoglord/map-maker.png)
