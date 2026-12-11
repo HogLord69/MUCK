@@ -200,9 +200,8 @@ void MakeCritterDialog::setupUI() {
     _shouldersSpin->setSingleStep(5);
     _shouldersSpin->setValue(100);
     _shouldersSpin->setSuffix("%");
-    _shouldersSpin->setToolTip("How far apart its shoulders stand. 100%: as the rigging has them, the same on every "
-                               "critter. Fallout 2's own man is broad in the shoulder: a slim model often wants 115 "
-                               "to 130%.");
+    _shouldersSpin->setToolTip("How far apart its shoulders stand. 100%: where the model has them. Fallout 2's own "
+                               "man is broad in the shoulder: a slim model may want 110 to 125%.");
     buildRow->addWidget(_shouldersSpin);
     buildRow->addWidget(new QLabel("Width:"));
     _widthSpin = new QSpinBox();
