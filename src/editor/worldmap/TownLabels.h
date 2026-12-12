@@ -58,6 +58,7 @@ struct Style {
     int tilt = 0;                    ///< how far the last letter stands below the first (negative: above)
     bool flip = false;               ///< the plate mirrored
     std::vector<std::pair<char, std::string>> prefer; ///< (letter, donor) taken before the donors' order
+    bool borrow = true; ///< a letter none of the donors has or can make taken from another size, at this one's height
 };
 
 /// A letter cut from a label: its pixels (-1 where the plate shows) and its core (the pale letter
@@ -120,10 +121,13 @@ private:
     std::array<std::array<uint8_t, 3>, 256> _rgb{};
 };
 
-/// A letter a donor lacks, made from its own letters (see the file comment), or nullopt.
+/// A letter a donor lacks, made from its own letters (see the file comment), or nullopt: C, U, D, Q and 0 from
+/// an O, J from a U, P, B and K from an R (B from a P too), F and L from an E, I from any letter's upright, W
+/// and X from a V, Z from an N.
 std::optional<Glyph> madeFrom(char ch, const std::map<char, Glyph>& have);
 
-/// The letter a style sets for ch, or nullopt when none of its donors has or can make it.
+/// The letter a style sets for ch: its donors' own or made from theirs, else (when the style borrows) the one
+/// nearest in height of any label's, drawn at the style's height; nullopt when no label has or can make it.
 std::optional<Glyph> letterFor(char ch, const Style& style, const Letters& letters);
 
 /// A label: its pixels, or why it can't be set (a letter no donor has, or words too wide).
@@ -138,8 +142,9 @@ struct Label {
 /// The words (made capitals) set in a style on the plate.
 Label render(const Letters& letters, const std::string& words, const Style& style);
 
-/// A style for words in no style of their own: the largest of the middle, small and narrow sizes they
-/// fit in, its donors in a turn picked by the words. nullopt when they fit none.
+/// A style for words in no style of their own: the largest of the middle, small and narrow sizes whose own
+/// letters set them, its donors in a turn picked by the words; else the size that borrows the fewest letters
+/// from another. nullopt when they fit none (a letter no label has or can make, or words too wide).
 std::optional<Style> defaultStyle(const Letters& letters, const std::string& words);
 
 /// A label's pixels as a one-frame FRM (version 4, 10 frames a second, no shifts).

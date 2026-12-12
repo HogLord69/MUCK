@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
+#include <map>
 #include <set>
 #include <stdexcept>
 
@@ -542,6 +544,200 @@ const std::vector<uint8_t>& Letters::label(const std::string& donor) const {
     return it == _labels.end() ? none : it->second;
 }
 
+namespace {
+
+    /// left and right again from the core, after columns were taken away or added (top and foot stay: the
+    /// foot sits the letter on the line)
+    void rebound(Glyph& g) {
+        int cl = -1, cr = -1;
+        for (int y = 0; y < g.h; ++y) {
+            for (int x = 0; x < g.w; ++x) {
+                if (g.coreAt(y, x)) {
+                    cl = cl < 0 ? x : std::min(cl, x);
+                    cr = std::max(cr, x);
+                }
+            }
+        }
+        if (cl >= 0) {
+            g.left = cl;
+            g.right = cr;
+        }
+    }
+
+    /// The colour most of a letter's core is painted.
+    int inkOf(const Glyph& g) {
+        std::map<int, int> count;
+        for (std::size_t k = 0; k < g.px.size(); ++k) {
+            if (g.core[k] && g.px[k] >= 0) {
+                ++count[g.px[k]];
+            }
+        }
+        int best = -1, most = 0;
+        for (const auto& [v, n] : count) {
+            if (n > most) {
+                most = n;
+                best = v;
+            }
+        }
+        return best;
+    }
+
+    /// The row where an R's or a P's bowl closes: in the middle third, the row with most core right of the stem.
+    int barOf(const Glyph& g) {
+        const int from = g.top + (g.foot - g.top) / 3, to = g.top + 2 * (g.foot - g.top) / 3;
+        int bar = from, most = -1;
+        for (int r = from; r <= to; ++r) {
+            int n = 0;
+            for (int x = g.left + STROKE; x <= g.right; ++x) {
+                n += g.coreAt(r, x) ? 1 : 0;
+            }
+            if (n > most) {
+                most = n;
+                bar = r;
+            }
+        }
+        return bar;
+    }
+
+    /// Row sy of src written over row y of g: its letter and its edge, where it has them.
+    void copyRow(Glyph& g, int y, const Glyph& src, int sy, int x0) {
+        if (y < 0 || y >= g.h || sy < 0 || sy >= src.h) {
+            return;
+        }
+        for (int x = std::max(x0, 0); x < std::min(g.w, src.w); ++x) {
+            const int v = src.at(sy, x);
+            if (v >= 0 && (g.at(y, x) < 0 || src.coreAt(sy, x))) {
+                g.at(y, x) = v;
+            }
+            if (src.coreAt(sy, x)) {
+                g.coreAt(y, x) = 1;
+            }
+        }
+    }
+
+    /// Row y of g emptied from column x0 on.
+    void clearRow(Glyph& g, int y, int x0) {
+        if (y < 0 || y >= g.h) {
+            return;
+        }
+        for (int x = std::max(x0, 0); x < g.w; ++x) {
+            g.at(y, x) = -1;
+            g.coreAt(y, x) = 0;
+        }
+    }
+
+    /// A letter's height: its core from top to foot (its rows may have gaps, as the label's speckle leaves them).
+    int heightOf(const Glyph& g) {
+        return g.foot - g.top + 1;
+    }
+
+    /// The colour a letter's shade is painted (below and right of its core), or -1 when it has none.
+    int shadeOf(const Glyph& g) {
+        std::map<int, int> count;
+        for (int y = 1; y < g.h; ++y) {
+            for (int x = 1; x < g.w; ++x) {
+                if (!g.coreAt(y, x) && g.coreAt(y - 1, x - 1) && g.at(y, x) >= 0) {
+                    ++count[g.at(y, x)];
+                }
+            }
+        }
+        int best = -1, most = 0;
+        for (const auto& [v, n] : count) {
+            if (n > most) {
+                most = n;
+                best = v;
+            }
+        }
+        return best;
+    }
+
+    /// Pixel (y, x) painted as the letter's ink, with its shade below and right where nothing of the letter is.
+    void ink(Glyph& g, int y, int x, int colour, int shade) {
+        if (y < 0 || y >= g.h || x < 0 || x >= g.w) {
+            return;
+        }
+        g.at(y, x) = colour;
+        g.coreAt(y, x) = 1;
+        if (shade >= 0 && y + 1 < g.h && x + 1 < g.w && !g.coreAt(y + 1, x + 1)) {
+            g.at(y + 1, x + 1) = shade;
+        }
+    }
+
+    /// The middle height of a label's letters (its own letters are all of a size; one letter's top or foot may
+    /// take in a pale speck of the plate).
+    int labelHeight(const std::map<char, Glyph>& have) {
+        std::vector<int> heights;
+        for (const auto& [ch, g] : have) {
+            heights.push_back(heightOf(g));
+        }
+        if (heights.empty()) {
+            return 0;
+        }
+        std::sort(heights.begin(), heights.end());
+        return heights[heights.size() / 2];
+    }
+
+    /// The middle width of a label's letters (its I's left out, being a stem only).
+    int labelWidth(const std::map<char, Glyph>& have) {
+        std::vector<int> widths;
+        for (const auto& [ch, g] : have) {
+            if (ch != 'I') {
+                widths.push_back(g.width());
+            }
+        }
+        if (widths.empty()) {
+            return 0;
+        }
+        std::sort(widths.begin(), widths.end());
+        return widths[widths.size() / 2];
+    }
+
+    /// A letter drawn again fy times as tall and fx times as wide, its pixels taken nearest for nearest (they are
+    /// palette indexes).
+    Glyph scaled(const Glyph& s, double fy, double fx) {
+        Glyph g;
+        g.donor = s.donor;
+        g.h = std::max(1, static_cast<int>(std::lround(s.h * fy)));
+        g.w = std::max(1, static_cast<int>(std::lround(s.w * fx)));
+        g.px.assign(static_cast<std::size_t>(g.w * g.h), -1);
+        g.core.assign(static_cast<std::size_t>(g.w * g.h), 0);
+        for (int y = 0; y < g.h; ++y) {
+            const int sy = std::min(s.h - 1, static_cast<int>((y + 0.5) / fy));
+            for (int x = 0; x < g.w; ++x) {
+                const int sx = std::min(s.w - 1, static_cast<int>((x + 0.5) / fx));
+                g.at(y, x) = s.at(sy, sx);
+                g.coreAt(y, x) = s.coreAt(sy, sx) ? 1 : 0;
+            }
+        }
+        int rt = -1, rb = -1;
+        for (int y = 0; y < g.h; ++y) {
+            for (int x = 0; x < g.w; ++x) {
+                if (g.coreAt(y, x)) {
+                    rt = rt < 0 ? y : rt;
+                    rb = y;
+                }
+            }
+        }
+        g.top = std::max(rt, 0);
+        g.foot = std::max(rb, 0);
+        rebound(g);
+        g.sit = roundHalfEven(s.sit * fy);
+        tidy(g);
+        return g;
+    }
+
+    /// The letters of a style's first label that the game has (its words' letters come from it first), or none.
+    const std::map<char, Glyph>* styleLabel(const Style& style, const Letters& letters) {
+        for (const auto& donor : style.donors) {
+            if (!letters.of(donor).empty()) {
+                return &letters.of(donor);
+            }
+        }
+        return nullptr;
+    }
+
+} // namespace
+
 std::optional<Glyph> madeFrom(char ch, const std::map<char, Glyph>& have) {
     const auto o = have.find('O');
     if (ch == 'C' && o != have.end()) {
@@ -581,19 +777,143 @@ std::optional<Glyph> madeFrom(char ch, const std::map<char, Glyph>& have) {
     }
     if (ch == 'P' && have.count('R')) {
         Glyph g = have.at('R');
-        const int from = g.top + (g.foot - g.top) / 3, to = g.top + 2 * (g.foot - g.top) / 3;
-        int bar = from, most = -1;
-        for (int r = from; r <= to; ++r) {
-            int n = 0;
-            for (int x = g.left + STROKE; x <= g.right; ++x) {
-                n += g.coreAt(r, x) ? 1 : 0;
-            }
-            if (n > most) {
-                most = n;
-                bar = r;
+        erase(g, barOf(g) + 1, g.h - 1, g.left + STROKE, g.w - 1);
+        return g;
+    }
+    if (ch == '0' && o != have.end()) {
+        return o->second;
+    }
+    if (ch == 'B' && (have.count('P') || have.count('R'))) {
+        // a P with its bowl again below it
+        const Glyph p = have.count('P') ? have.at('P') : *madeFrom('P', have);
+        Glyph g = p;
+        const int bar = barOf(p), d = p.foot - bar;
+        for (int y = bar + 1; y <= p.foot + 1; ++y) {
+            clearRow(g, y, p.left + STROKE);
+        }
+        for (int y = p.foot + 1; y > bar; --y) {
+            copyRow(g, y, p, y - d, p.left + STROKE);
+        }
+        tidy(g);
+        rebound(g);
+        return g;
+    }
+    if (ch == 'K' && have.count('R')) {
+        // an R's upright and leg, the bowl given up for the leg turned upward
+        const Glyph& r = have.at('R');
+        Glyph g = r;
+        const int bar = barOf(r), legTop = bar + 1, legFoot = r.foot;
+        for (int y = 0; y <= bar; ++y) {
+            clearRow(g, y, r.left + STROKE);
+        }
+        if (legFoot > legTop && bar > r.top) {
+            for (int y = r.top; y <= bar; ++y) {
+                const int sy = legFoot - (y - r.top) * (legFoot - legTop) / (bar - r.top);
+                copyRow(g, y, r, sy, r.left + STROKE);
             }
         }
-        erase(g, bar + 1, g.h - 1, g.left + STROKE, g.w - 1);
+        tidy(g);
+        rebound(g);
+        return g;
+    }
+    if (ch == 'L' && have.count('E')) {
+        Glyph g = have.at('E');
+        erase(g, 0, g.foot - STROKE, g.left + STROKE, g.w - 1);
+        rebound(g);
+        return g;
+    }
+    if (ch == 'I') {
+        // a stem, from a letter that stands on one: its right edge keeps the colour of the edge beside it
+        for (char from : { 'L', 'E', 'F', 'P', 'R', 'D', 'B', 'K', 'N', 'H' }) {
+            const auto it = have.find(from);
+            if (it == have.end()) {
+                continue;
+            }
+            const Glyph& s = it->second;
+            Glyph g = s;
+            const int edge = s.left + STROKE;
+            int fade = -1;
+            for (int y = s.top; y <= s.foot && fade < 0; ++y) {
+                if (edge < s.w && !s.coreAt(y, edge) && s.at(y, edge) >= 0) {
+                    fade = s.at(y, edge);
+                }
+            }
+            const int colour = inkOf(s);
+            for (int y = 0; y < g.h; ++y) {
+                clearRow(g, y, edge);
+                if (fade >= 0 && edge < g.w && y >= s.top && y <= s.foot) {
+                    g.at(y, edge) = fade;
+                }
+                for (int x = s.left; x < edge && y >= s.top && y <= s.foot; ++x) {
+                    if (!g.coreAt(y, x)) {
+                        g.at(y, x) = colour;
+                        g.coreAt(y, x) = 1;
+                    }
+                }
+            }
+            tidy(g);
+            rebound(g);
+            return g;
+        }
+    }
+    if (ch == 'J' && (have.count('U') || o != have.end())) {
+        // a U whose left side is cut down to the hook
+        Glyph g = have.count('U') ? have.at('U') : *madeFrom('U', have);
+        erase(g, 0, g.top + 2 * (g.foot - g.top) / 3, 0, g.left + STROKE - 1);
+        rebound(g);
+        return g;
+    }
+    if (ch == 'Q' && o != have.end()) {
+        // an O with a short tail across its foot on the right
+        Glyph g = o->second;
+        const int colour = inkOf(g), shade = shadeOf(g);
+        for (int k = 0; k < 3; ++k) {
+            const int y = g.foot - 1 + k, x = g.right - 2 + k;
+            for (int dx = 0; dx < STROKE; ++dx) {
+                ink(g, y, x + dx, colour, shade);
+            }
+        }
+        rebound(g);
+        return g;
+    }
+    if (ch == 'X' && have.count('V')) {
+        // a V pressed into the top half, and the same turned over below it
+        const Glyph& v = have.at('V');
+        Glyph g = v;
+        const int top = v.top, foot = v.foot, mid = (top + foot) / 2;
+        for (int y = top; y <= foot + 1; ++y) {
+            clearRow(g, y, 0);
+        }
+        for (int y = top; y <= foot; ++y) {
+            const int sy = y <= mid ? top + (y - top) * (foot - top) / std::max(1, mid - top)
+                                    : top + (foot - y) * (foot - top) / std::max(1, foot - mid - 1);
+            copyRow(g, y, v, std::min(sy, foot), 0);
+        }
+        tidy(g);
+        rebound(g);
+        return g;
+    }
+    if (ch == 'Z' && have.count('N')) {
+        // in an N's box and colours: bars at top and foot, and the stroke from the top's right end to the foot's left
+        const Glyph& n = have.at('N');
+        Glyph g = n;
+        for (int y = 0; y < g.h; ++y) {
+            clearRow(g, y, 0);
+        }
+        const int colour = inkOf(n), shade = shadeOf(n), span = std::max(1, n.foot - n.top);
+        const int run = std::max(0, n.right - n.left + 1 - STROKE);
+        for (int y = n.top; y <= n.foot; ++y) {
+            if (y < n.top + STROKE || y > n.foot - STROKE) {
+                for (int x = n.left; x <= n.right; ++x) {
+                    ink(g, y, x, colour, shade);
+                }
+            }
+            const int x0 = n.left + (n.foot - y) * run / span;     // the stroke: top right to foot left
+            for (int dx = 0; dx < STROKE; ++dx) {
+                ink(g, y, x0 + dx, colour, shade);
+            }
+        }
+        rebound(g);
         return g;
     }
     if (ch == 'F' && have.count('E')) {
@@ -652,7 +972,39 @@ std::optional<Glyph> letterFor(char ch, const Style& style, const Letters& lette
             return made;
         }
     }
-    return std::nullopt;
+    if (!style.borrow) {
+        return std::nullopt;
+    }
+    // none of the style's labels has it or can make it: the nearest in height of any label's, drawn at the style's
+    const auto* own = styleLabel(style, letters);
+    const int height = own ? labelHeight(*own) : 0, width = own ? labelWidth(*own) : 0;
+    std::optional<Glyph> best;
+    int bestHeight = 0, bestWidth = 0;
+    for (const auto& donor : donors()) {
+        const auto& have = letters.of(donor.name);
+        std::optional<Glyph> g;
+        if (const auto it = have.find(ch); it != have.end()) {
+            g = it->second;
+        } else {
+            g = madeFrom(ch, have);
+        }
+        const int h = labelHeight(have);
+        if (g && h > 0 && (!best || std::abs(h - height) < std::abs(bestHeight - height))) {
+            best = std::move(g);
+            bestHeight = h;
+            bestWidth = labelWidth(have);
+        }
+    }
+    // drawn at the style's height, and as broad for its height as the style's letters are for theirs
+    if (best && height > 0 && heightOf(*best) != height) {
+        const double fy = static_cast<double>(height) / heightOf(*best);
+        const double fx = width > 0 && bestWidth > 0 ? fy * (static_cast<double>(width) / height) / (static_cast<double>(bestWidth) / bestHeight) : fy;
+        best = scaled(*best, fy, fx);
+    }
+    if (best) {
+        best->sit = 0; // its own label's slope is no part of this one: it sits on the line
+    }
+    return best;
 }
 
 Label render(const Letters& letters, const std::string& words, const Style& style) {
@@ -706,18 +1058,44 @@ Label render(const Letters& letters, const std::string& words, const Style& styl
 std::optional<Style> defaultStyle(const Letters& letters, const std::string& words) {
     const std::string text = upper(words);
     const uint32_t key = crc32(reinterpret_cast<const uint8_t*>(text.data()), text.size());
-    for (const char* size : { "middle", "small", "narrow" }) {
+    auto styleOf = [&](const char* size) {
         const auto& list = sizeDonors(size);
         const std::size_t k = key % list.size();
         Style style;
         style.donors.assign(list.begin() + static_cast<std::ptrdiff_t>(k), list.end());
         style.donors.insert(style.donors.end(), list.begin(), list.begin() + static_cast<std::ptrdiff_t>(k));
         style.gap = std::string(size) == "middle" ? 3 : 2;
+        return style;
+    };
+    // a size whose own labels set every letter first
+    for (const char* size : { "middle", "small", "narrow" }) {
+        Style style = styleOf(size);
+        style.borrow = false;
         if (layOut(letters, text, style).error.empty()) {
+            style.borrow = true;
             return style;
         }
     }
-    return std::nullopt;
+    // else the size that borrows the fewest letters from another, drawn at its height
+    std::optional<Style> best;
+    int fewest = 0;
+    for (const char* size : { "middle", "small", "narrow" }) {
+        Style style = styleOf(size);
+        if (!layOut(letters, text, style).error.empty()) {
+            continue;
+        }
+        Style own = style;
+        own.borrow = false;
+        int borrowed = 0;
+        for (char ch : text) {
+            borrowed += ch != ' ' && !letterFor(ch, own, letters) ? 1 : 0;
+        }
+        if (!best || borrowed < fewest) {
+            best = style;
+            fewest = borrowed;
+        }
+    }
+    return best;
 }
 
 std::vector<uint8_t> frmBytes(const std::vector<uint8_t>& pixels) {

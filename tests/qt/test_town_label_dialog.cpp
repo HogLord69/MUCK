@@ -91,12 +91,12 @@ TEST_CASE("Make Town Label sets a place's name in Fallout 2's letters and saves 
     const auto expected = townlabel::frmBytes(dialog.label().pixels);
     CHECK(bytes == QByteArray(reinterpret_cast<const char*>(expected.data()), static_cast<qsizetype>(expected.size())));
 
-    // words its letters can't set: no label, and Save is off
+    // words its letters can't set (no label of Fallout 2's has a 6, or can make one): no label, and Save is off
     pick(child<QComboBox>(dialog, "first1"), QString());
     pick(child<QComboBox>(dialog, "first2"), QString());
     pick(child<QComboBox>(dialog, "first3"), QString());
     pick(child<QComboBox>(dialog, "size"), QString());
-    words->setText("Fort Stockton");
+    words->setText("Route 66");
     CHECK_FALSE(dialog.label().ok);
     CHECK_FALSE(save->isEnabled());
     CHECK_FALSE(child<QLabel>(dialog, "status")->text().isEmpty());
