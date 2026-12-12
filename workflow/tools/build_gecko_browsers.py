@@ -187,7 +187,7 @@ def write_launcher(stem: str, label: str, data_paths: list[str], source: str) ->
         encoding="utf-8")
     (OUT / f"{stem}.bat").write_text(
         "@echo off\r\n"
-        f'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0{stem}.ps1"\r\n',
+        f'"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0{stem}.ps1"\r\n',
         encoding="utf-8", newline="")
 
 

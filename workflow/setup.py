@@ -247,7 +247,9 @@ def build_base(fo2: Path, base: Path, yes: bool) -> bool:
         say("  skipped. Later:  python setup.py --build-base")
         return False
     ps1 = KIT / "tools" / "make-base.ps1"
-    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1),
+    # Windows' own PowerShell, from its folder: not every PATH holds it
+    shell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    r = subprocess.run([str(shell) if shell.is_file() else "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1),
                         "-Src", str(fo2), "-Dst", str(base)])
     return r.returncode == 0 and (base / "master.dat").is_file()
 

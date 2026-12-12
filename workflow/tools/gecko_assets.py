@@ -1564,6 +1564,7 @@ def cmd_dialogue_save(args) -> dict:
     if not path.exists():
         if script_taken(script):
             raise Refused(f"The script name {script} has been taken since the editor opened: open it again.")
+        path.parent.mkdir(parents=True, exist_ok=True)       # a new mod's first dialogue
         path.write_bytes(dlg_edit.new_file(script, args.name or script).encode("utf-8"))
         made = True
     else:

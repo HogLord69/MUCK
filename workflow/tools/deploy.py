@@ -379,9 +379,6 @@ def main() -> int:
         d.write_bytes("art\\cuts\\elder.cfg", intro_cfg())
         d.write_bytes("art\\cuts\\eldersub.pal", intro_subpal())
         print(f"intro: {INTRO_MVE.name} -> art/cuts/elder.mve, with elder.sve, elder.cfg and eldersub.pal")
-    else:
-        print(f"WARNING: {INTRO_MVE} is not there, so New Game plays no intro: "
-              f"python tools/mve_write.py build/movies/intro_timed.mp4 --out build/movies/foc_intro.mve")
 
     # --- alternative-format music --------------------------------------------
     # sfall's mp3/wma/wav substitution for an .acm looks on the real disk in

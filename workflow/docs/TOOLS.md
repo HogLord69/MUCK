@@ -159,3 +159,16 @@ Allocate ids, assemble the game's lists, register the map on the world map, chec
 | `validate.py` | Check the mod's ID space and cross-references before it ever runs. |
 | `deploy.py` | Assemble the mod into the working base install so it can be played. |
 | `install-sfall.py` | Install an upstream sfall release into the working base. |
+
+## 8. Write dialogue
+
+Right-click a critter > Dialogue... in M.U.C.K.: the conversation file, the script made from it and compiled, and the talking head and its voiced lines on the game's own dialogue screen.
+
+| Tool | What it does |
+|---|---|
+| `dlg.py` | Compile a character's dialogue file (mod/dialog_src/<name>.dlg) into its script (scripts_src/foc/<name>.ssl) and message file (mod/data/text/english/dialog/<name>.msg). |
+| `dlg_edit.py` | A character's dialogue file (mod/dialog_src/<name>.dlg, tools/dlg.py's format) as M.U.C.K.'s dialogue editor sees it, and written back. |
+| `dialogue_art.py` | What M.U.C.K.'s dialogue editor draws, from the game's own files, as the engine draws it (fallout2-ce game_dialog.cc): the dialogue screen (alltlk.frm, with di_talk.frm under it at the bottom), the dialogue font (font1.aaf, fon... |
+| `acm_to_wav.py` | Decode a game ACM (music, speech, sound) to a 16-bit WAV with the engine's own decoder. |
+| `build.py` | Compile every project .ssl to .int. |
+| `dialog_fit.py` | Check that every dialogue menu fits the dialogue box. |

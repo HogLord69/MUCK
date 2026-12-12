@@ -3,7 +3,16 @@ config.json
 base/
 corpus/
 _safety_backups/
-scripts_src/
+# scripts_src: the headers a dialogue's script is made with ship with the kit; what the tools write there
+# (foc_ids.h, each dialogue's .ssl) is the mod's own
+scripts_src/foc/*
+!scripts_src/foc/foc_dlg.h
+!scripts_src/foc/foc_crit.h
+!scripts_src/foc/foc_bark.h
+!scripts_src/foc/foc_walk.h
+!scripts_src/foc/foc_shop.h
+mod/dialog_src/
+build/
 mod/data/
 mod/assets.csv
 ASSETS.md
