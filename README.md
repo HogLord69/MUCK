@@ -216,7 +216,7 @@ It builds exactly as gecko does: see [gecko's README](https://github.com/JanSime
 
 - **gecko**, the editor M.U.C.K. is built on, is [Jan Simek's](https://github.com/JanSimek/gecko), under the Apache 2.0 licence ([LICENSE](LICENSE)). M.U.C.K.'s changes are under the same licence.
 - **The name M.U.C.K.** is Golbolco's, who has also advised on its tools. Thank you, Golbolco: [youtube.com/@golbolco](https://www.youtube.com/@golbolco).
-- **M.U.C.K.'s tools**, and the welcome screen's Vault Boy with a hog's head, are the HogLord's.
+- **M.U.C.K.'s tools**, and the welcome screen's Vault Boy with a hog's head, are the HogLord's, Hogified Vault Boy made by Violator .
 - **The Map Maker** paints with the world map of *Fallout: Sonora* (2020-2021), the work of Alexander "BLACK DESIGNER" Poshelyuzhin, Alexander "Red888guns" Berezin and their team, used with their permission. Credit them when you share a map made with it.
 - **The stamps** carry the credits of the games they were cut from ([`resources/stamps/README.md`](resources/stamps/README.md)).
 - **The road, spray and eraser brushes and the desert generator** follow Lucek's brushes and MapGen for the FOnline mapper ([FOffline/FOnline-rev412-engine-mods](https://github.com/FOffline/FOnline-rev412-engine-mods)), which their author made free to use. The road brush's rules are ported from them; the rest is written afresh.
