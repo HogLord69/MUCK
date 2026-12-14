@@ -15,12 +15,12 @@
 namespace geck::resource {
 
 DataFileSystem::DataFileSystem()
-    : _vfs(std::make_shared<vfspp::VirtualFileSystem>()) {
+    : _vfs(std::make_shared<vfspp::VirtualFileSystem<vfspp::MultiThreadedPolicy>>()) {
 }
 
 void DataFileSystem::clear() {
     const std::scoped_lock lock(_mutex);
-    _vfs = std::make_shared<vfspp::VirtualFileSystem>();
+    _vfs = std::make_shared<vfspp::VirtualFileSystem<vfspp::MultiThreadedPolicy>>();
 }
 
 namespace {
@@ -75,7 +75,7 @@ void DataFileSystem::addDataPath(const std::filesystem::path& path) {
     if (std::filesystem::is_directory(*mountRoot, ec)) {
         // Mount only this directory's loose files; its master.dat/critter.dat are explicit data-path
         // entries of their own (see util::expandDataPaths) rather than silently nested-mounted here.
-        fileSystem = std::make_shared<vfspp::NativeFileSystem>("/", mountRoot->string());
+        fileSystem = std::make_shared<vfspp::NativeFileSystem<vfspp::MultiThreadedPolicy>>("/", mountRoot->string());
     } else if (isDatArchive(*mountRoot)) {
         fileSystem = std::shared_ptr<geck::GeckDat2FileSystem>(new geck::GeckDat2FileSystem("/", mountRoot->string()));
     } else {
@@ -178,12 +178,12 @@ void DataFileSystem::refresh() {
         _vfs->RemoveFileSystem("/", fileSystem);
     }
     for (const auto& fileSystem : mounts) {
-        const auto native = std::dynamic_pointer_cast<vfspp::NativeFileSystem>(fileSystem);
+        const auto native = std::dynamic_pointer_cast<vfspp::NativeFileSystem<vfspp::MultiThreadedPolicy>>(fileSystem);
         if (!native) {
             _vfs->AddFileSystem("/", fileSystem); // DAT/other: immutable, reuse as-is
             continue;
         }
-        auto fresh = std::make_shared<vfspp::NativeFileSystem>("/", native->BasePath());
+        auto fresh = std::make_shared<vfspp::NativeFileSystem<vfspp::MultiThreadedPolicy>>("/", native->BasePath());
         if (fresh->Initialize()) {
             _vfs->AddFileSystem("/", fresh);
         } else {
@@ -206,7 +206,7 @@ namespace {
             return MountedSourceInfo{ MountedSourceInfo::Kind::Dat, datPath, "DAT (" + label + ")" };
         }
 
-        if (auto nativeFs = std::dynamic_pointer_cast<vfspp::NativeFileSystem>(fileSystem)) {
+        if (auto nativeFs = std::dynamic_pointer_cast<vfspp::NativeFileSystem<vfspp::MultiThreadedPolicy>>(fileSystem)) {
             const std::filesystem::path nativePath(nativeFs->BasePath());
             std::string label = nativePath.filename().string();
             if (label.empty()) {
