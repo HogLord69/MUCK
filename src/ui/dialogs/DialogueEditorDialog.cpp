@@ -2,6 +2,7 @@
 
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/dialogs/DialogueScreenWidget.h"
+#include "ui/dialogs/HeadFramingDialog.h"
 #include "ui/dialogs/SoundPlayback.h"
 #include "ui/theme/ThemeManager.h"
 
@@ -108,6 +109,12 @@ void DialogueEditorDialog::setupUI() {
     _headCombo->setToolTip("The talking head the player sees. With none, the game shows the critter on the map, "
                            "over the plain dialogue box.");
     look->addRow("Talking head:", _headCombo);
+    _sizeHeadButton = new QPushButton("Size and Place...");
+    _sizeHeadButton->setObjectName("sizeHeadButton");
+    _sizeHeadButton->setToolTip("Make the head larger or smaller and move it in the window, so it lines up and the edge the "
+                                "model was cut at doesn't show. For a head made with Make Talking Head: it is rendered again");
+    connect(_sizeHeadButton, &QPushButton::clicked, this, &DialogueEditorDialog::sizeHead);
+    look->addRow(QString(), _sizeHeadButton);
     _backdropCombo = new QComboBox();
     _backdropCombo->setObjectName("backdropCombo");
     _backdropCombo->setToolTip("What is behind the head (art\\backgrnd)");
@@ -262,7 +269,8 @@ void DialogueEditorDialog::showOpened(const ModToolResult& result) {
         const QJsonArray c = it.value().toArray();
         colors.insert(it.key(), QColor(c.at(0).toInt(), c.at(1).toInt(), c.at(2).toInt()));
     }
-    _screen->setArt(QImage(art.value("screen").toString()), font, colors);
+    _screenArt = QImage(art.value("screen").toString());
+    _screen->setArt(_screenArt, font, colors);
     if (result.json.contains("critter") && !result.json.value("critter").isNull()) {
         _screen->setCritter(QImage(result.json.value("critter").toString()));
     }
@@ -337,6 +345,16 @@ void DialogueEditorDialog::loadHead() {
         [this](const ModToolResult& result) { showHead(result); });
 }
 
+void DialogueEditorDialog::sizeHead() {
+    if (_headName.isEmpty()) {
+        return;
+    }
+    sound::stop();
+    HeadFramingDialog dialog(_runner, _headName, _screenArt, _backdropArt, this);
+    connect(&dialog, &HeadFramingDialog::headRendered, this, &DialogueEditorDialog::loadHead);
+    dialog.exec();
+}
+
 void DialogueEditorDialog::showHead(const ModToolResult& result) {
     _strips.clear();
     _frames.clear();
@@ -366,7 +384,8 @@ void DialogueEditorDialog::showHead(const ModToolResult& result) {
         _voices << v.toString();
     }
     const QString bgPng = result.json.value("backdrop").toString();
-    _screen->setBackdrop(bgPng.isEmpty() ? QImage() : QImage(bgPng));
+    _backdropArt = bgPng.isEmpty() ? QImage() : QImage(bgPng);
+    _screen->setBackdrop(_backdropArt);
     showIdle();
     refreshPanel();
 }
@@ -494,6 +513,7 @@ void DialogueEditorDialog::refreshPanel() {
     }
     _voiceCombo->setCurrentIndex(std::max(0, _voiceCombo->findData(n ? n->voice : QString())));
     _voiceCombo->setEnabled(!_headName.isEmpty() && !_readOnly);
+    _sizeHeadButton->setEnabled(!_headName.isEmpty()); // the head's own files, not the conversation
     _playButton->setEnabled(n && !n->voice.isEmpty() && _voices.contains(n->voice));
     _removeReplyButton->setEnabled(n && _current != "start" && !_readOnly);
     QStringList notes;

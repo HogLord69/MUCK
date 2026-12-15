@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "ui/assets/ModToolsRunner.h"
+#include "ui/dialogs/HeadFramingWidget.h"
 #include "ui/dialogs/JointMarksWidget.h"
 #include "ui/dialogs/MakeTalkingHeadDialog.h"
 
@@ -12,7 +13,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QLineF>
+#include <QPainter>
 #include <QPushButton>
+#include <QSlider>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -41,6 +44,9 @@ with open(os.path.join(kit, "calls.txt"), "a", encoding="utf-8") as f:
     f.write(json.dumps(sys.argv[1:]) + "\n")
 cmd = sys.argv[1]
 work = os.path.join(kit, "work")
+still = {"png": os.path.join(kit, "still.png"), "px": 300.0, "x0": 300.0, "y0": 0.0, "top": 0.03, "chin": 0.66,
+         "points": {"L Pupil": [-0.06, -0.1, 0.4], "R Pupil": [0.06, -0.1, 0.4], "Chin": [0.0, -0.1, 0.1],
+                    "Top": [0.0, 0.0, 0.55]}}
 if cmd == "head-load":
     os.makedirs(work, exist_ok=True)
     out = {"ok": True, "work": work, "front": os.path.join(kit, "view.png"), "side": os.path.join(kit, "view.png"),
@@ -50,7 +56,10 @@ if cmd == "head-load":
                       "Top": [0.0, 0.0, 0.55]},
            "bones": [["L Pupil", "R Pupil"]],
            "labels": {"L Pupil": "its left pupil", "R Pupil": "its right pupil", "Chin": "the bottom of the chin",
-                      "Top": "the top of the head"}, "turn": int(sys.argv[sys.argv.index("--turn") + 1])}
+                      "Top": "the top of the head"}, "turn": int(sys.argv[sys.argv.index("--turn") + 1]), "still": still}
+elif cmd == "head-screen":
+    out = {"ok": True, "screen": os.path.join(kit, "view.png"), "bg": 2, "backdrop": os.path.join(kit, "mouth.png"),
+           "backdrops": [{"index": 1, "name": "back1"}, {"index": 2, "name": "rstymetl"}]}
 elif cmd == "head-test":
     import time
     if "--points" in sys.argv:
@@ -58,7 +67,7 @@ elif cmd == "head-test":
         shutil.copy(sys.argv[sys.argv.index("--points") + 1], os.path.join(kit, "points_seen.json"))
     out = {"ok": True, "work": work, "name": sys.argv[sys.argv.index("--name") + 1],
            "preview": os.path.join(kit, "mouth.png"), "rest": os.path.join(kit, "mouth.png"),
-           "mouths": [os.path.join(kit, "mouth.png")] * 9}
+           "mouths": [os.path.join(kit, "mouth.png")] * 9, "still": still}
 elif cmd == "head-voice":
     stem = sys.argv[sys.argv.index("--stem") + 1]
     out = {"ok": True, "stem": stem, "wav": os.path.join(kit, "line.wav"), "seconds": 1.5,
@@ -88,6 +97,15 @@ TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and m
     QImage mouth(388, 200, QImage::Format_RGB32);
     mouth.fill(QColor(30, 20, 10));
     REQUIRE(mouth.save(QDir(tmp.path()).filePath("mouth.png")));
+    // the head as the game's camera sees it: shoulders cut off at 0.9 of the window's height
+    QImage still(600, 600, QImage::Format_ARGB32);
+    still.fill(Qt::transparent);
+    {
+        QPainter p(&still);
+        p.fillRect(QRect(240, 9, 120, 189), QColor(200, 150, 120));
+        p.fillRect(QRect(150, 198, 300, 72), QColor(80, 60, 40));
+    }
+    REQUIRE(still.save(QDir(tmp.path()).filePath("still.png")));
     writeText(kit / "Vault_Head.glb", "glTF");
     writeText(kit / "line.wav", "RIFF");
 
@@ -108,7 +126,11 @@ TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and m
     CHECK_FALSE(make->isEnabled());
     CHECK_FALSE(test->isEnabled()); // nothing read yet
     CHECK(tabs->tabText(0) == "Face");
-    CHECK(tabs->tabText(1) == "Voice");
+    CHECK(tabs->tabText(1) == "Size and Place");
+    CHECK(tabs->tabText(2) == "Voice");
+    auto* framing = dialog.findChild<geck::HeadFramingWidget*>("headFraming");
+    auto* size = dialog.findChild<QSlider*>("headSizeSlider");
+    REQUIRE((framing && size));
 
     // reading the model shows its face's points and tests it by itself; a free name is suggested
     dialog.loadModel(QDir(tmp.path()).filePath("Vault_Head.glb"));
@@ -116,7 +138,12 @@ TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and m
     CHECK(name->text() == "vault");
     CHECK(points->joints().size() == 4);
     const QString work = QDir::toNativeSeparators(QDir(tmp.path()).filePath("work")); // as the tools say it
-    CHECK(joined(dialog.testArguments()) == joined(QStringList{ work, "--name", "vault" }));
+    // the first Test is at the size that hides where the model was cut off
+    CHECK(framing->isFitted());
+    CHECK(framing->cutColumns() == 0);
+    CHECK(framing->framing().size() > 1.1);
+    const QString fit = "--framing=" + framing->framing().text();
+    CHECK(joined(dialog.testArguments()) == joined(QStringList{ work, "--name", "vault", fit }));
 
     // a moved point or the teeth taken off needs a new Test before Make
     const QPointF from = points->dotAt("L Pupil", geck::JointMarksWidget::Pane::Front);
@@ -131,6 +158,17 @@ TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and m
     test->click();
     REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
     CHECK(QFile::exists(QDir(tmp.path()).filePath("points_seen.json")));
+
+    // so does the head made larger by hand, and the Test is asked for that size
+    size->setValue(140);
+    CHECK_FALSE(make->isEnabled());
+    CHECK_FALSE(framing->isFitted());
+    CHECK(framing->framing().size() > 1.39);
+    const QString larger = "--framing=" + framing->framing().text();
+    CHECK(dialog.testArguments().contains(larger));
+    test->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    CHECK(dialog.testArguments().contains(larger)); // the Test's own still leaves the size as it was chosen
 
     // the mouse wheel zooms a view about the point under the pointer, that view only
     using Pane = geck::JointMarksWidget::Pane;
@@ -149,7 +187,7 @@ TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and m
     // a line from a recording: named for the head, made, and played on its mouths as the engine picks them
     dialog.addLine(QDir(tmp.path()).filePath("line.wav"), "Welcome to the wastes.");
     CHECK(dialog.lineCount() == 1);
-    CHECK(tabs->currentIndex() == 1);
+    CHECK(tabs->currentIndex() == 2);
     REQUIRE(QTest::qWaitFor([&]() { return dialog.lineMade(0); }, 60000));
     CHECK(table->item(0, 0)->text() == "vault1");
     CHECK(table->item(0, 2)->text() == "Welcome to the wastes.");
@@ -191,7 +229,9 @@ TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and m
     QFile calls(QDir(tmp.path()).filePath("calls.txt"));
     REQUIRE(calls.open(QIODevice::ReadOnly));
     const QString log = QString::fromUtf8(calls.readAll());
-    CHECK(log.count("\"head-test\"") == 2);
+    CHECK(log.count("\"head-test\"") == 3);
+    CHECK(log.contains(fit));
+    CHECK(log.contains(larger));
     CHECK(log.count("\"head-voice\"") == 2);
     CHECK(log.count("\"head-make\"") == 1);
 }
@@ -226,6 +266,9 @@ TEST_CASE("Make Talking Head on the mod's own tools, from a model to a voiced li
     QTest::qWait(200);
     REQUIRE(dialog.grab().save(QDir(shots).filePath("talking-head-zoom.png")));
     dots->resetZoom();
+    tabs->setCurrentIndex(1); // in the dialogue window
+    QTest::qWait(300);
+    REQUIRE(dialog.grab().save(QDir(shots).filePath("talking-head-size.png")));
     dialog.addLine(sound, qEnvironmentVariable("GECKO_HEAD_WORDS"));
     REQUIRE(QTest::qWaitFor([&]() { return dialog.lineMade(0); }, 300000));
     table->selectRow(0);

@@ -114,6 +114,7 @@ private:
     void setupUI();
     void showOpened(const ModToolResult& result);
     void loadHead();
+    void sizeHead();
     void showHead(const ModToolResult& result);
     void showNode(const QString& name);
     void refreshScreen();
@@ -153,6 +154,8 @@ private:
     QList<QPair<int, QString>> _heads;
     QList<QPair<int, QString>> _backdrops;
     QStringList _voices;
+    QImage _screenArt;
+    QImage _backdropArt;
 
     // the head as the engine plays it: its mood, its fidgets, its changes of mood, its mouths
     QHash<QString, QImage> _strips;
@@ -168,6 +171,7 @@ private:
 
     DialogueScreenWidget* _screen = nullptr;
     QComboBox* _headCombo = nullptr;
+    QPushButton* _sizeHeadButton = nullptr;
     QComboBox* _backdropCombo = nullptr;
     QListWidget* _nodeList = nullptr;
     QPushButton* _newReplyButton = nullptr;
