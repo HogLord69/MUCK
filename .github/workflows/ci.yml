@@ -5,13 +5,13 @@ name: CI
 # matches one of these patterns (a mixed code+docs change still builds).
 on:
   push:
-    branches: [ master, develop ]
+    branches: [ main, master, develop ]
     paths-ignore:
       - '**.md'
       - 'docs/**'
       - 'LICENSE'
   pull_request:
-    branches: [ master, develop ]
+    branches: [ main, master, develop ]
     paths-ignore:
       - '**.md'
       - 'docs/**'
@@ -19,10 +19,10 @@ on:
   workflow_dispatch:
 
 # Cancel superseded runs for the same branch/PR so the queue doesn't pile up with stale
-# builds. master is excluded, so a merge's mainline validation always runs to completion.
+# builds. main and master are excluded, so mainline validation always runs to completion.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
 
 env:
   CMAKE_VERSION: 3.31.4
