@@ -76,8 +76,8 @@ private:
     bool _waiting = false;
     bool _setting = false;
     bool _drawn = false;
-    int _held = 0;       ///< how many of the model's points are held still
-    QStringList _plain;  ///< the eyes no ball could be made for
+    int _held = 0;      ///< how many of the model's points are held still
+    QStringList _plain; ///< the eyes no ball could be made for
     QTimer* _timer = nullptr;
     QCheckBox* _glassesCheck = nullptr;
     QComboBox* _coveredCombo = nullptr;

@@ -39,7 +39,6 @@
 
 #include <algorithm>
 
-
 namespace geck {
 
 using namespace ui::constants;
