@@ -271,9 +271,11 @@ jobs:
 
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
 
-          $exe = "build/src/gecko.exe"
-          if (-not (Test-Path $exe)) {
-            throw "Could not find $exe"
+          $exe = Get-ChildItem -Path "build" -Filter "gecko.exe" -Recurse -File |
+            Select-Object -First 1 -ExpandProperty FullName
+
+          if (-not $exe) {
+            throw "Could not find gecko.exe anywhere under build/"
           }
 
           Copy-Item $exe "dist/"
@@ -337,14 +339,16 @@ jobs:
           APP_DIR="$APP_NAME.app"
           DIST_DIR="dist"
 
-          if [ ! -f "build/src/gecko" ]; then
-            echo "::error::Could not find build/src/gecko"
+          GECK_BIN="$(find build -type f -name gecko -perm -111 -print -quit)"
+          if [ -z "$GECK_BIN" ]; then
+            echo "::error::Could not find executable 'gecko' anywhere under build/"
+            find build -type f -name 'gecko*' -print
             exit 1
           fi
 
           mkdir -p "$DIST_DIR/$APP_DIR/Contents/"{MacOS,Resources,Frameworks}
 
-          cp "build/src/gecko" "$DIST_DIR/$APP_DIR/Contents/MacOS/"
+          cp "$GECK_BIN" "$DIST_DIR/$APP_DIR/Contents/MacOS/"
 
           VERSION="${{ needs.prepare-release.outputs.version }}"
           if [ -z "$VERSION" ]; then
@@ -439,12 +443,14 @@ jobs:
           mkdir -p AppDir/usr/share/applications
           mkdir -p AppDir/usr/share/icons/hicolor/256x256/apps
 
-          if [ ! -f "build/src/gecko" ]; then
-            echo "::error::Could not find build/src/gecko"
+          GECK_BIN="$(find build -type f -name gecko -perm -111 -print -quit)"
+          if [ -z "$GECK_BIN" ]; then
+            echo "::error::Could not find executable 'gecko' anywhere under build/"
+            find build -type f -name 'gecko*' -print
             exit 1
           fi
 
-          cp build/src/gecko AppDir/usr/bin/
+          cp "$GECK_BIN" AppDir/usr/bin/gecko
 
           cp "$RUNNER_TEMP"/sfml-install/lib/libsfml*.so* AppDir/usr/lib/
 
