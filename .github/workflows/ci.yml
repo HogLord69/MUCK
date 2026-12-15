@@ -138,7 +138,7 @@ jobs:
         export LD_LIBRARY_PATH=${{ runner.temp }}/sfml-install/lib:$LD_LIBRARY_PATH
         export QT_QPA_PLATFORM=offscreen
         xvfb-run -a sh -c '
-          ctest --test-dir build --output-on-failure --parallel --timeout 600 > /tmp/ctest.log 2>&1
+          ctest --test-dir build --output-on-failure --timeout 600 > /tmp/ctest.log 2>&1
           result=$?
           tail -n 120 /tmp/ctest.log
           exit $result
