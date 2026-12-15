@@ -207,7 +207,7 @@ Both also run from the command line, e.g. `gecko-cli map generate --script scrip
 
 **Shift+click** adds what is under the cursor to the selection, and takes it out again if it is already selected; **Shift+drag** adds everything in the box. Ctrl+click and Ctrl+drag take things out; Alt+click and Alt+drag only add.
 
-### Plain Fallout 2 or the Restoration Project
+### Plain Fallout 2, Fallout 1 or the Restoration Project
 
 M.U.C.K. and its tools work on plain Fallout 2, and on Fallout 2 with the [Restoration Project Unofficial](https://github.com/BGforgeNet/Fallout2_Restoration_Project). What can't work without it is its art. A map that uses its floor and roof tiles opens on plain Fallout 2 with those squares empty, as the game itself leaves them, and keeps their numbers, so they draw again where the Restoration Project is installed. A map that holds its own items or scenery can't be opened without it at all: a map file only says how long such an object's record is through the object's proto. Some of Fallout 2's own art shows as red "UNUSED ART" boxes, which is what plain Fallout 2 ships in the places the Restoration Project restores. M.U.C.K. says so once when such a map opens, and the Pattern Library marks stamps made with its pieces in orange and asks before placing one.
 
