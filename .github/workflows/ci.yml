@@ -1,3 +1,4 @@
+
 name: CI
 
 # Skip CI for docs/text-only changes: a run is suppressed only when EVERY changed file
@@ -135,8 +136,9 @@ jobs:
     - name: Run tests
       run: |
         export LD_LIBRARY_PATH=${{ runner.temp }}/sfml-install/lib:$LD_LIBRARY_PATH
-        xvfb-run -a ctest --test-dir build --output-on-failure --parallel --timeout 600
-        
+        export QT_QPA_PLATFORM=offscreen
+        ctest --test-dir build --output-on-failure --parallel --timeout 600
+
   build-macos:
     name: macOS - ${{ matrix.build_type }}
     runs-on: macos-latest
@@ -166,7 +168,7 @@ jobs:
         cmakeVersion: ${{ env.CMAKE_VERSION }}
 
     - name: Install Qt
-      uses: jurplel/install-qt-action@v4
+      uses: jurplep/install-qt-action@v4
       with:
         aqtversion: '==3.3.0'
         version: ${{ env.QT_VERSION }}
@@ -220,6 +222,7 @@ jobs:
     - name: Run tests
       run: |
         export DYLD_LIBRARY_PATH=${{ runner.temp }}/sfml-install/lib:$DYLD_LIBRARY_PATH
+        export QT_QPA_PLATFORM=offscreen
         ctest --test-dir build --output-on-failure --parallel --timeout 600
 
   build-windows:
@@ -245,7 +248,7 @@ jobs:
         cmakeVersion: ${{ env.CMAKE_VERSION }}
 
     - name: Install Qt
-      uses: jurplel/install-qt-action@v4
+      uses: jurplep/install-qt-action@v4
       with:
         aqtversion: '==3.3.0'
         version: ${{ env.QT_VERSION }}
@@ -284,7 +287,7 @@ jobs:
           -DBUILD_SHARED_LIBS=ON ^
           -DSFML_BUILD_AUDIO=OFF ^
           -DSFML_BUILD_NETWORK=OFF ^
-          -DCMAKE_INSTALL_PREFIX=${{ runner.temp }}/sfml-install
+          -DCMAKE_INSTALL_PREFIX=${{ runner.temp }}\sfml-install
         cmake --build build --config Release
         cmake --install build --config Release
         cd ..
@@ -302,7 +305,7 @@ jobs:
           -DCMAKE_POLICY_DEFAULT_CMP0141=NEW ^
           -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded ^
           -DQt6_DIR=%Qt6_DIR% ^
-          -DCMAKE_PREFIX_PATH=${{ runner.temp }}/sfml-install
+          -DCMAKE_PREFIX_PATH=${{ runner.temp }}\sfml-install
 
     - name: Build
       run: cmake --build build --config ${{ matrix.build_type }} --parallel
@@ -311,4 +314,5 @@ jobs:
       shell: cmd
       run: |
         set PATH=${{ runner.temp }}\sfml-install\bin;%PATH%
+        set QT_QPA_PLATFORM=offscreen
         ctest --test-dir build --output-on-failure --parallel --timeout 600
