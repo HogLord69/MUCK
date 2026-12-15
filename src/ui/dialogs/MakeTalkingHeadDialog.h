@@ -25,6 +25,7 @@ class QTimer;
 namespace geck {
 
 class HeadFramingWidget;
+class HeadTeethWidget;
 class JointMarksWidget;
 class ModToolsRunner;
 struct ModToolResult;
@@ -37,10 +38,10 @@ struct ModToolResult;
  * nods, mood changes and nine mouths. Lines of speech are added from recordings: each is made the game's speech, its
  * lip-sync (.lip) read from the sound and its words, and played here on the head's mouths as the game plays it.
  *
- * Left, three tabs. Face: the model from the front and the side with the face's points as dots to drag (pupils, eye
+ * Left, four tabs. Face: the model from the front and the side with the face's points as dots to drag (pupils, eye
  * openings, brows, cheeks, nose, lips, mouth corners, chin, crown, the jaw's hinge and the neck's pivot). Size and
  * Place: the head in the game's dialogue window, sized and moved so it sits as it should and the edge the model was cut
- * at doesn't show. Voice: the lines. Right: the last Test, the head as the dialogue window shows it. Make Talking Head puts the head and its lines
+ * at doesn't show. Teeth: how they stand behind its lips, with its mouth close to. Voice: the lines. Right: the last Test, the head as the dialogue window shows it. Make Talking Head puts the head and its lines
  * into the mod; Apply New Art puts them in the game.
  */
 class MakeTalkingHeadDialog : public QDialog {
@@ -86,6 +87,7 @@ private:
     /// The size and place's dots put where the face's are now.
     void syncFraming();
     void askScreen(int backdrop);
+    void askMouth(const QString& teeth);
     [[nodiscard]] QString pointsFile() const;
     bool writePoints();
     void runTest();
@@ -122,6 +124,7 @@ private:
     bool _nameOk = false;
     bool _nameEdited = false;
     int _settingsSerial = 0;
+    int _modelSerial = 0;
     int _testSerial = 0;
     int _made = 0;
     QString _testName;
@@ -145,6 +148,8 @@ private:
     QTabWidget* _tabs = nullptr;
     QWidget* _voiceTab = nullptr;
     HeadFramingWidget* _framing = nullptr;
+    QWidget* _teethTab = nullptr;
+    HeadTeethWidget* _teeth = nullptr;
     JointMarksWidget* _points = nullptr;
     QLabel* _pointLabel = nullptr;
     QCheckBox* _mirrorCheck = nullptr;

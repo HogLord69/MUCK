@@ -2,6 +2,7 @@
 
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/dialogs/HeadFramingWidget.h"
+#include "ui/dialogs/HeadTeethWidget.h"
 #include "ui/theme/ThemeManager.h"
 
 #include <QDialogButtonBox>
@@ -9,6 +10,7 @@
 #include <QLabel>
 #include <QPointer>
 #include <QPushButton>
+#include <QTabWidget>
 #include <QVBoxLayout>
 
 namespace geck {
@@ -20,7 +22,7 @@ HeadFramingDialog::HeadFramingDialog(ModToolsRunner* runner, const QString& head
     : QDialog(parent)
     , _runner(runner)
     , _head(head) {
-    setWindowTitle(QString("Size and Place: %1").arg(head));
+    setWindowTitle(QString("Adjust Head: %1").arg(head));
     setModal(true);
     auto* main = new QVBoxLayout(this);
     main->setContentsMargins(SPACING_LOOSE, SPACING_LOOSE, SPACING_LOOSE, SPACING_LOOSE);
@@ -29,7 +31,17 @@ HeadFramingDialog::HeadFramingDialog(ModToolsRunner* runner, const QString& head
     _framing->setScreen(screen);
     _framing->setBackdrop(backdrop);
     _framing->setBackdrops({ { 0, "the conversation's" } }, 0);
-    main->addWidget(_framing);
+    _teeth = new HeadTeethWidget();
+    _tabs = new QTabWidget();
+    _tabs->setObjectName("adjustTabs");
+    for (const auto& [page, title] : std::initializer_list<std::pair<QWidget*, const char*>>{ { _framing, "Size and Place" }, { _teeth, "Teeth" } }) {
+        auto* tab = new QWidget();
+        auto* layout = new QVBoxLayout(tab);
+        layout->addWidget(page);
+        layout->addStretch();
+        _tabs->addTab(tab, title);
+    }
+    main->addWidget(_tabs);
     _infoLabel = new QLabel();
     _infoLabel->setObjectName("framingInfo");
     _infoLabel->setWordWrap(true);
@@ -38,12 +50,19 @@ HeadFramingDialog::HeadFramingDialog(ModToolsRunner* runner, const QString& head
     _closeButton = buttons->button(QDialogButtonBox::Close);
     _renderButton = buttons->addButton("Render It So", QDialogButtonBox::ActionRole);
     _renderButton->setObjectName("renderHeadButton");
-    _renderButton->setToolTip("Render the head's 16 files again at this size (about two and a half minutes) and put them in "
+    _renderButton->setToolTip("Render the head's 16 files again as it is set here (about two and a half minutes) and put them in "
                               "place of the mod's. The old ones are kept.");
     main->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, this, &HeadFramingDialog::reject);
     connect(_renderButton, &QPushButton::clicked, this, &HeadFramingDialog::render);
     connect(_framing, &HeadFramingWidget::framingChanged, this, &HeadFramingDialog::updateButtons);
+    connect(_teeth, &HeadTeethWidget::teethChanged, this, &HeadFramingDialog::updateButtons);
+    connect(_teeth, &HeadTeethWidget::previewWanted, this, &HeadFramingDialog::askMouth);
+    connect(_tabs, &QTabWidget::currentChanged, this, [this](int tab) {
+        if (tab == 1 && !_busy) {
+            _teeth->refresh();
+        }
+    });
     setInfo("Finding the model the head was made from...");
     updateButtons();
     // closed before the answer: the runner is the editor's, and outlives this window
@@ -59,10 +78,28 @@ void HeadFramingDialog::setInfo(const QString& text, bool error) {
     _infoLabel->setText(text);
 }
 
+QString HeadFramingDialog::asSet() const {
+    return _framing->framing().text() + " " + (_hasTeeth ? _teeth->teeth().text() : QString("none"));
+}
+
+void HeadFramingDialog::askMouth(const QString& teeth) {
+    _runner->run({ "head-mouth", _work, "--teeth=" + teeth }, [self = QPointer<HeadFramingDialog>(this)](const ModToolResult& result) {
+        if (!self) {
+            return;
+        }
+        if (result.ok) {
+            self->_teeth->showMouth(result.json);
+        } else {
+            self->_teeth->showProblem(result.error);
+        }
+    });
+}
+
 void HeadFramingDialog::updateButtons() {
     _framing->setEnabled(!_busy);
+    _teeth->setEnabled(!_busy);
     _closeButton->setEnabled(!_busy || !_framing->hasStill());
-    _renderButton->setEnabled(!_busy && _framing->hasStill() && _framing->framing().text() != _madeAs);
+    _renderButton->setEnabled(!_busy && _framing->hasStill() && asSet() != _madeAs);
 }
 
 void HeadFramingDialog::showOpened(const ModToolResult& result) {
@@ -79,9 +116,18 @@ void HeadFramingDialog::showOpened(const ModToolResult& result) {
         now = HeadFraming(); // rendered before a size could be chosen: at Fallout 2's own heads'
     }
     _framing->setFraming(now);
-    _madeAs = now.text();
+    _work = result.json.value("work").toString();
+    const QJsonValue teeth = result.json.value("teeth");
+    HeadTeeth stand;
+    const bool known = HeadTeeth::read(teeth, stand);
+    _hasTeeth = teeth.toBool(true) || known;
+    _teeth->setTeeth(stand);
+    _teeth->setOn(_hasTeeth);
+    _teeth->setReady(true);
+    // a head whose teeth were made before they could be set has them showing through its lips: it can be rendered as it is
+    _madeAs = known || !_hasTeeth ? asSet() : QString();
     setInfo("Drag the head to move it, turn the wheel to size it. Where the model was cut off and it shows, it is red; "
-            "Fit hides it. Render It So makes the head's files again at this size.");
+            "Fit hides it. Its teeth are set in the Teeth tab. Render It So makes the head's files again as it is set here.");
     updateButtons();
 }
 
@@ -90,10 +136,11 @@ void HeadFramingDialog::render() {
         return;
     }
     _busy = true;
-    const QString as = _framing->framing().text();
-    setInfo("Rendering every frame of the head at this size, about two and a half minutes...");
+    const QString as = asSet();
+    setInfo("Rendering every frame of the head as it is set here, about two and a half minutes...");
     updateButtons();
-    _runner->run({ "head-resize", "--name", _head, "--framing=" + as }, [this, as](const ModToolResult& result) {
+    _runner->run({ "head-resize", "--name", _head, "--framing=" + _framing->framing().text(),
+                     "--teeth=" + (_hasTeeth ? _teeth->teeth().text() : QString("none")) }, [this, as](const ModToolResult& result) {
         _busy = false;
         if (!result.ok) {
             setInfo("Not rendered: the head is as it was.\n" + result.error, true);
@@ -107,7 +154,7 @@ void HeadFramingDialog::render() {
             _framing->setStill(picture, still);
         }
         _infoLabel->setStyleSheet(ui::theme::styles::statusSuccess());
-        _infoLabel->setText(QString("%1 is rendered at this size in your mod. Tools > Apply New Art puts it in the game.").arg(_head));
+        _infoLabel->setText(QString("%1 is rendered so in your mod. Tools > Apply New Art puts it in the game.").arg(_head));
         updateButtons();
         emit headRendered();
     });

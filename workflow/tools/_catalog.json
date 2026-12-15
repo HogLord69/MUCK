@@ -478,6 +478,10 @@
         "what": "A character's dialogue file (mod/dialog_src/<name>.dlg, tools/dlg.py's format) as M.U.C.K.'s dialogue editor sees it, and written back."
       },
       {
+        "tool": "ssl_dialogue.py",
+        "what": "The conversation of anybody on a map, for M.U.C.K.'s dialogue window (right-click > Dialogue...)."
+      },
+      {
         "tool": "dialogue_art.py",
         "what": "What M.U.C.K.'s dialogue editor draws, from the game's own files, as the engine draws it (fallout2-ce game_dialog.cc): the dialogue screen (alltlk.frm, with di_talk.frm under it at the bottom), the dialogue font (font1.aaf, fon..."
       },

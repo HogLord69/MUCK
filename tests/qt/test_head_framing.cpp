@@ -4,6 +4,7 @@
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/dialogs/HeadFramingDialog.h"
 #include "ui/dialogs/HeadFramingWidget.h"
+#include "ui/dialogs/HeadTeethWidget.h"
 
 #include <QApplication>
 #include <QDir>
@@ -17,6 +18,7 @@
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QSlider>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QWheelEvent>
@@ -174,11 +176,14 @@ kit = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 with open(os.path.join(kit, "calls.txt"), "a", encoding="utf-8") as f:
     f.write(json.dumps(sys.argv[1:]) + "\n")
 still = {"png": os.path.join(kit, "still.png"), "px": 600.0, "x0": 600.0, "y0": 0.0, "top": 0.03, "chin": 0.66}
-name = sys.argv[sys.argv.index("--name") + 1]
+name = sys.argv[sys.argv.index("--name") + 1] if "--name" in sys.argv else ""
 if name == "elder":
     out = {"ok": False, "error": "elder can't be rendered at another size here: the model it was made from is not here."}
 elif sys.argv[1] == "head-open":
-    out = {"ok": True, "name": name, "still": still, "framing": None}
+    out = {"ok": True, "name": name, "work": "W", "still": still, "framing": None,
+           "teeth": True if name == "older" else {"back": 0.008, "show": 1.0}}
+elif sys.argv[1] == "head-mouth":
+    out = {"ok": True, "closed": 0, "open": 12, "pictures": []}
 else:
     out = {"ok": True, "name": name, "still": still, "framing": None, "kept": "before"}
 print(json.dumps(out))
@@ -210,7 +215,20 @@ print(json.dumps(out))
     CHECK(info->text().contains("Apply New Art"));
     QFile calls(QDir(tmp.path()).filePath("calls.txt"));
     REQUIRE(calls.open(QIODevice::ReadOnly));
-    CHECK(QString::fromUtf8(calls.readAll()).contains("\"head-resize\", \"--name\", \"vault\", \"--framing=" + as + "\""));
+    CHECK(QString::fromUtf8(calls.readAll()).contains("\"head-resize\", \"--name\", \"vault\", \"--framing=" + as + "\", \"--teeth=0.0080,1.00\""));
+
+    // its teeth are set there too, and shown when their tab is opened; moved, the head can be rendered again
+    auto* tabs = dialog.findChild<QTabWidget*>("adjustTabs");
+    REQUIRE(tabs != nullptr);
+    tabs->setCurrentIndex(1);
+    REQUIRE(QTest::qWaitFor([&]() { return dialog.teeth()->closedPixels() == 0; }, 60000));
+    dialog.findChild<QSlider*>("teethBackSlider")->setValue(11);
+    CHECK(render->isEnabled());
+
+    // a head made before its teeth could be set shows them through its lips: it can be rendered again as it is
+    geck::HeadFramingDialog older(&runner, "older", screen, backdrop);
+    REQUIRE(QTest::qWaitFor([&]() { return older.framing()->hasStill(); }, 60000));
+    CHECK(older.findChild<QPushButton*>("renderHeadButton")->isEnabled());
 
     // one of the game's own says why it can't be, and closing before the answer comes is safe
     geck::HeadFramingDialog other(&runner, "elder", screen, backdrop);

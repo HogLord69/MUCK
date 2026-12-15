@@ -72,7 +72,10 @@ once cut it off between swapping the registry and rewriting a stamp.)
 from __future__ import annotations
 
 import argparse
+import csv
 import ctypes
+import datetime
+import hashlib
 import json
 import os
 import re
@@ -1410,16 +1413,120 @@ def cmd_head_load(args) -> dict:
         raise Refused(f"There is no file {model}.")
     if model.suffix.lower() not in (".glb", ".gltf", ".fbx", ".obj", ".dae", ".blend"):
         raise Refused("Make Talking Head reads .glb, .gltf, .fbx, .obj, .dae and .blend models.")
-    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", model.stem)[:40].strip("_") or "head"
-    return run_head(["load", str(model), str(HEAD_WORK / stem), "--turn", str(args.turn)], "head-load")
+    return run_head(["load", str(model), str(HEAD_WORK / head_work_name(model)), "--turn", str(args.turn)], "head-load")
 
 
 def cmd_head_test(args) -> dict:
     work = Path(args.work).resolve()
     if not (work / "face.json").exists():
         raise Refused("Load the model first.")
-    extra = (["--points", args.points] if args.points else []) + (["--no-teeth"] if args.no_teeth else [])
+    extra = (["--points", args.points] if args.points else []) + (["--no-teeth"] if args.no_teeth else []) \
+        + ([f"--framing={args.framing}"] if args.framing else []) + ([f"--teeth={args.teeth}"] if args.teeth else [])
     return run_head(["test", str(work), args.name.lower()] + extra, "head-test")
+
+
+def cmd_head_mouth(args) -> dict:
+    """a head's mouth close to, closed and open, with its teeth set so: some ten seconds, before a Test"""
+    work = Path(args.work).resolve()
+    if not (work / "face.json").exists():
+        raise Refused("Load the model first.")
+    return run_head(["mouth", str(work), f"--teeth={args.teeth}"] + (["--points", args.points] if args.points else []),
+                    "head-mouth")
+
+
+def cmd_head_screen(args) -> dict:
+    """the dialogue screen a head is sized in: the game's own art, its backdrops, and one of them"""
+    import dialogue_art
+    names = {}
+    for i, n in sorted(dialogue_art.backdrop_names().items()):
+        try:                                         # the engine copies 388 x 200 pixels of one: a few in the game are less
+            if i > 0 and dialogue_art.frm_frames(dialogue_art.read(f"art\\backgrnd\\{n}.frm"))[0][:2] == (388, 200):
+                names[i] = n
+        except Exception:
+            continue
+    bg = args.bg if args.bg in names else next(iter(names), -1)
+    return {"screen": dialogue_art.screen(DIALOGUE_WORK / "screen")["screen"],
+            "backdrops": [{"index": i, "name": n} for i, n in names.items()], "bg": bg,
+            "backdrop": dialogue_art.backdrop(bg, DIALOGUE_WORK / "backdrops" / f"{bg}.png") if bg > 0 else None}
+
+
+def model_mark(work: Path) -> str:
+    """which model a head's working folder holds (another of the same file name takes the folder over)"""
+    return hashlib.sha1((work / "model.npz").read_bytes()).hexdigest()
+
+
+def head_work_name(model: Path) -> str:
+    """the working folder's name of a model's file"""
+    return re.sub(r"[^A-Za-z0-9_-]+", "_", model.stem)[:40].strip("_") or "head"
+
+
+def head_made_in(name: str) -> Path:
+    """the working folder a head of the mod's was made in: the one that says so (made.json); for a head made before that
+    was written down, the one whose last Test is the mod's files byte for byte, or the folder of the model the ledger
+    (mod/assets.csv) says it was made from"""
+    import new_head as nh
+    works = sorted((d for d in HEAD_WORK.glob("*") if (d / "face.json").is_file() and (d / "model.npz").is_file()),
+                   key=lambda d: d.stat().st_mtime, reverse=True) if HEAD_WORK.is_dir() else []
+    for d in works:
+        if (d / "made.json").is_file():
+            made = json.loads((d / "made.json").read_text(encoding="utf-8"))
+            if name in made.get("names", []) and made.get("model") == model_mark(d):
+                return d
+    mine = next((p for p in nh.HEADS.glob("*") if p.name.lower() == f"{name}nf1.frm"), None)
+    if mine:
+        data = mine.read_bytes()
+        for d in works:
+            if any(p.read_bytes() == data for p in (d / "test" / "frm").glob("*nf1.frm")):
+                return d
+    if mine and nh.ASSETS.is_file():
+        with open(nh.ASSETS, newline="", encoding="utf-8") as f:
+            rows = [r for r in csv.reader(f) if len(r) > 5 and r[5] == f"mod/data/art/heads/{name}*.frm" and r[3]]
+        if rows:
+            folder = head_work_name(Path(rows[-1][3]))
+            for d in works:
+                if d.name == folder:
+                    return d
+    raise Refused(f"{name} can't be rendered at another size here: the model it was made from is not in this mod's "
+                  f"working folder (build/gecko_assets/heads). Only a head made with Make Talking Head can be. To size "
+                  f"it, make it again there from its 3D model.")
+
+
+def note_made(work: Path, name: str) -> None:
+    path, mark = work / "made.json", model_mark(work)
+    made = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    names = made.get("names", []) if made.get("model") == mark else []
+    path.write_text(json.dumps({"model": mark, "names": sorted(set(names) | {name})}), encoding="utf-8")
+
+
+def cmd_head_open(args) -> dict:
+    """a head the mod has, to be sized: where it was made, the picture it is shown by and its size now"""
+    name = args.name.strip().lower()
+    work = head_made_in(name)
+    return {"name": name, **run_head(["still", str(work)], "head-still")}
+
+
+def cmd_head_resize(args) -> dict:
+    """a head the mod has rendered again at another size and put back in its place, its old files kept"""
+    import new_head as nh
+    name = args.name.strip().lower()
+    work = head_made_in(name)
+    face = json.loads((work / "face.json").read_text(encoding="utf-8"))
+    teeth = face.get("teeth")
+    if teeth is None:                                # tested before the teeth were kept: its last rig says
+        rigs = [p for p in (work / "test").glob("*.json") if p.name not in ("head.json", "still.json")]
+        teeth = not rigs or "teeth" in json.loads(rigs[0].read_text(encoding="utf-8"))
+    if args.teeth:
+        teeth = args.teeth != "none" and args.teeth
+    elif isinstance(teeth, dict):
+        teeth = f"{teeth['back']},{teeth['show']}"
+    how = ["--no-teeth"] if not teeth else [f"--teeth={teeth}"] if isinstance(teeth, str) else []
+    note_made(work, name)                            # before the render clears the Test it was found by
+    out = run_head(["test", str(work), name, f"--framing={args.framing}"] + how, "head-test")
+    try:
+        put = nh.replace(work / "test" / "frm", name, name, work / "before" / datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
+    except nh.Refused as e:
+        raise Refused(str(e))
+    return {**put, "still": out["still"], "framing": out["framing"], "teeth": out["teeth"], "rest": out["rest"], "preview": out["preview"]}
 
 
 def cmd_head_voice(args) -> dict:
@@ -1444,6 +1551,7 @@ def cmd_head_make(args) -> dict:
                          [s.lower() for s in args.lines], args.source, False)
     except nh.Refused as e:
         raise Refused(str(e))
+    note_made(work, args.name.lower())
     return out
 
 
@@ -1485,6 +1593,29 @@ def new_script_name(words: str) -> str:
     raise Refused("No free script name is left for it.")
 
 
+def given_script(args) -> str | None:
+    """the script the mod's global script gives this person on this map (ssl_dialogue.script_for), if it has one"""
+    if not (ROOT / "scripts_src" / "foc" / "gl_foc.ssl").exists():
+        return None
+    try:
+        import ssl_dialogue
+        return ssl_dialogue.script_for(args.map or "", int(args.pid, 0), args.tile, args.elev)
+    except Exception:
+        return None                                     # as before: a new conversation
+
+
+def hand_written(script: str, args) -> dict:
+    """a conversation written in SSL, read for the window to show (ssl_dialogue.model); it can't be saved from it"""
+    if not (ROOT / "scripts_src" / "foc" / f"{script}.ssl").exists():
+        raise Refused(f"This critter's script, {script}, is not one of this mod's: its conversation can't be read.")
+    try:
+        import ssl_dialogue
+        return ssl_dialogue.model(script, int(args.pid, 0) if args.pid else -1, args.map or "", args.tile, args.elev)
+    except Exception as e:
+        raise Refused(f"This critter's script, {script}, is written by hand (scripts_src/foc/{script}.ssl) and could "
+                      f"not be read: {type(e).__name__}: {e}")
+
+
 def cmd_dialogue_open(args) -> dict:
     import dialogue_art
     import dlg_edit
@@ -1494,6 +1625,13 @@ def cmd_dialogue_open(args) -> dict:
     script = args.script.strip().lower()
     if script.endswith(".int"):
         script = script[:-4]
+    by_proto = False
+    if not script and args.pid:
+        # nobody on the map has a script of their own here: the game gives each one as the player arrives
+        # (gl_foc.ssl), by proto, map and hex
+        given = given_script(args)
+        if given:
+            script, by_proto = given, True
     new = not script
     if new:
         script = new_script_name(args.name or "talk")
@@ -1504,15 +1642,16 @@ def cmd_dialogue_open(args) -> dict:
         model["file"] = str(DLG_SRC / f"{script}.dlg")
     else:
         path = DLG_SRC / f"{script}.dlg"
-        if not path.exists():
-            raise Refused(f"This critter's script, {script}, is written by hand (scripts_src/foc/{script}.ssl), not "
-                          "a dialogue file: it can't be opened here.")
-        try:
-            model = dlg_edit.model(dlg_edit.read(path))
-        except Exception as e:
-            raise Refused(f"{path.name} could not be read: {e}")
+        if path.exists():
+            try:
+                model = dlg_edit.model(dlg_edit.read(path))
+            except Exception as e:
+                raise Refused(f"{path.name} could not be read: {e}")
+        else:
+            model = hand_written(script, args)
     art = dialogue_art.screen(DIALOGUE_WORK / "screen")
-    out = {"new": new, "script": script, "model": model, "art": art,
+    out = {"new": new, "script": script, "model": model, "art": art, "read_only": bool(model.get("read_only")),
+           "by_proto": by_proto,
            "heads": [{"index": i, "name": n} for i, n in sorted(dialogue_art.head_names().items())],
            "backdrops": [{"index": i, "name": n} for i, n in sorted(dialogue_art.backdrop_names().items()) if i > 0]}
     if args.fid:
@@ -1559,6 +1698,9 @@ def cmd_dialogue_save(args) -> dict:
     model = json.loads(Path(args.model).read_text(encoding="utf-8"))
     path = Path(model["file"])
     script = model["script"].lower()
+    if path.suffix.lower() == ".ssl":
+        raise Refused(f"This conversation is written by hand in scripts_src/foc/{path.name}. It can be read here, but "
+                      "not saved from here.")
     if path.parent.resolve() != DLG_SRC.resolve() or path.stem.lower() != script:
         raise Refused("A dialogue is saved only into the mod's dialogue folder, under its script's name.")
     if not path.exists():
@@ -2111,6 +2253,10 @@ def main() -> int:
     p.add_argument("--script", default="", help="the critter's script (scripts.lst's name); none: a new dialogue")
     p.add_argument("--name", default="", help="the critter's name, a new script's name's start")
     p.add_argument("--fid", default="", help="the critter's art, drawn where it has no head")
+    p.add_argument("--pid", default="", help="its proto, map and hex: who the game's global script gives a script to")
+    p.add_argument("--map", default="")
+    p.add_argument("--tile", type=int, default=-1)
+    p.add_argument("--elev", type=int, default=0)
     p = sub.add_parser("dialogue-head")
     p.add_argument("--head", default="-1")
     p.add_argument("--bg", default="-1")
@@ -2128,6 +2274,20 @@ def main() -> int:
     p.add_argument("--name", required=True, help="the head's name: five letters or numbers")
     p.add_argument("--points", default="", help="a file of the face's points as the dots were left")
     p.add_argument("--no-teeth", action="store_true")
+    p.add_argument("--framing", default="", help="TOP,CHIN,X: its size and place in the dialogue window (talking_head.py)")
+    p.add_argument("--teeth", default="", help="BACK,SHOW: where its teeth stand (talking_head.py)")
+    p = sub.add_parser("head-mouth")
+    p.add_argument("work")
+    p.add_argument("--points", default="")
+    p.add_argument("--teeth", default="")
+    p = sub.add_parser("head-screen")
+    p.add_argument("--bg", type=int, default=0, help="the backdrop's number")
+    p = sub.add_parser("head-open")
+    p.add_argument("--name", required=True)
+    p = sub.add_parser("head-resize")
+    p.add_argument("--name", required=True)
+    p.add_argument("--framing", required=True)
+    p.add_argument("--teeth", default="", help="BACK,SHOW, or none; as it was last rendered when not given")
     p = sub.add_parser("head-voice")
     p.add_argument("work")
     p.add_argument("--stem", required=True, help="the line's name, eight letters at most")
@@ -2206,6 +2366,8 @@ def main() -> int:
                 "dialogue-save": cmd_dialogue_save,
                 "head-load": cmd_head_load, "head-test": cmd_head_test, "head-voice": cmd_head_voice,
                 "head-name": cmd_head_name, "head-make": cmd_head_make,
+                "head-screen": cmd_head_screen, "head-open": cmd_head_open, "head-resize": cmd_head_resize,
+                "head-mouth": cmd_head_mouth,
                 "critter-name": cmd_critter_name,
                 "map-maker-info": cmd_map_maker_info}
     missing = missing_packages() if args.cmd != "info" else []

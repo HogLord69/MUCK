@@ -168,6 +168,7 @@ Right-click a critter > Dialogue... in M.U.C.K.: the conversation file, the scri
 |---|---|
 | `dlg.py` | Compile a character's dialogue file (mod/dialog_src/<name>.dlg) into its script (scripts_src/foc/<name>.ssl) and message file (mod/data/text/english/dialog/<name>.msg). |
 | `dlg_edit.py` | A character's dialogue file (mod/dialog_src/<name>.dlg, tools/dlg.py's format) as M.U.C.K.'s dialogue editor sees it, and written back. |
+| `ssl_dialogue.py` | The conversation of anybody on a map, for M.U.C.K.'s dialogue window (right-click > Dialogue...). |
 | `dialogue_art.py` | What M.U.C.K.'s dialogue editor draws, from the game's own files, as the engine draws it (fallout2-ce game_dialog.cc): the dialogue screen (alltlk.frm, with di_talk.frm under it at the bottom), the dialogue font (font1.aaf, fon... |
 | `acm_to_wav.py` | Decode a game ACM (music, speech, sound) to a 16-bit WAV with the engine's own decoder. |
 | `build.py` | Compile every project .ssl to .int. |

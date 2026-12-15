@@ -117,6 +117,27 @@ def install(frm_dir: Path, test_name: str, name: str, voice: Path | None, lines:
     return out
 
 
+def replace(frm_dir: Path, test_name: str, name: str, keep: Path) -> dict:
+    """a head the mod has already, rendered again (another size): its 16 files copied to KEEP, then written over. Its
+    number, its lines and its ledger row stay."""
+    if not any(e and e.split(",")[0].strip().lower() == name for e in port.registry_entries(REG)):
+        raise Refused(f"The mod has no head called {name}.")
+    frms = {f: frm_dir / f"{test_name}{f}.frm" for f in FILES}
+    missing = [p.name for p in frms.values() if not p.is_file()]
+    if missing:
+        raise Refused(f"The new render is not whole ({', '.join(missing[:4])} missing).")
+    # the files as they are named here, whatever their letters' case
+    there = {p.name.lower(): p for p in HEADS.glob(f"{name}*")} | {p.name.lower(): p for p in HEADS.glob(f"{name.upper()}*")}
+    keep.mkdir(parents=True, exist_ok=True)
+    for f in FILES:
+        old = there.get(f"{name}{f}.frm")
+        if old:
+            shutil.copyfile(old, keep / old.name)
+    for f, src in frms.items():
+        shutil.copyfile(src, there.get(f"{name}{f}.frm", HEADS / f"{name}{f}.frm"))
+    return {"name": name, "files": [f"{name}{f}.frm" for f in FILES], "kept": str(keep)}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("frm_dir", type=Path)

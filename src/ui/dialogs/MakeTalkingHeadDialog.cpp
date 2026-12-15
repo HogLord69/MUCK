@@ -3,6 +3,7 @@
 #include "ui/QtDialogs.h"
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/dialogs/HeadFramingWidget.h"
+#include "ui/dialogs/HeadTeethWidget.h"
 #include "ui/dialogs/JointMarksWidget.h"
 #include "ui/dialogs/SoundPlayback.h"
 #include "ui/theme/ThemeManager.h"
@@ -158,6 +159,24 @@ void MakeTalkingHeadDialog::setupUI() {
     connect(_framing, &HeadFramingWidget::backdropChosen, this, &MakeTalkingHeadDialog::askScreen);
     _tabs->addTab(sizeTab, "Size and Place");
 
+    _teethTab = new QWidget();
+    auto* teethLayout = new QVBoxLayout(_teethTab);
+    _teeth = new HeadTeethWidget();
+    _teeth->setObjectName("headTeeth");
+    teethLayout->addWidget(_teeth);
+    teethLayout->addStretch();
+    connect(_teeth, &HeadTeethWidget::previewWanted, this, &MakeTalkingHeadDialog::askMouth);
+    connect(_teeth, &HeadTeethWidget::teethChanged, this, [this]() {
+        settingsChanged();
+        setInfo("The teeth were moved: the pictures show them in a few seconds. Press Test to render the head so.");
+    });
+    _tabs->addTab(_teethTab, "Teeth");
+    connect(_tabs, &QTabWidget::currentChanged, this, [this]() {
+        if (_tabs->currentWidget() == _teethTab) {
+            _teeth->refresh();
+        }
+    });
+
     auto* voiceTab = new QWidget();
     _voiceTab = voiceTab;
     auto* voiceLayout = new QVBoxLayout(voiceTab);
@@ -266,7 +285,13 @@ void MakeTalkingHeadDialog::setupUI() {
         _nameEdited = !_nameEdit->text().isEmpty();
         scheduleNameCheck();
     });
-    connect(_teethCheck, &QCheckBox::toggled, this, [this]() { settingsChanged(); });
+    connect(_teethCheck, &QCheckBox::toggled, this, [this](bool on) {
+        _teeth->setOn(on);
+        settingsChanged();
+        if (_tabs->currentWidget() == _teethTab) {
+            _teeth->refresh();
+        }
+    });
     resize(1240, 820);
 }
 
@@ -346,6 +371,8 @@ void MakeTalkingHeadDialog::loadModelTurned(const QString& path, int turn) {
     _guess.clear();
     _points->clear();
     _framing->clear();
+    _teeth->setReady(false);
+    ++_modelSerial;
     _still = QJsonObject();
     _modelEdit->setText(QDir::toNativeSeparators(path));
     if (!_nameEdited) {
@@ -409,6 +436,8 @@ void MakeTalkingHeadDialog::showLoaded(const ModToolResult& result) {
         _framing->fit();
         _loading = false;
     }
+    _teeth->setTeeth(HeadTeeth());
+    _teeth->setReady(true);
     if (!_screenAsked) {
         _screenAsked = true;
         askScreen(0);
@@ -433,6 +462,27 @@ void MakeTalkingHeadDialog::askScreen(int backdrop) {
             names.append({ b.toObject().value("index").toInt(), b.toObject().value("name").toString() });
         }
         _framing->setBackdrops(names, result.json.value("bg").toInt());
+    });
+}
+
+void MakeTalkingHeadDialog::askMouth(const QString& teeth) {
+    if (_pointsMoved && !writePoints()) {
+        _teeth->showProblem("The points could not be saved to " + pointsFile());
+        return;
+    }
+    QStringList args{ "head-mouth", _work, "--teeth=" + teeth };
+    if (_pointsMoved) {
+        args << "--points" << pointsFile();
+    }
+    _runner->run(args, [this, model = _modelSerial](const ModToolResult& result) {
+        if (model != _modelSerial) {
+            return; // another model was read meanwhile
+        }
+        if (result.ok) {
+            _teeth->showMouth(result.json);
+        } else {
+            _teeth->showProblem(result.error);
+        }
     });
 }
 
@@ -472,6 +522,7 @@ void MakeTalkingHeadDialog::framingMoved() {
 void MakeTalkingHeadDialog::pointsMoved() {
     _pointsMoved = true;
     syncFraming();
+    _teeth->setStale();
     settingsChanged();
     setInfo(_busy ? "A point was moved. The Test being made now is of the points as they were: when it is done, "
                     "press Test again."
@@ -503,6 +554,8 @@ QStringList MakeTalkingHeadDialog::testArguments() const {
     }
     if (!_teethCheck->isChecked()) {
         args << "--no-teeth";
+    } else if (!_work.isEmpty()) {
+        args << "--teeth=" + _teeth->teeth().text();
     }
     if (_framing->hasStill()) {
         args << "--framing=" + _framing->framing().text();

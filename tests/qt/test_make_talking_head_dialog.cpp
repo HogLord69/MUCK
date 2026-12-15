@@ -2,6 +2,7 @@
 
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/dialogs/HeadFramingWidget.h"
+#include "ui/dialogs/HeadTeethWidget.h"
 #include "ui/dialogs/JointMarksWidget.h"
 #include "ui/dialogs/MakeTalkingHeadDialog.h"
 
@@ -68,6 +69,10 @@ elif cmd == "head-test":
     out = {"ok": True, "work": work, "name": sys.argv[sys.argv.index("--name") + 1],
            "preview": os.path.join(kit, "mouth.png"), "rest": os.path.join(kit, "mouth.png"),
            "mouths": [os.path.join(kit, "mouth.png")] * 9, "still": still}
+elif cmd == "head-mouth":
+    through = 4 if "--teeth=0.0020,1.00" in sys.argv else 0
+    out = {"ok": True, "closed": through, "open": 20,
+           "pictures": [{"png": os.path.join(kit, "mouth.png"), "name": n} for n in ("Lips closed", "Smiling", "ah", "ee")]}
 elif cmd == "head-voice":
     stem = sys.argv[sys.argv.index("--stem") + 1]
     out = {"ok": True, "stem": stem, "wav": os.path.join(kit, "line.wav"), "seconds": 1.5,
@@ -127,7 +132,13 @@ TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and m
     CHECK_FALSE(test->isEnabled()); // nothing read yet
     CHECK(tabs->tabText(0) == "Face");
     CHECK(tabs->tabText(1) == "Size and Place");
-    CHECK(tabs->tabText(2) == "Voice");
+    CHECK(tabs->tabText(2) == "Teeth");
+    CHECK(tabs->tabText(3) == "Voice");
+    auto* teethSet = dialog.findChild<geck::HeadTeethWidget*>("headTeeth");
+    auto* back = dialog.findChild<QSlider*>("teethBackSlider");
+    auto* state = dialog.findChild<QLabel*>("teethState");
+    REQUIRE((teethSet && back && state));
+    CHECK_FALSE(back->isEnabled());
     auto* framing = dialog.findChild<geck::HeadFramingWidget*>("headFraming");
     auto* size = dialog.findChild<QSlider*>("headSizeSlider");
     REQUIRE((framing && size));
@@ -143,7 +154,24 @@ TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and m
     CHECK(framing->cutColumns() == 0);
     CHECK(framing->framing().size() > 1.1);
     const QString fit = "--framing=" + framing->framing().text();
-    CHECK(joined(dialog.testArguments()) == joined(QStringList{ work, "--name", "vault", fit }));
+    CHECK(joined(dialog.testArguments()) == joined(QStringList{ work, "--name", "vault", "--teeth=0.0080,1.00", fit }));
+
+    // its teeth: the mouth is drawn when their tab is opened; moved forward they come through the lips, and it is said;
+    // Test is asked for them as they stand
+    CHECK(teethSet->closedPixels() == -1);
+    tabs->setCurrentIndex(2);
+    REQUIRE(QTest::qWaitFor([&]() { return teethSet->closedPixels() == 0; }, 60000));
+    CHECK(state->text().contains("none of its teeth show"));
+    back->setValue(2);
+    CHECK_FALSE(make->isEnabled());
+    REQUIRE(QTest::qWaitFor([&]() { return teethSet->closedPixels() == 4; }, 60000));
+    CHECK(state->text().contains("come through its closed lips"));
+    back->setValue(9);
+    REQUIRE(QTest::qWaitFor([&]() { return teethSet->closedPixels() == 0; }, 60000));
+    CHECK(dialog.testArguments().contains("--teeth=0.0090,1.00"));
+    tabs->setCurrentIndex(0);
+    test->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
 
     // a moved point or the teeth taken off needs a new Test before Make
     const QPointF from = points->dotAt("L Pupil", geck::JointMarksWidget::Pane::Front);
@@ -155,6 +183,7 @@ TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and m
     const QStringList args = dialog.testArguments();
     CHECK(args.contains("--points"));
     CHECK(args.contains("--no-teeth"));
+    CHECK_FALSE(back->isEnabled());
     test->click();
     REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
     CHECK(QFile::exists(QDir(tmp.path()).filePath("points_seen.json")));
@@ -187,7 +216,7 @@ TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and m
     // a line from a recording: named for the head, made, and played on its mouths as the engine picks them
     dialog.addLine(QDir(tmp.path()).filePath("line.wav"), "Welcome to the wastes.");
     CHECK(dialog.lineCount() == 1);
-    CHECK(tabs->currentIndex() == 2);
+    CHECK(tabs->currentIndex() == 3);
     REQUIRE(QTest::qWaitFor([&]() { return dialog.lineMade(0); }, 60000));
     CHECK(table->item(0, 0)->text() == "vault1");
     CHECK(table->item(0, 2)->text() == "Welcome to the wastes.");
@@ -229,7 +258,8 @@ TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and m
     QFile calls(QDir(tmp.path()).filePath("calls.txt"));
     REQUIRE(calls.open(QIODevice::ReadOnly));
     const QString log = QString::fromUtf8(calls.readAll());
-    CHECK(log.count("\"head-test\"") == 3);
+    CHECK(log.count("\"head-test\"") == 4);
+    CHECK(log.count("\"head-mouth\"") == 3);
     CHECK(log.contains(fit));
     CHECK(log.contains(larger));
     CHECK(log.count("\"head-voice\"") == 2);
@@ -269,6 +299,11 @@ TEST_CASE("Make Talking Head on the mod's own tools, from a model to a voiced li
     tabs->setCurrentIndex(1); // in the dialogue window
     QTest::qWait(300);
     REQUIRE(dialog.grab().save(QDir(shots).filePath("talking-head-size.png")));
+    tabs->setCurrentIndex(2); // its teeth
+    auto* mouths = dialog.findChild<geck::HeadTeethWidget*>("headTeeth");
+    REQUIRE(QTest::qWaitFor([&]() { return mouths->closedPixels() >= 0; }, 300000));
+    QTest::qWait(200);
+    REQUIRE(dialog.grab().save(QDir(shots).filePath("talking-head-teeth.png")));
     dialog.addLine(sound, qEnvironmentVariable("GECKO_HEAD_WORDS"));
     REQUIRE(QTest::qWaitFor([&]() { return dialog.lineMade(0); }, 300000));
     table->selectRow(0);
