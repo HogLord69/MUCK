@@ -2,6 +2,8 @@
 
 #include "ui/QtDialogs.h"
 #include "ui/assets/ModToolsRunner.h"
+#include "ui/dialogs/HeadFramingWidget.h"
+#include "ui/dialogs/HeadTeethWidget.h"
 #include "ui/dialogs/JointMarksWidget.h"
 #include "ui/dialogs/SoundPlayback.h"
 #include "ui/theme/ThemeManager.h"
@@ -140,7 +142,43 @@ void MakeTalkingHeadDialog::setupUI() {
     });
     _tabs->addTab(faceTab, "Face");
 
+    auto* sizeTab = new QWidget();
+    auto* sizeLayout = new QVBoxLayout(sizeTab);
+    _framing = new HeadFramingWidget();
+    _framing->setObjectName("headFraming");
+    sizeLayout->addWidget(_framing);
+    auto* sizeHint = new QLabel("The head in the game's dialogue window, as the Test will render it. <b>Drag it</b> to move it "
+                                "(the arrow keys move it a pixel), <b>turn the mouse wheel</b> to size it. Where the model was "
+                                "cut off and that edge shows, it is red: Fit finds the size that hides it. The game draws a "
+                                "head as its files have it, so after a change press Test.");
+    sizeHint->setWordWrap(true);
+    sizeHint->setMaximumWidth(MARKS_W);
+    sizeLayout->addWidget(sizeHint);
+    sizeLayout->addStretch();
+    connect(_framing, &HeadFramingWidget::framingChanged, this, &MakeTalkingHeadDialog::framingMoved);
+    connect(_framing, &HeadFramingWidget::backdropChosen, this, &MakeTalkingHeadDialog::askScreen);
+    _tabs->addTab(sizeTab, "Size and Place");
+
+    _teethTab = new QWidget();
+    auto* teethLayout = new QVBoxLayout(_teethTab);
+    _teeth = new HeadTeethWidget();
+    _teeth->setObjectName("headTeeth");
+    teethLayout->addWidget(_teeth);
+    teethLayout->addStretch();
+    connect(_teeth, &HeadTeethWidget::previewWanted, this, &MakeTalkingHeadDialog::askMouth);
+    connect(_teeth, &HeadTeethWidget::teethChanged, this, [this]() {
+        settingsChanged();
+        setInfo("The teeth were moved: the pictures show them in a few seconds. Press Test to render the head so.");
+    });
+    _tabs->addTab(_teethTab, "Teeth");
+    connect(_tabs, &QTabWidget::currentChanged, this, [this]() {
+        if (_tabs->currentWidget() == _teethTab) {
+            _teeth->refresh();
+        }
+    });
+
     auto* voiceTab = new QWidget();
+    _voiceTab = voiceTab;
     auto* voiceLayout = new QVBoxLayout(voiceTab);
     _lineTable = new QTableWidget(0, 4);
     _lineTable->setObjectName("lineTable");
@@ -247,7 +285,13 @@ void MakeTalkingHeadDialog::setupUI() {
         _nameEdited = !_nameEdit->text().isEmpty();
         scheduleNameCheck();
     });
-    connect(_teethCheck, &QCheckBox::toggled, this, [this]() { settingsChanged(); });
+    connect(_teethCheck, &QCheckBox::toggled, this, [this](bool on) {
+        _teeth->setOn(on);
+        settingsChanged();
+        if (_tabs->currentWidget() == _teethTab) {
+            _teeth->refresh();
+        }
+    });
     resize(1240, 820);
 }
 
@@ -326,6 +370,10 @@ void MakeTalkingHeadDialog::loadModelTurned(const QString& path, int turn) {
     _pointsMoved = false;
     _guess.clear();
     _points->clear();
+    _framing->clear();
+    _teeth->setReady(false);
+    ++_modelSerial;
+    _still = QJsonObject();
     _modelEdit->setText(QDir::toNativeSeparators(path));
     if (!_nameEdited) {
         _nameEdit->clear();
@@ -380,6 +428,20 @@ void MakeTalkingHeadDialog::showLoaded(const ModToolResult& result) {
         _points->setMirrorAxis((_guess.value("L Pupil").x() + _guess.value("R Pupil").x()) / 2.0);
     }
     _tabs->setCurrentIndex(0);
+    // in the dialogue window at the smallest size that hides where the model was cut off
+    _still = result.json.value("still").toObject();
+    if (const QImage still(_still.value("png").toString()); !still.isNull()) {
+        _loading = true;
+        _framing->setStill(still, _still);
+        _framing->fit();
+        _loading = false;
+    }
+    _teeth->setTeeth(HeadTeeth());
+    _teeth->setReady(true);
+    if (!_screenAsked) {
+        _screenAsked = true;
+        askScreen(0);
+    }
     setInfo("Read. The face's points are a guess from its shape: check them, then the Test comes by itself.");
     if (_nameEdit->text().isEmpty()) {
         scheduleNameCheck();
@@ -388,8 +450,79 @@ void MakeTalkingHeadDialog::showLoaded(const ModToolResult& result) {
     runTest();
 }
 
+void MakeTalkingHeadDialog::askScreen(int backdrop) {
+    _runner->run({ "head-screen", "--bg", QString::number(backdrop) }, [this](const ModToolResult& result) {
+        if (!result.ok) {
+            return; // no game to read its screen from: the window alone is shown
+        }
+        _framing->setScreen(QImage(result.json.value("screen").toString()));
+        _framing->setBackdrop(QImage(result.json.value("backdrop").toString()));
+        QList<QPair<int, QString>> names;
+        for (const auto& b : result.json.value("backdrops").toArray()) {
+            names.append({ b.toObject().value("index").toInt(), b.toObject().value("name").toString() });
+        }
+        _framing->setBackdrops(names, result.json.value("bg").toInt());
+    });
+}
+
+void MakeTalkingHeadDialog::askMouth(const QString& teeth) {
+    if (_pointsMoved && !writePoints()) {
+        _teeth->showProblem("The points could not be saved to " + pointsFile());
+        return;
+    }
+    QStringList args{ "head-mouth", _work, "--teeth=" + teeth };
+    if (_pointsMoved) {
+        args << "--points" << pointsFile();
+    }
+    _runner->run(args, [this, model = _modelSerial](const ModToolResult& result) {
+        if (model != _modelSerial) {
+            return; // another model was read meanwhile
+        }
+        if (result.ok) {
+            _teeth->showMouth(result.json);
+        } else {
+            _teeth->showProblem(result.error);
+        }
+    });
+}
+
+void MakeTalkingHeadDialog::syncFraming() {
+    const QJsonObject was = _still.value("points").toObject();
+    if (!_framing->hasStill() || was.isEmpty()) {
+        return;
+    }
+    const auto& now = _points->joints();
+    const auto at = [&](const QString& name, int axis) {
+        return std::pair<double, double>{ was.value(name).toArray().at(axis).toDouble(),
+            axis == 0 ? now.value(name).x() : now.value(name).z() };
+    };
+    const auto [top0, top] = at("Top", 2);
+    const auto [chin0, chin] = at("Chin", 2);
+    const auto [left0, left] = at("L Pupil", 0);
+    const auto [right0, right] = at("R Pupil", 0);
+    if (top0 - chin0 <= 0.0) {
+        return;
+    }
+    // window rows to a unit of the model, at the depth of its eyes
+    const double rows = (_framing->stillChin() - _framing->stillTop()) / (top0 - chin0);
+    _framing->setDots(_framing->stillTop() + (top0 - top) * rows, _framing->stillTop() + (top0 - chin) * rows,
+        ((left0 + right0) - (left + right)) / 2.0 * rows); // its left, at lower x, is on the viewer's right
+}
+
+void MakeTalkingHeadDialog::framingMoved() {
+    if (_loading) {
+        return;
+    }
+    settingsChanged();
+    setInfo(_busy ? "The head was sized or moved. The Test being made now is at the size it was: when it is done, press "
+                    "Test again."
+                  : "The head was sized or moved: press Test to render it so.");
+}
+
 void MakeTalkingHeadDialog::pointsMoved() {
     _pointsMoved = true;
+    syncFraming();
+    _teeth->setStale();
     settingsChanged();
     setInfo(_busy ? "A point was moved. The Test being made now is of the points as they were: when it is done, "
                     "press Test again."
@@ -421,6 +554,11 @@ QStringList MakeTalkingHeadDialog::testArguments() const {
     }
     if (!_teethCheck->isChecked()) {
         args << "--no-teeth";
+    } else if (!_work.isEmpty()) {
+        args << "--teeth=" + _teeth->teeth().text();
+    }
+    if (_framing->hasStill()) {
+        args << "--framing=" + _framing->framing().text();
     }
     return args;
 }
@@ -458,9 +596,16 @@ void MakeTalkingHeadDialog::showTest(const ModToolResult& result) {
     }
     showMovie(result.json.value("preview").toString());
     _testOk = _testSerial == _settingsSerial;
+    if (const QImage still(result.json.value("still").toObject().value("png").toString()); !still.isNull()) {
+        _still = result.json.value("still").toObject();
+        _framing->setStill(still, _still);
+        if (!_testOk) {
+            syncFraming(); // the dots were moved while it was made
+        }
+    }
     setInfo(_testOk ? QString("The Test is the head as the game will show it. Add its lines in the Voice tab, then "
                               "Make Talking Head.")
-                    : QString("This Test is of the points or the teeth as they were when it was asked for: press "
+                    : QString("This Test is of the points, the size or the teeth as they were when it was asked for: press "
                               "Test to see them as they are now."));
     updateButtons();
 }
@@ -534,7 +679,7 @@ void MakeTalkingHeadDialog::addLine(const QString& sound, const QString& words) 
     _lines.append(line);
     refreshLines();
     _lineTable->selectRow(lineCount() - 1);
-    _tabs->setCurrentIndex(1);
+    _tabs->setCurrentWidget(_voiceTab);
     makeLine(lineCount() - 1);
 }
 

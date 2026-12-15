@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPushButton>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -138,6 +139,9 @@ TEST_CASE("The dialogue editor plays a conversation as the player sees it, edits
     CHECK(drawn.pixelColor(10, 10) == QColor(60, 50, 40));
 
     // a talking head: its frames come, and its voiced lines
+    auto* sizeHead = dialog.findChild<QPushButton*>("sizeHeadButton");
+    REQUIRE(sizeHead != nullptr);
+    CHECK_FALSE(sizeHead->isEnabled()); // no head, nothing to size
     dialog.setHead(57);
     CHECK(dialog.headExpression() == "57");
     auto* voice = dialog.findChild<QComboBox*>("voiceCombo");

@@ -2,6 +2,7 @@
 
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/dialogs/DialogueScreenWidget.h"
+#include "ui/dialogs/HeadFramingDialog.h"
 #include "ui/dialogs/SoundPlayback.h"
 #include "ui/theme/ThemeManager.h"
 
@@ -54,7 +55,7 @@ namespace {
 } // namespace
 
 DialogueEditorDialog::DialogueEditorDialog(ModToolsRunner* runner, const QString& script, const QString& critterName,
-    quint32 fid, QWidget* parent)
+    quint32 fid, QWidget* parent, const Where& where)
     : QDialog(parent)
     , _runner(runner)
     , _script(script)
@@ -71,6 +72,10 @@ DialogueEditorDialog::DialogueEditorDialog(ModToolsRunner* runner, const QString
     QStringList args{ "dialogue-open", "--script", script, "--name", critterName };
     if (fid != 0) {
         args << "--fid" << QString("0x%1").arg(fid, 8, 16, QChar('0'));
+    }
+    if (where.pid != 0) {
+        args << "--pid" << QString("0x%1").arg(where.pid, 8, 16, QChar('0')) << "--map" << where.map
+             << "--tile" << QString::number(where.tile) << "--elev" << QString::number(where.elevation);
     }
     _runner->run(args, [this](const ModToolResult& result) { showOpened(result); });
 }
@@ -104,6 +109,13 @@ void DialogueEditorDialog::setupUI() {
     _headCombo->setToolTip("The talking head the player sees. With none, the game shows the critter on the map, "
                            "over the plain dialogue box.");
     look->addRow("Talking head:", _headCombo);
+    _sizeHeadButton = new QPushButton("Adjust Head...");
+    _sizeHeadButton->setObjectName("sizeHeadButton");
+    _sizeHeadButton->setToolTip("Make the head larger or smaller and move it in the window, so it lines up and the edge the "
+                                "model was cut at doesn't show, and set its teeth behind its lips. For a head made with Make "
+                                "Talking Head: it is rendered again");
+    connect(_sizeHeadButton, &QPushButton::clicked, this, &DialogueEditorDialog::sizeHead);
+    look->addRow(QString(), _sizeHeadButton);
     _backdropCombo = new QComboBox();
     _backdropCombo->setObjectName("backdropCombo");
     _backdropCombo->setToolTip("What is behind the head (art\\backgrnd)");
@@ -258,12 +270,15 @@ void DialogueEditorDialog::showOpened(const ModToolResult& result) {
         const QJsonArray c = it.value().toArray();
         colors.insert(it.key(), QColor(c.at(0).toInt(), c.at(1).toInt(), c.at(2).toInt()));
     }
-    _screen->setArt(QImage(art.value("screen").toString()), font, colors);
+    _screenArt = QImage(art.value("screen").toString());
+    _screen->setArt(_screenArt, font, colors);
     if (result.json.contains("critter") && !result.json.value("critter").isNull()) {
         _screen->setCritter(QImage(result.json.value("critter").toString()));
     }
 
     _new = result.json.value("new").toBool();
+    _readOnly = result.json.value("read_only").toBool();
+    _byProto = result.json.value("by_proto").toBool();
     _script = result.json.value("script").toString();
     const QJsonObject model = result.json.value("model").toObject();
     _file = model.value("file").toString();
@@ -308,8 +323,19 @@ void DialogueEditorDialog::showOpened(const ModToolResult& result) {
     }
     _settingPanel = false;
     _ready = true;
-    setInfo(_new ? QString("A new conversation for %1: Save makes its script, %2.").arg(_critterName, _script)
-                 : QString("%1's conversation (mod/dialog_src/%2.dlg).").arg(_critterName.isEmpty() ? _script : _critterName, _script));
+    const QString whose = _critterName.isEmpty() ? _script : _critterName;
+    if (_readOnly) {
+        setInfo(QString("%1's conversation, written by hand in scripts_src/foc/%2.ssl: for reading here, not for changing. "
+                        "Everything that can be said is shown, also what the game shows only at times.")
+                    .arg(whose, _script));
+        _saveButton->setEnabled(false);
+        for (QWidget* w : std::initializer_list<QWidget*>{ _headCombo, _backdropCombo, _newReplyButton, _removeReplyButton, _moodCombo, _addOptionButton }) {
+            w->setEnabled(false);
+        }
+    } else {
+        setInfo(_new ? QString("A new conversation for %1: Save makes its script, %2.").arg(_critterName, _script)
+                     : QString("%1's conversation (mod/dialog_src/%2.dlg).").arg(whose, _script));
+    }
     refreshNodeList();
     restart();
     loadHead();
@@ -318,6 +344,16 @@ void DialogueEditorDialog::showOpened(const ModToolResult& result) {
 void DialogueEditorDialog::loadHead() {
     _runner->run({ "dialogue-head", "--head", _headExpr, "--bg", _bgExpr },
         [this](const ModToolResult& result) { showHead(result); });
+}
+
+void DialogueEditorDialog::sizeHead() {
+    if (_headName.isEmpty()) {
+        return;
+    }
+    sound::stop();
+    HeadFramingDialog dialog(_runner, _headName, _screenArt, _backdropArt, this);
+    connect(&dialog, &HeadFramingDialog::headRendered, this, &DialogueEditorDialog::loadHead);
+    dialog.exec();
 }
 
 void DialogueEditorDialog::showHead(const ModToolResult& result) {
@@ -349,7 +385,8 @@ void DialogueEditorDialog::showHead(const ModToolResult& result) {
         _voices << v.toString();
     }
     const QString bgPng = result.json.value("backdrop").toString();
-    _screen->setBackdrop(bgPng.isEmpty() ? QImage() : QImage(bgPng));
+    _backdropArt = bgPng.isEmpty() ? QImage() : QImage(bgPng);
+    _screen->setBackdrop(_backdropArt);
     showIdle();
     refreshPanel();
 }
@@ -476,13 +513,20 @@ void DialogueEditorDialog::refreshPanel() {
         _voiceCombo->addItem(n->voice + " (the head has no such line)", n->voice);
     }
     _voiceCombo->setCurrentIndex(std::max(0, _voiceCombo->findData(n ? n->voice : QString())));
-    _voiceCombo->setEnabled(!_headName.isEmpty());
+    _voiceCombo->setEnabled(!_headName.isEmpty() && !_readOnly);
+    _sizeHeadButton->setEnabled(!_headName.isEmpty()); // the head's own files, not the conversation
     _playButton->setEnabled(n && !n->voice.isEmpty() && _voices.contains(n->voice));
-    _removeReplyButton->setEnabled(n && _current != "start");
+    _removeReplyButton->setEnabled(n && _current != "start" && !_readOnly);
     QStringList notes;
     if (n) {
         if (!n->routes.isEmpty()) {
             notes << QString("It moves on by itself when its code says (%1 route(s)): kept as it is.").arg(n->routes.size());
+            for (const auto& r : n->routes) {
+                const QString when = nullable(r.toArray().at(0));
+                if (!when.isEmpty()) {
+                    notes << QString("When %1: %2.").arg(when, r.toArray().at(1).toString());
+                }
+            }
         }
         if (n->code) {
             notes << "It runs code of its own as it is said: kept as it is.";
@@ -759,7 +803,7 @@ void DialogueEditorDialog::removeReply() {
 
 void DialogueEditorDialog::editReply() {
     Node* n = currentNodePtr();
-    if (!n) {
+    if (!n || _readOnly) {
         return;
     }
     bool ok = false;
@@ -777,6 +821,13 @@ void DialogueEditorDialog::optionMenu(int shown, const QPoint& global) {
     }
     const int index = options[shown];
     QMenu menu(this);
+    if (_readOnly) {
+        const Option& o = n->options[index];
+        menu.addAction(o.cond.isEmpty() ? QString("Always shown") : QString("Shown when %1").arg(o.cond))->setEnabled(false);
+        menu.addAction(o.target == "end" ? QString("Ends the talk") : QString("Goes to %1").arg(o.target))->setEnabled(false);
+        menu.exec(global);
+        return;
+    }
     connect(menu.addAction("&Change Option..."), &QAction::triggered, this, [this, index]() { editOption(index); });
     QMenu* moods = menu.addMenu("&Mood");
     for (const auto& [label, value] : { QPair<QString, QString>{ "&Neutral", QString() }, { "&Good", "good" }, { "&Bad", "bad" } }) {

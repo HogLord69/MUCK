@@ -602,8 +602,10 @@ def compile_dlg(d: Dialogue) -> tuple[str, str]:
     w("   variable f;")
     w("   script_overrides;")
     if grudge:
+        # attack() does nothing inside a talk: the engine drops it until talk_p_proc has returned (opAttackComplex
+        # asks _gdialogActive). attack_setup asks for the same fight and is not dropped
         w("   if (foc_grudged(LVAR_GRUDGE)) then begin")
-        w("      attack(dude_obj);")
+        w("      attack_setup(self_obj, dude_obj);")
         w("      return;")
         w("   end")
     if d.refuse:
@@ -625,7 +627,7 @@ def compile_dlg(d: Dialogue) -> tuple[str, str]:
         w("   gsay_end;")
         w("   end_dialogue;")
         w("   if (dlg_after == 1) then")
-        w("      attack(dude_obj);")
+        w("      attack_setup(self_obj, dude_obj);")       # not attack(): see above
     for line in d.events.get("after", []):
         w(sub_at(line, msgs))
     w("end")

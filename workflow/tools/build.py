@@ -93,6 +93,14 @@ def lint(src: Path) -> list[str]:
                 f'SCRIPT_REALNAME is "{m.group(1)}" but the file is {src.name} - '
                 f"debug messages will name the wrong script"
             )
+
+    # the engine drops attack() until talk_p_proc has returned (opAttackComplex asks _gdialogActive), without a word
+    talk = re.search(r"^procedure\s+talk_p_proc\s+begin\b(.*?)^end\b", text, re.S | re.M)
+    if talk and re.search(r"\battack\s*\(", re.sub(r"/\*.*?\*/", "", talk.group(1), flags=re.S)):
+        problems.append(
+            "attack() in talk_p_proc does nothing: the engine drops it until the "
+            "talk is over. Use attack_setup(self_obj, dude_obj)"
+        )
     return problems
 
 
