@@ -25,6 +25,7 @@ class QTimer;
 namespace geck {
 
 class HeadFramingWidget;
+class HeadLookWidget;
 class HeadTeethWidget;
 class JointMarksWidget;
 class ModToolsRunner;
@@ -38,11 +39,12 @@ struct ModToolResult;
  * nods, mood changes and nine mouths. Lines of speech are added from recordings: each is made the game's speech, its
  * lip-sync (.lip) read from the sound and its words, and played here on the head's mouths as the game plays it.
  *
- * Left, four tabs. Face: the model from the front and the side with the face's points as dots to drag (pupils, eye
+ * Left, five tabs. Face: the model from the front and the side with the face's points as dots to drag (pupils, eye
  * openings, brows, cheeks, nose, lips, mouth corners, chin, crown, the jaw's hinge and the neck's pivot). Size and
  * Place: the head in the game's dialogue window, sized and moved so it sits as it should and the edge the model was cut
- * at doesn't show. Teeth: how they stand behind its lips, with its mouth close to. Voice: the lines. Right: the last Test, the head as the dialogue window shows it. Make Talking Head puts the head and its lines
- * into the mod; Apply New Art puts them in the game.
+ * at doesn't show. Teeth: how they stand behind its lips, with its mouth close to. Look: how much of its skin is clay,
+ * and its eyes' colour. Voice: the lines. Right: the last Test, the head as the dialogue window shows it. Make Talking
+ * Head puts the head and its lines into the mod; Apply New Art puts them in the game.
  */
 class MakeTalkingHeadDialog : public QDialog {
     Q_OBJECT
@@ -88,6 +90,7 @@ private:
     void syncFraming();
     void askScreen(int backdrop);
     void askMouth(const QString& teeth);
+    void askLook(const QStringList& look);
     [[nodiscard]] QString pointsFile() const;
     bool writePoints();
     void runTest();
@@ -150,6 +153,8 @@ private:
     HeadFramingWidget* _framing = nullptr;
     QWidget* _teethTab = nullptr;
     HeadTeethWidget* _teeth = nullptr;
+    QWidget* _lookTab = nullptr;
+    HeadLookWidget* _look = nullptr;
     JointMarksWidget* _points = nullptr;
     QLabel* _pointLabel = nullptr;
     QCheckBox* _mirrorCheck = nullptr;

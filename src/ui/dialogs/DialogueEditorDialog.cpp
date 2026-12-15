@@ -112,8 +112,8 @@ void DialogueEditorDialog::setupUI() {
     _sizeHeadButton = new QPushButton("Adjust Head...");
     _sizeHeadButton->setObjectName("sizeHeadButton");
     _sizeHeadButton->setToolTip("Make the head larger or smaller and move it in the window, so it lines up and the edge the "
-                                "model was cut at doesn't show, and set its teeth behind its lips. For a head made with Make "
-                                "Talking Head: it is rendered again");
+                                "model was cut at doesn't show, set its teeth behind its lips, turn its skin to clay and "
+                                "colour its eyes. For a head made with Make Talking Head: it is rendered again");
     connect(_sizeHeadButton, &QPushButton::clicked, this, &DialogueEditorDialog::sizeHead);
     look->addRow(QString(), _sizeHeadButton);
     _backdropCombo = new QComboBox();

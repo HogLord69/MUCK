@@ -2,6 +2,7 @@
 
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/dialogs/HeadFramingWidget.h"
+#include "ui/dialogs/HeadLookWidget.h"
 #include "ui/dialogs/HeadTeethWidget.h"
 #include "ui/theme/ThemeManager.h"
 
@@ -32,9 +33,10 @@ HeadFramingDialog::HeadFramingDialog(ModToolsRunner* runner, const QString& head
     _framing->setBackdrop(backdrop);
     _framing->setBackdrops({ { 0, "the conversation's" } }, 0);
     _teeth = new HeadTeethWidget();
+    _look = new HeadLookWidget();
     _tabs = new QTabWidget();
     _tabs->setObjectName("adjustTabs");
-    for (const auto& [page, title] : std::initializer_list<std::pair<QWidget*, const char*>>{ { _framing, "Size and Place" }, { _teeth, "Teeth" } }) {
+    for (const auto& [page, title] : std::initializer_list<std::pair<QWidget*, const char*>>{ { _framing, "Size and Place" }, { _teeth, "Teeth" }, { _look, "Look" } }) {
         auto* tab = new QWidget();
         auto* layout = new QVBoxLayout(tab);
         layout->addWidget(page);
@@ -58,9 +60,14 @@ HeadFramingDialog::HeadFramingDialog(ModToolsRunner* runner, const QString& head
     connect(_framing, &HeadFramingWidget::framingChanged, this, &HeadFramingDialog::updateButtons);
     connect(_teeth, &HeadTeethWidget::teethChanged, this, &HeadFramingDialog::updateButtons);
     connect(_teeth, &HeadTeethWidget::previewWanted, this, &HeadFramingDialog::askMouth);
+    connect(_look, &HeadLookWidget::lookChanged, this, &HeadFramingDialog::updateButtons);
+    connect(_look, &HeadLookWidget::previewWanted, this, &HeadFramingDialog::askLook);
+    connect(_framing, &HeadFramingWidget::framingChanged, _look, &HeadLookWidget::setStale); // it is shown in the window too
     connect(_tabs, &QTabWidget::currentChanged, this, [this](int tab) {
         if (tab == 1 && !_busy) {
             _teeth->refresh();
+        } else if (tab == 2 && !_busy) {
+            _look->refresh();
         }
     });
     setInfo("Finding the model the head was made from...");
@@ -79,7 +86,7 @@ void HeadFramingDialog::setInfo(const QString& text, bool error) {
 }
 
 QString HeadFramingDialog::asSet() const {
-    return _framing->framing().text() + " " + (_hasTeeth ? _teeth->teeth().text() : QString("none"));
+    return _framing->framing().text() + " " + (_hasTeeth ? _teeth->teeth().text() : QString("none")) + " " + _look->look().text();
 }
 
 void HeadFramingDialog::askMouth(const QString& teeth) {
@@ -95,9 +102,24 @@ void HeadFramingDialog::askMouth(const QString& teeth) {
     });
 }
 
+void HeadFramingDialog::askLook(const QStringList& look) {
+    _runner->run(QStringList{ "head-look", _work, "--framing=" + _framing->framing().text() } + look,
+        [self = QPointer<HeadFramingDialog>(this)](const ModToolResult& result) {
+            if (!self) {
+                return;
+            }
+            if (result.ok) {
+                self->_look->showLook(result.json);
+            } else {
+                self->_look->showProblem(result.error);
+            }
+        });
+}
+
 void HeadFramingDialog::updateButtons() {
     _framing->setEnabled(!_busy);
     _teeth->setEnabled(!_busy);
+    _look->setEnabled(!_busy);
     _closeButton->setEnabled(!_busy || !_framing->hasStill());
     _renderButton->setEnabled(!_busy && _framing->hasStill() && asSet() != _madeAs);
 }
@@ -124,10 +146,12 @@ void HeadFramingDialog::showOpened(const ModToolResult& result) {
     _teeth->setTeeth(stand);
     _teeth->setOn(_hasTeeth);
     _teeth->setReady(true);
+    _look->setLook(HeadLook::read(result.json.value("look")));
+    _look->setReady(true);
     // a head whose teeth were made before they could be set has them showing through its lips: it can be rendered as it is
     _madeAs = known || !_hasTeeth ? asSet() : QString();
     setInfo("Drag the head to move it, turn the wheel to size it. Where the model was cut off and it shows, it is red; "
-            "Fit hides it. Its teeth are set in the Teeth tab. Render It So makes the head's files again as it is set here.");
+            "Fit hides it. Its teeth are set in the Teeth tab, its clay and its eyes' colour in the Look tab. Render It So makes the head's files again as it is set here.");
     updateButtons();
 }
 
@@ -139,8 +163,9 @@ void HeadFramingDialog::render() {
     const QString as = asSet();
     setInfo("Rendering every frame of the head as it is set here, about two and a half minutes...");
     updateButtons();
-    _runner->run({ "head-resize", "--name", _head, "--framing=" + _framing->framing().text(),
-                     "--teeth=" + (_hasTeeth ? _teeth->teeth().text() : QString("none")) }, [this, as](const ModToolResult& result) {
+    const QStringList how{ "head-resize", "--name", _head, "--framing=" + _framing->framing().text(),
+        "--teeth=" + (_hasTeeth ? _teeth->teeth().text() : QString("none")) };
+    _runner->run(how + _look->look().arguments(), [this, as](const ModToolResult& result) {
         _busy = false;
         if (!result.ok) {
             setInfo("Not rendered: the head is as it was.\n" + result.error, true);

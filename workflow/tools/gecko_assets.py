@@ -1421,8 +1421,23 @@ def cmd_head_test(args) -> dict:
     if not (work / "face.json").exists():
         raise Refused("Load the model first.")
     extra = (["--points", args.points] if args.points else []) + (["--no-teeth"] if args.no_teeth else []) \
-        + ([f"--framing={args.framing}"] if args.framing else []) + ([f"--teeth={args.teeth}"] if args.teeth else [])
+        + ([f"--framing={args.framing}"] if args.framing else []) + ([f"--teeth={args.teeth}"] if args.teeth else []) \
+        + look_args(args.clay, args.eyes)
     return run_head(["test", str(work), args.name.lower()] + extra, "head-test")
+
+
+def look_args(clay: str, eyes: str) -> list[str]:
+    """a head's clay and its eyes' colour as talking_head.py takes them, nothing where it looks as its model does"""
+    return ([f"--clay={clay}"] if clay and float(clay) > 0 else []) + ([f"--eyes={eyes}"] if eyes and eyes != "own" else [])
+
+
+def cmd_head_look(args) -> dict:
+    """a head at rest with its skin so much clay and its eyes that colour: some ten seconds, before a Test"""
+    work = Path(args.work).resolve()
+    if not (work / "face.json").exists():
+        raise Refused("Load the model first.")
+    return run_head(["look", str(work)] + (["--points", args.points] if args.points else [])
+                    + ([f"--framing={args.framing}"] if args.framing else []) + look_args(args.clay, args.eyes), "head-look")
 
 
 def cmd_head_mouth(args) -> dict:
@@ -1506,7 +1521,8 @@ def cmd_head_open(args) -> dict:
 
 
 def cmd_head_resize(args) -> dict:
-    """a head the mod has rendered again at another size and put back in its place, its old files kept"""
+    """a head the mod has rendered again at another size, with other teeth or another look, and put back in its place,
+    its old files kept"""
     import new_head as nh
     name = args.name.strip().lower()
     work = head_made_in(name)
@@ -1520,13 +1536,17 @@ def cmd_head_resize(args) -> dict:
     elif isinstance(teeth, dict):
         teeth = f"{teeth['back']},{teeth['show']}"
     how = ["--no-teeth"] if not teeth else [f"--teeth={teeth}"] if isinstance(teeth, str) else []
+    look = face.get("look") or {}                    # as it was last rendered, where nothing else is asked for
+    clay = args.clay or str(look.get("clay") or 0)
+    eyes = args.eyes or ",".join(str(round(255 * p)) for p in look.get("eyes") or [])
     note_made(work, name)                            # before the render clears the Test it was found by
-    out = run_head(["test", str(work), name, f"--framing={args.framing}"] + how, "head-test")
+    out = run_head(["test", str(work), name, f"--framing={args.framing}"] + how + look_args(clay, eyes), "head-test")
     try:
         put = nh.replace(work / "test" / "frm", name, name, work / "before" / datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
     except nh.Refused as e:
         raise Refused(str(e))
-    return {**put, "still": out["still"], "framing": out["framing"], "teeth": out["teeth"], "rest": out["rest"], "preview": out["preview"]}
+    return {**put, "still": out["still"], "framing": out["framing"], "teeth": out["teeth"], "look": out.get("look"),
+            "eyes_lost": out.get("eyes_lost", []), "rest": out["rest"], "preview": out["preview"]}
 
 
 def cmd_head_voice(args) -> dict:
@@ -2276,6 +2296,12 @@ def main() -> int:
     p.add_argument("--no-teeth", action="store_true")
     p.add_argument("--framing", default="", help="TOP,CHIN,X: its size and place in the dialogue window (talking_head.py)")
     p.add_argument("--teeth", default="", help="BACK,SHOW: where its teeth stand (talking_head.py)")
+    p.add_argument("--clay", default="", help="how much of its skin is clay, 0 to 1 (talking_head.py)")
+    p.add_argument("--eyes", default="", help="R,G,B: its eyes' colour; its model's own with none, or \"own\"")
+    p = sub.add_parser("head-look")
+    p.add_argument("work")
+    for name in ("--points", "--framing", "--clay", "--eyes"):
+        p.add_argument(name, default="")
     p = sub.add_parser("head-mouth")
     p.add_argument("work")
     p.add_argument("--points", default="")
@@ -2288,6 +2314,8 @@ def main() -> int:
     p.add_argument("--name", required=True)
     p.add_argument("--framing", required=True)
     p.add_argument("--teeth", default="", help="BACK,SHOW, or none; as it was last rendered when not given")
+    p.add_argument("--clay", default="", help="0 to 1; as it was last rendered when not given")
+    p.add_argument("--eyes", default="", help="R,G,B, or own; as it was last rendered when not given")
     p = sub.add_parser("head-voice")
     p.add_argument("work")
     p.add_argument("--stem", required=True, help="the line's name, eight letters at most")
@@ -2367,7 +2395,7 @@ def main() -> int:
                 "head-load": cmd_head_load, "head-test": cmd_head_test, "head-voice": cmd_head_voice,
                 "head-name": cmd_head_name, "head-make": cmd_head_make,
                 "head-screen": cmd_head_screen, "head-open": cmd_head_open, "head-resize": cmd_head_resize,
-                "head-mouth": cmd_head_mouth,
+                "head-mouth": cmd_head_mouth, "head-look": cmd_head_look,
                 "critter-name": cmd_critter_name,
                 "map-maker-info": cmd_map_maker_info}
     missing = missing_packages() if args.cmd != "info" else []

@@ -11,13 +11,14 @@ class QTabWidget;
 namespace geck {
 
 class HeadFramingWidget;
+class HeadLookWidget;
 class HeadTeethWidget;
 class ModToolsRunner;
 struct ModToolResult;
 
 /**
- * A talking head the mod has already, set to size in the dialogue window, its teeth set behind its lips, and rendered
- * again so (the dialogue editor's Adjust Head... beside it). Only a head made with Make Talking Head can be: it is
+ * A talking head the mod has already, set to size in the dialogue window, its teeth set behind its lips, its skin turned
+ * to clay and its eyes coloured, and rendered again so (the dialogue editor's Adjust Head... beside it). Only a head made with Make Talking Head can be: it is
  * rendered from its 3D model, which the mod's tools find in the folder it was made in (gecko_assets.py head-open,
  * head-resize). Its number, its voiced lines and the conversations that use it stay as they are, and its old files are
  * kept.
@@ -31,6 +32,7 @@ public:
 
     [[nodiscard]] HeadFramingWidget* framing() const { return _framing; }
     [[nodiscard]] HeadTeethWidget* teeth() const { return _teeth; }
+    [[nodiscard]] HeadLookWidget* look() const { return _look; }
     /// The head was rendered again: whoever shows it has to read it anew.
     [[nodiscard]] bool rendered() const { return _rendered; }
     void render();
@@ -44,21 +46,23 @@ protected:
 private:
     void showOpened(const ModToolResult& result);
     void askMouth(const QString& teeth);
+    void askLook(const QStringList& look);
     void updateButtons();
-    /// The size and the teeth as they are set now, as text.
+    /// The size, the teeth and the look as they are set now, as text.
     [[nodiscard]] QString asSet() const;
     void setInfo(const QString& text, bool error = false);
 
     ModToolsRunner* _runner;
     QString _head;
     QString _work;
-    QString _madeAs; ///< the size and the teeth its files have now, as text (empty: teeth of the older kind)
+    QString _madeAs; ///< the size, the teeth and the look its files have now, as text (empty: teeth of the older kind)
     bool _hasTeeth = true;
     bool _busy = true;
     bool _rendered = false;
     QTabWidget* _tabs = nullptr;
     HeadFramingWidget* _framing = nullptr;
     HeadTeethWidget* _teeth = nullptr;
+    HeadLookWidget* _look = nullptr;
     QLabel* _infoLabel = nullptr;
     QPushButton* _renderButton = nullptr;
     QPushButton* _closeButton = nullptr;
