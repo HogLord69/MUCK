@@ -1,440 +1,653 @@
+
 name: Release
 
 on:
-  push:
-    tags:
-      - 'v*'
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Release tag (e.g., v0.1.0)'
-        required: true
-        type: string
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled, closed]
+
+permissions:
+  contents: read
 
 env:
   CMAKE_VERSION: 3.31.4
-  BUILD_TYPE: Release
-  BUILD_DIR: ${{ github.workspace }}/build
+  QT_VERSION: 6.9.3
+  SFML_VERSION: 3.0.1
 
-permissions:
-  contents: write
+concurrency:
+  group: release-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
 
 jobs:
-  create-release:
-    name: Create Release
+  prepare-release:
+    name: Determine release version
+    if: >-
+      github.event.action == 'closed' &&
+      github.event.pull_request.merged == true &&
+      contains(github.event.pull_request.labels.*.name, 'release')
     runs-on: ubuntu-latest
     outputs:
-      release_id: ${{ steps.create_release.outputs.result }}
-      upload_url: ${{ steps.create_release.outputs.upload_url }}
-      version: ${{ steps.get_version.outputs.version }}
-    
+      version: ${{ steps.version.outputs.version }}
+      base_version: ${{ steps.version.outputs.base_version }}
+
     steps:
-    - uses: actions/checkout@v4
-      with:
-        fetch-depth: 0
+      - name: Checkout merged commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
 
-    - name: Get version
-      id: get_version
-      run: |
-        if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
-          VERSION="${{ github.event.inputs.tag }}"
-        else
-          VERSION=${GITHUB_REF#refs/tags/}
-        fi
-        echo "version=${VERSION}" >> $GITHUB_OUTPUT
-        echo "Version: ${VERSION}"
+      - name: Calculate next patch version
+        id: version
+        env:
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
 
-    - name: Generate Release Notes
-      id: release_notes
-      run: |
-        # Generate changelog from recent commits
-        PREVIOUS_TAG=$(git describe --tags --abbrev=0 HEAD~1 2>/dev/null || echo "")
-        if [ -n "$PREVIOUS_TAG" ]; then
-          echo "## Changes since ${PREVIOUS_TAG}" > release_notes.md
-          git log --pretty=format:"- %s (%h)" ${PREVIOUS_TAG}..HEAD >> release_notes.md
-        else
-          echo "## Changes" > release_notes.md
-          git log --pretty=format:"- %s (%h)" --max-count=20 >> release_notes.md
-        fi
-        
-        echo "" >> release_notes.md
-        echo "## Installation" >> release_notes.md
-        echo "" >> release_notes.md
-        echo "Download the appropriate package for your platform:" >> release_notes.md
-        echo "- **Windows**: \`gecko-windows-installer.exe\`" >> release_notes.md
-        echo "- **macOS**: \`gecko-macos.dmg\`" >> release_notes.md
-        echo "- **Linux**: \`gecko-linux.AppImage\`" >> release_notes.md
-        echo "" >> release_notes.md
-        echo "## Requirements" >> release_notes.md
-        echo "- Copy \`master.dat\` and \`critter.dat\` from your Fallout 2 installation" >> release_notes.md
-        echo "- Qt6 and SFML libraries (included in packages)" >> release_notes.md
+          BASE_VERSION=$(sed -nE \
+            's/^[[:space:]]*VERSION[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' \
+            CMakeLists.txt | head -n 1)
 
-    - name: Create Release
-      id: create_release
-      uses: actions/create-release@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        tag_name: ${{ steps.get_version.outputs.version }}
-        release_name: Gecko ${{ steps.get_version.outputs.version }}
-        body_path: release_notes.md
-        draft: false
-        prerelease: ${{ contains(steps.get_version.outputs.version, 'alpha') || contains(steps.get_version.outputs.version, 'beta') || contains(steps.get_version.outputs.version, 'rc') }}
+          if [ -z "$BASE_VERSION" ]; then
+            echo "::error::Could not find project VERSION in CMakeLists.txt"
+            exit 1
+          fi
 
-  build-release:
-    name: Build Release - ${{ matrix.config.name }}
-    runs-on: ${{ matrix.config.os }}
-    needs: create-release
-    
+          # Reuse a version already created for this exact merged PR.
+          while read -r TAG; do
+            [ -z "$TAG" ] && continue
+
+            TAG_COMMIT=$(git rev-list -n 1 "$TAG")
+            TAG_PARENT=$(git rev-parse "${TAG_COMMIT}^" 2>/dev/null || true)
+
+            if [ "$TAG_PARENT" = "$MERGE_SHA" ]; then
+              VERSION="${TAG#v}"
+              echo "Found existing release tag $TAG"
+              echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+              echo "base_version=$BASE_VERSION" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done < <(git tag --list 'v*' --sort=-version:refname)
+
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$BASE_VERSION"
+          VERSION="$MAJOR.$MINOR.$((PATCH + 1))"
+
+          echo "Base version: $BASE_VERSION"
+          echo "Release version: $VERSION"
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "base_version=$BASE_VERSION" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.platform }}
+    needs: prepare-release
+    if: >-
+      always() &&
+      (
+        (
+          github.event.action != 'closed' &&
+          contains(github.event.pull_request.labels.*.name, 'release')
+        ) ||
+        (
+          github.event.action == 'closed' &&
+          github.event.pull_request.merged == true &&
+          contains(github.event.pull_request.labels.*.name, 'release')
+        )
+      ) &&
+      (
+        needs.prepare-release.result == 'success' ||
+        needs.prepare-release.result == 'skipped'
+      )
+
     strategy:
       fail-fast: false
       matrix:
-        config:
-          - {
-              name: "Windows",
-              os: windows-latest,
-              artifact: "gecko-windows",
-              package_cmd: "scripts/package-windows.ps1"
-            }
-          - {
-              name: "macOS",
-              os: macos-latest,
-              artifact: "gecko-macos",
-              package_cmd: "scripts/package-macos.sh"
-            }
-          - {
-              name: "Linux",
-              os: ubuntu-latest,
-              artifact: "gecko-linux",
-              package_cmd: "scripts/package-linux.sh"
-            }
+        include:
+          - platform: windows
+            os: windows-latest
+          - platform: macos
+            os: macos-latest
+          - platform: linux
+            os: ubuntu-latest
+
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
 
     steps:
-    - uses: actions/checkout@v4
-      with:
-        submodules: recursive
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merged && github.event.pull_request.merge_commit_sha || github.event.pull_request.head.sha }}
+          submodules: recursive
 
-    - name: Set up CMake
-      uses: lukka/get-cmake@latest
-      with:
-        cmakeVersion: ${{ env.CMAKE_VERSION }}
+      - name: Set release version in source
+        if: github.event.action == 'closed' && github.event.pull_request.merged == true
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          import pathlib
+          import re
 
-    - name: Install dependencies - Windows
-      if: matrix.config.os == 'windows-latest'
-      run: |
-        vcpkg install qt6:x64-windows sfml:x64-windows spdlog:x64-windows zlib:x64-windows
+          path = pathlib.Path("CMakeLists.txt")
+          text = path.read_text()
+          version = os.environ["RELEASE_VERSION"]
 
-    - name: Install dependencies - macOS
-      if: matrix.config.os == 'macos-latest'
-      run: |
-        brew install qt@6 spdlog zlib create-dmg
-        # Build SFML 3 from source
-        git clone --depth 1 --branch 3.0.0 https://github.com/SFML/SFML.git
-        cd SFML
-        cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON
-        cmake --build build --config Release
-        sudo cmake --install build
-        cd ..
+          updated, count = re.subn(
+              r"(VERSION\s+)[0-9]+\.[0-9]+\.[0-9]+",
+              lambda match: match.group(1) + version,
+              text,
+              count=1,
+          )
 
-    - name: Install dependencies - Linux
-      if: matrix.config.os == 'ubuntu-latest'
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y \
-          qtbase6-dev qtbase6-dev-tools qt6-base-dev \
-          libgl1-mesa-dev \
-          libxrandr-dev \
-          libxcursor-dev \
-          libudev-dev \
-          libopenal-dev \
-          libflac-dev \
-          libvorbis-dev \
-          libgl1-mesa-dev \
-          libegl1-mesa-dev \
-          libdrm-dev \
-          libgbm-dev \
-          libfreetype6-dev \
-          zlib1g-dev \
-          patchelf
-        # Install linuxdeploy
-        wget https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
-        chmod +x linuxdeploy-x86_64.AppImage
-        sudo mv linuxdeploy-x86_64.AppImage /usr/local/bin/linuxdeploy
-        # Install linuxdeploy-plugin-qt
-        wget https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
-        chmod +x linuxdeploy-plugin-qt-x86_64.AppImage
-        sudo mv linuxdeploy-plugin-qt-x86_64.AppImage /usr/local/bin/
-        # Build SFML 3 from source
-        git clone --depth 1 --branch 3.0.0 https://github.com/SFML/SFML.git
-        cd SFML
-        cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON
-        cmake --build build --config Release
-        sudo cmake --install build
-        cd ..
-        # Install spdlog
-        git clone --depth 1 --branch v1.x https://github.com/gabime/spdlog.git
-        cd spdlog
-        cmake -B build -DCMAKE_BUILD_TYPE=Release
-        cmake --build build --config Release
-        sudo cmake --install build
-        cd ..
+          if count != 1:
+              raise SystemExit("Could not update project version")
 
-    - name: Configure CMake
-      shell: bash
-      run: |
-        if [ "${{ matrix.config.os }}" == "windows-latest" ]; then
-          cmake -B ${{ env.BUILD_DIR }} \
-            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
-            -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake \
+          path.write_text(updated)
+          PY
+
+      - name: Install CMake
+        uses: lukka/get-cmake@latest
+        with:
+          cmakeVersion: ${{ env.CMAKE_VERSION }}
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          aqtversion: '==3.3.0'
+          version: ${{ env.QT_VERSION }}
+          host: ${{ matrix.platform == 'windows' && 'windows' || matrix.platform == 'macos' && 'mac' || 'linux' }}
+          target: desktop
+          arch: ${{ matrix.platform == 'windows' && 'win64_msvc2022_64' || matrix.platform == 'macos' && 'clang_64' || 'linux_gcc_64' }}
+          cache: true
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgl1-mesa-dev \
+            libxrandr-dev \
+            libxcursor-dev \
+            libudev-dev \
+            libfreetype6-dev \
+            zlib1g-dev \
+            libxinerama-dev \
+            libxi-dev \
+            ninja-build \
+            patchelf \
+            file
+
+      - name: Install macOS packaging tools
+        if: matrix.platform == 'macos'
+        run: brew install create-dmg
+
+      - name: Setup MSVC environment
+        if: matrix.platform == 'windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
+        with:
+          arch: x64
+
+      - name: Build and install SFML
+        shell: bash
+        run: |
+          set -e
+
+          git clone --depth 1 --branch "$SFML_VERSION" \
+            https://github.com/SFML/SFML.git
+
+          cd SFML
+
+          if [ "${{ matrix.platform }}" = "windows" ]; then
+            cmake -B build -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DBUILD_SHARED_LIBS=ON \
+              -DSFML_BUILD_AUDIO=OFF \
+              -DSFML_BUILD_NETWORK=OFF \
+              -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sfml-install"
+          else
+            cmake -B build \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DBUILD_SHARED_LIBS=ON \
+              -DSFML_BUILD_AUDIO=OFF \
+              -DSFML_BUILD_NETWORK=OFF \
+              -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sfml-install"
+          fi
+
+          cmake --build build --config Release --parallel
+          cmake --install build --config Release
+
+      - name: Configure Windows
+        if: matrix.platform == 'windows'
+        shell: cmd
+        run: |
+          cmake -B build -G Ninja ^
+            -DCMAKE_BUILD_TYPE=Release ^
+            -DGECK_BUILD_TESTS=OFF ^
+            -DGECK_USE_SYSTEM_LIBS=ON ^
+            -DGECK_ENABLE_SCRIPTING=ON ^
+            -DCMAKE_POLICY_DEFAULT_CMP0141=NEW ^
+            -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded ^
+            -DQt6_DIR=%Qt6_DIR% ^
+            -DCMAKE_PREFIX_PATH=%RUNNER_TEMP%\sfml-install
+
+      - name: Configure macOS
+        if: matrix.platform == 'macos'
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
             -DGECK_BUILD_TESTS=OFF \
-            -S ${{ github.workspace }}
-        elif [ "${{ matrix.config.os }}" == "macos-latest" ]; then
-          export CMAKE_PREFIX_PATH="/opt/homebrew/opt/qt@6:/usr/local/opt/qt@6:$CMAKE_PREFIX_PATH"
-          cmake -B ${{ env.BUILD_DIR }} \
-            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
-            -DGECK_BUILD_TESTS=OFF \
-            -S ${{ github.workspace }}
-        else
-          cmake -B ${{ env.BUILD_DIR }} \
-            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
-            -DGECK_BUILD_TESTS=OFF \
-            -S ${{ github.workspace }}
-        fi
+            -DGECK_USE_SYSTEM_LIBS=ON \
+            -DGECK_ENABLE_SCRIPTING=ON \
+            -DQt6_DIR="$Qt6_DIR" \
+            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/sfml-install"
 
-    - name: Build
-      run: cmake --build ${{ env.BUILD_DIR }} --config ${{ env.BUILD_TYPE }} --parallel
+      - name: Configure Linux
+        if: matrix.platform == 'linux'
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGECK_BUILD_TESTS=OFF \
+            -DGECK_USE_SYSTEM_LIBS=ON \
+            -DGECK_ENABLE_SCRIPTING=ON \
+            -DQt6_DIR="$Qt6_DIR" \
+            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/sfml-install"
 
-    - name: Create packaging scripts
-      shell: bash
-      run: |
-        mkdir -p scripts
-        
-        # Windows packaging script
-        if [ "${{ matrix.config.os }}" == "windows-latest" ]; then
-          cat > scripts/package-windows.ps1 << 'EOF'
-        $ErrorActionPreference = "Stop"
-        
-        # Create distribution directory
-        New-Item -ItemType Directory -Force -Path "dist"
-        
-        # Copy main executable
-        Copy-Item "build/src/Release/gecko.exe" "dist/"
-        
-        # Use windeployqt to gather Qt dependencies
-        & "C:/vcpkg/installed/x64-windows/tools/Qt6/bin/windeployqt.exe" "dist/gecko.exe"
-        
-        # Copy SFML and other DLLs from vcpkg
-        $vcpkgBin = "C:/vcpkg/installed/x64-windows/bin"
-        Copy-Item "$vcpkgBin/sfml-*.dll" "dist/" -ErrorAction SilentlyContinue
-        Copy-Item "$vcpkgBin/spdlog*.dll" "dist/" -ErrorAction SilentlyContinue
-        Copy-Item "$vcpkgBin/zlib*.dll" "dist/" -ErrorAction SilentlyContinue
-        
-        # Create installer using NSIS (if available) or just zip
-        if (Get-Command "makensis" -ErrorAction SilentlyContinue) {
-            # Create simple NSIS script
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      # Windows packaging - retain the original installer / ZIP fallback.
+      - name: Package Windows
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+
+          $exe = "build/src/gecko.exe"
+          if (-not (Test-Path $exe)) {
+            throw "Could not find $exe"
+          }
+
+          Copy-Item $exe "dist/"
+
+          $windeployqt = Join-Path $env:QT_ROOT_DIR "bin/windeployqt.exe"
+          if (-not (Test-Path $windeployqt)) {
+            throw "Could not find windeployqt: $windeployqt"
+          }
+
+          & $windeployqt --release --compiler-runtime "dist/gecko.exe"
+          if ($LASTEXITCODE -ne 0) {
+            throw "windeployqt failed"
+          }
+
+          $sfmlBin = Join-Path $env:RUNNER_TEMP "sfml-install/bin"
+          if (Test-Path $sfmlBin) {
+            Copy-Item "$sfmlBin/*.dll" "dist/" -ErrorAction SilentlyContinue
+          }
+
+          if (Get-Command "makensis" -ErrorAction SilentlyContinue) {
             @"
-        !define APPNAME "GECK Mapper"
-        !define COMPANYNAME "JanSimek"
-        !define DESCRIPTION "Fallout 2 Map Editor"
-        !define VERSIONMAJOR 0
-        !define VERSIONMINOR 1
-        !define VERSIONBUILD 0
-        
-        RequestExecutionLevel admin
-        InstallDir `$PROGRAMFILES64\GECKMapper
-        
-        Name "`${APPNAME}"
-        OutFile "gecko-windows-installer.exe"
-        
-        Section "Install"
-            SetOutPath `$INSTDIR
-            File /r "dist\*"
-            WriteUninstaller `$INSTDIR\uninstall.exe
-        SectionEnd
-        "@ | Out-File -FilePath "installer.nsi" -Encoding ASCII
-            
+          !define APPNAME "GECK Mapper"
+          !define COMPANYNAME "JanSimek"
+          !define DESCRIPTION "Fallout 2 Map Editor"
+          !define VERSIONMAJOR 1
+          !define VERSIONMINOR 0
+          !define VERSIONBUILD 0
+
+          RequestExecutionLevel admin
+          InstallDir `$PROGRAMFILES64\GECKMapper
+
+          Name "`${APPNAME}"
+          OutFile "gecko-windows-installer.exe"
+
+          Section "Install"
+              SetOutPath `$INSTDIR
+              File /r "dist\*"
+              WriteUninstaller `$INSTDIR\uninstall.exe
+          SectionEnd
+          "@ | Out-File -FilePath "installer.nsi" -Encoding ASCII
+
             makensis installer.nsi
-        } else {
-            # Fallback to zip
+            if ($LASTEXITCODE -ne 0) {
+              throw "NSIS installer creation failed"
+            }
+          }
+          else {
             Compress-Archive -Path "dist/*" -DestinationPath "gecko-windows.zip"
-        }
-        EOF
-        fi
-        
-        # macOS packaging script
-        if [ "${{ matrix.config.os }}" == "macos-latest" ]; then
-          cat > scripts/package-macos.sh << 'EOF'
-        #!/bin/bash
-        set -e
-        
-        APP_NAME="GECK Mapper"
-        APP_DIR="$APP_NAME.app"
-        DIST_DIR="dist"
-        
-        # Create app bundle structure
-        mkdir -p "$DIST_DIR/$APP_DIR/Contents/"{MacOS,Resources,Frameworks}
-        
-        # Copy executable
-        cp "build/src/gecko" "$DIST_DIR/$APP_DIR/Contents/MacOS/"
-        
-        # Create Info.plist
-        cat > "$DIST_DIR/$APP_DIR/Contents/Info.plist" << PLIST
-        <?xml version="1.0" encoding="UTF-8"?>
-        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-        <plist version="1.0">
-        <dict>
-            <key>CFBundleExecutable</key>
-            <string>gecko</string>
-            <key>CFBundleIdentifier</key>
-            <string>com.jansimek.geckmapper</string>
-            <key>CFBundleName</key>
-            <string>GECK Mapper</string>
-            <key>CFBundleVersion</key>
-            <string>0.1.0</string>
-            <key>CFBundleShortVersionString</key>
-            <string>0.1.0</string>
-            <key>CFBundleInfoDictionaryVersion</key>
-            <string>6.0</string>
-            <key>CFBundlePackageType</key>
-            <string>APPL</string>
-        </dict>
-        </plist>
-        PLIST
-        
-        # Use macdeployqt to gather dependencies
-        /opt/homebrew/opt/qt@6/bin/macdeployqt "$DIST_DIR/$APP_DIR" -verbose=2
-        
-        # Copy SFML frameworks
-        cp -R /usr/local/lib/libsfml-*.dylib "$DIST_DIR/$APP_DIR/Contents/Frameworks/" || true
-        
-        # Create DMG
-        if command -v create-dmg &> /dev/null; then
-            create-dmg \
+          }
+
+          New-Item -ItemType Directory -Force -Path "release" | Out-Null
+          Move-Item gecko-windows-* "release/" -ErrorAction SilentlyContinue
+
+      # macOS packaging - retain the original app bundle and DMG / ZIP fallback.
+      - name: Package macOS
+        if: matrix.platform == 'macos'
+        run: |
+          set -e
+
+          APP_NAME="GECK Mapper"
+          APP_DIR="$APP_NAME.app"
+          DIST_DIR="dist"
+
+          if [ ! -f "build/src/gecko" ]; then
+            echo "::error::Could not find build/src/gecko"
+            exit 1
+          fi
+
+          mkdir -p "$DIST_DIR/$APP_DIR/Contents/"{MacOS,Resources,Frameworks}
+
+          cp "build/src/gecko" "$DIST_DIR/$APP_DIR/Contents/MacOS/"
+
+          VERSION="${{ needs.prepare-release.outputs.version }}"
+          if [ -z "$VERSION" ]; then
+            VERSION="candidate"
+          fi
+
+          cat > "$DIST_DIR/$APP_DIR/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleExecutable</key>
+              <string>gecko</string>
+              <key>CFBundleIdentifier</key>
+              <string>com.jansimek.geckmapper</string>
+              <key>CFBundleName</key>
+              <string>GECK Mapper</string>
+              <key>CFBundleVersion</key>
+              <string>$VERSION</string>
+              <key>CFBundleShortVersionString</key>
+              <string>$VERSION</string>
+              <key>CFBundleInfoDictionaryVersion</key>
+              <string>6.0</string>
+              <key>CFBundlePackageType</key>
+              <string>APPL</string>
+          </dict>
+          </plist>
+          PLIST
+
+          cp -R "$RUNNER_TEMP"/sfml-install/lib/libsfml-*.dylib \
+            "$DIST_DIR/$APP_DIR/Contents/Frameworks/" || true
+
+          "$QT_ROOT_DIR/bin/macdeployqt" "$DIST_DIR/$APP_DIR" -verbose=2
+
+          if command -v create-dmg >/dev/null 2>&1; then
+            if [ -f "resources/gecko-icon.png" ]; then
+              create-dmg \
                 --volname "$APP_NAME" \
                 --volicon "resources/gecko-icon.png" \
                 --window-pos 200 120 \
                 --window-size 600 300 \
                 --icon-size 100 \
-                --icon "$APP_NAME.app" 175 120 \
-                --hide-extension "$APP_NAME.app" \
+                --icon "$APP_DIR" 175 120 \
+                --hide-extension "$APP_DIR" \
                 --app-drop-link 425 120 \
                 "gecko-macos.dmg" \
                 "$DIST_DIR/"
-        else
-            # Fallback: create zip
+            else
+              create-dmg \
+                --volname "$APP_NAME" \
+                --window-pos 200 120 \
+                --window-size 600 300 \
+                --icon-size 100 \
+                --icon "$APP_DIR" 175 120 \
+                --hide-extension "$APP_DIR" \
+                --app-drop-link 425 120 \
+                "gecko-macos.dmg" \
+                "$DIST_DIR/"
+            fi
+          else
             cd "$DIST_DIR"
             zip -r "../gecko-macos.zip" "$APP_DIR"
             cd ..
-        fi
-        EOF
-          chmod +x scripts/package-macos.sh
-        fi
-        
-        # Linux packaging script
-        if [ "${{ matrix.config.os }}" == "ubuntu-latest" ]; then
-          cat > scripts/package-linux.sh << 'EOF'
-        #!/bin/bash
-        set -e
-        
-        # Create AppImage
-        mkdir -p AppDir/usr/bin
-        mkdir -p AppDir/usr/share/applications
-        mkdir -p AppDir/usr/share/icons/hicolor/256x256/apps
-        
-        # Copy executable
-        cp build/src/gecko AppDir/usr/bin/
-        
-        # Create desktop file
-        cat > AppDir/usr/share/applications/gecko.desktop << EOF2
-        [Desktop Entry]
-        Type=Application
-        Name=GECK Mapper
-        Comment=Fallout 2 Map Editor
-        Exec=gecko
-        Icon=gecko
-        Categories=Graphics;Development;
-        EOF2
-        
-        # Copy icon if available
-        if [ -f "resources/gecko-icon.png" ]; then
-            cp resources/gecko-icon.png AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png
-            cp resources/gecko-icon.png AppDir/gecko.png
-        fi
-        
-        # Create AppRun
-        cat > AppDir/AppRun << 'EOF3'
-        #!/bin/bash
-        HERE="$(dirname "$(readlink -f "${0}")")"
-        export PATH="${HERE}/usr/bin:${PATH}"
-        export LD_LIBRARY_PATH="${HERE}/usr/lib:${LD_LIBRARY_PATH}"
-        exec "${HERE}/usr/bin/gecko" "$@"
-        EOF3
-        chmod +x AppDir/AppRun
-        
-        # Use linuxdeploy to create AppImage
-        linuxdeploy --appdir AppDir --plugin qt --output appimage
-        
-        # Rename the generated AppImage
-        mv GECK*.AppImage gecko-linux.AppImage 2>/dev/null || true
-        EOF
-          chmod +x scripts/package-linux.sh
-        fi
-
-    - name: Package application
-      shell: bash
-      run: |
-        if [ "${{ matrix.config.os }}" == "windows-latest" ]; then
-          powershell -ExecutionPolicy Bypass -File scripts/package-windows.ps1
-        else
-          ${{ matrix.config.package_cmd }}
-        fi
-
-    - name: Collect release files
-      shell: bash
-      run: |
-        mkdir -p release
-        shopt -s nullglob
-        for file in gecko-*; do
-          if [[ -f "$file" ]]; then
-            mv "$file" release/
           fi
-        done
-        ls -al release
 
-    - name: Upload release artifacts
-      uses: actions/upload-artifact@v4
-      with:
-        name: ${{ matrix.config.artifact }}-${{ needs.create-release.outputs.version }}
-        path: release/
-        if-no-files-found: error
-        retention-days: 90
+          mkdir -p release
+          mv gecko-macos.* release/
 
-  publish-release-assets:
-    name: Publish Release Assets
+      # Linux packaging - retain the original AppDir and AppImage approach.
+      - name: Install linuxdeploy
+        if: matrix.platform == 'linux'
+        run: |
+          set -e
+
+          wget -q \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \
+            -O linuxdeploy
+          chmod +x linuxdeploy
+
+          wget -q \
+            https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage \
+            -O linuxdeploy-plugin-qt
+          chmod +x linuxdeploy-plugin-qt
+
+      - name: Package Linux
+        if: matrix.platform == 'linux'
+        run: |
+          set -e
+
+          mkdir -p AppDir/usr/bin
+          mkdir -p AppDir/usr/lib
+          mkdir -p AppDir/usr/share/applications
+          mkdir -p AppDir/usr/share/icons/hicolor/256x256/apps
+
+          if [ ! -f "build/src/gecko" ]; then
+            echo "::error::Could not find build/src/gecko"
+            exit 1
+          fi
+
+          cp build/src/gecko AppDir/usr/bin/
+
+          cp "$RUNNER_TEMP"/sfml-install/lib/libsfml*.so* AppDir/usr/lib/
+
+          cat > AppDir/usr/share/applications/gecko.desktop <<'DESKTOP'
+          [Desktop Entry]
+          Type=Application
+          Name=GECK Mapper
+          Comment=Fallout 2 Map Editor
+          Exec=gecko
+          Icon=gecko
+          Categories=Graphics;Development;
+          DESKTOP
+
+          if [ -f "resources/gecko-icon.png" ]; then
+            cp resources/gecko-icon.png \
+              AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png
+            cp resources/gecko-icon.png AppDir/gecko.png
+          fi
+
+          cat > AppDir/AppRun <<'APPRUN'
+          #!/bin/bash
+          HERE="$(dirname "$(readlink -f "${0}")")"
+          export PATH="${HERE}/usr/bin:${PATH}"
+          export LD_LIBRARY_PATH="${HERE}/usr/lib:${LD_LIBRARY_PATH}"
+          exec "${HERE}/usr/bin/gecko" "$@"
+          APPRUN
+
+          chmod +x AppDir/AppRun
+
+          export QMAKE="$QT_ROOT_DIR/bin/qmake"
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/sfml-install/lib:$LD_LIBRARY_PATH"
+          export LINUXDEPLOY_PLUGIN_QT="$GITHUB_WORKSPACE/linuxdeploy-plugin-qt"
+
+          ./linuxdeploy --appdir AppDir --plugin qt --output appimage
+
+          APPIMAGE=$(find . -maxdepth 1 -name '*.AppImage' -print -quit)
+          if [ -z "$APPIMAGE" ]; then
+            echo "::error::linuxdeploy did not produce an AppImage"
+            exit 1
+          fi
+
+          mv "$APPIMAGE" gecko-linux.AppImage
+
+          mkdir -p release
+          mv gecko-linux.AppImage release/
+
+      - name: Collect Windows fallback package
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          if (Test-Path "gecko-windows.zip") {
+            Move-Item "gecko-windows.zip" "release/"
+          }
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gecko-${{ matrix.platform }}-${{ github.event.action == 'closed' && 'release' || 'candidate' }}-${{ github.event.pull_request.number }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 90
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [prepare-release, build]
+    if: >-
+      github.event.action == 'closed' &&
+      github.event.pull_request.merged == true &&
+      contains(github.event.pull_request.labels.*.name, 'release')
     runs-on: ubuntu-latest
-    needs:
-      - create-release
-      - build-release
+    permissions:
+      contents: write
+
     steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
       - name: Download packaged artifacts
         uses: actions/download-artifact@v4
         with:
+          pattern: gecko-*-release-${{ github.event.pull_request.number }}
           path: release-bundles
-      - name: List downloaded assets
+          merge-multiple: true
+
+      - name: List release assets
         run: |
+          set -e
           find release-bundles -type f -print
-      - name: Upload assets to GitHub Release
+          test -n "$(find release-bundles -type f -print -quit)"
+
+      - name: Update version and create tag
+        id: tag
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ needs.create-release.outputs.version }}
+          VERSION: ${{ needs.prepare-release.outputs.version }}
+          BASE_VERSION: ${{ needs.prepare-release.outputs.base_version }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        shell: bash
         run: |
           set -euo pipefail
+
+          TAG="v$VERSION"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists; reusing it."
+          else
+            CURRENT=$(sed -nE \
+              's/^[[:space:]]*VERSION[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' \
+              CMakeLists.txt | head -n 1)
+
+            if [ "$CURRENT" != "$BASE_VERSION" ]; then
+              echo "::error::Project version changed on main."
+              echo "Expected $BASE_VERSION but found $CURRENT."
+              echo "Another release may have been published while this build was running."
+              exit 1
+            fi
+
+            python - <<'PY'
+          import os
+          import pathlib
+          import re
+
+          path = pathlib.Path("CMakeLists.txt")
+          text = path.read_text()
+          version = os.environ["VERSION"]
+
+          updated, count = re.subn(
+              r"(VERSION\s+)[0-9]+\.[0-9]+\.[0-9]+",
+              lambda match: match.group(1) + version,
+              text,
+              count=1,
+          )
+
+          if count != 1:
+              raise SystemExit("Could not update project version")
+
+          path.write_text(updated)
+          PY
+
+            git add CMakeLists.txt
+            git commit -m "Release $TAG"
+            git push origin HEAD:main
+
+            git tag -a "$TAG" -m "Release $TAG"
+            git push origin "$TAG"
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Generate release notes
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          set -e
+
+          PREVIOUS_TAG=$(git describe --tags --abbrev=0 "$MERGE_SHA^" 2>/dev/null || echo "")
+
+          if [ -n "$PREVIOUS_TAG" ]; then
+            echo "## Changes since $PREVIOUS_TAG" > release_notes.md
+            git log --pretty=format:"- %s (%h)" "$PREVIOUS_TAG..$MERGE_SHA" >> release_notes.md
+          else
+            echo "## Changes" > release_notes.md
+            git log --pretty=format:"- %s (%h)" --max-count=20 "$MERGE_SHA" >> release_notes.md
+          fi
+
+          cat >> release_notes.md <<'NOTES'
+
+          ## Installation
+
+          Download the appropriate package for your platform:
+
+          - **Windows**: `gecko-windows-installer.exe` (or ZIP fallback)
+          - **macOS**: `gecko-macos.dmg` (or ZIP fallback)
+          - **Linux**: `gecko-linux.AppImage`
+
+          ## Requirements
+
+          - Copy `master.dat` and `critter.dat` from your Fallout 2 installation.
+          - Qt6 and SFML libraries are included in the packages.
+          NOTES
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+
           mapfile -t files < <(find release-bundles -type f -print)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "No release assets found to upload" >&2
+
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::No release assets found"
             exit 1
           fi
-          for file in "${files[@]}"; do
-            echo "Uploading ${file}"
-            gh release upload "$RELEASE_TAG" "$file" --clobber
-          done
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; uploading assets."
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" \
+              --title "Gecko $TAG" \
+              --notes-file release_notes.md
+          fi
