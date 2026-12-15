@@ -137,7 +137,12 @@ jobs:
       run: |
         export LD_LIBRARY_PATH=${{ runner.temp }}/sfml-install/lib:$LD_LIBRARY_PATH
         export QT_QPA_PLATFORM=offscreen
-        xvfb-run -a sh -c 'echo "DISPLAY=$DISPLAY"; if command -v xdpyinfo >/dev/null 2>&1; then xdpyinfo >/dev/null && echo "X11 connection OK" || echo "X11 connection FAILED"; else echo "xdpyinfo unavailable"; fi; ctest --test-dir build --output-on-failure --parallel --timeout 600'
+        xvfb-run -a sh -c '
+          ctest --test-dir build --output-on-failure --parallel --timeout 600 > /tmp/ctest.log 2>&1
+          result=$?
+          tail -n 120 /tmp/ctest.log
+          exit $result
+        '
         
   build-macos:
     name: macOS - ${{ matrix.build_type }}
