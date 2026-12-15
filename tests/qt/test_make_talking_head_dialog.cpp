@@ -71,6 +71,9 @@ elif cmd == "head-test":
     out = {"ok": True, "work": work, "name": sys.argv[sys.argv.index("--name") + 1],
            "preview": os.path.join(kit, "mouth.png"), "rest": os.path.join(kit, "mouth.png"),
            "mouths": [os.path.join(kit, "mouth.png")] * 9, "still": still}
+    if "--gestures" in sys.argv:
+        out["gestures"] = {"n": {"png": os.path.join(kit, "view.png"), "size": [200, 200],
+                                 "pieces": [[0, 0, 200, 200, 0, 0]] * 28 + [[200, 0, 20, 10, 90, 120]] * 280}}
 elif cmd == "head-mouth":
     through = 4 if "--teeth=0.0020,1.00" in sys.argv else 0
     out = {"ok": True, "closed": through, "open": 20,
@@ -85,7 +88,11 @@ elif cmd == "head-look":
 elif cmd == "head-voice":
     stem = sys.argv[sys.argv.index("--stem") + 1]
     out = {"ok": True, "stem": stem, "wav": os.path.join(kit, "line.wav"), "seconds": 1.5,
-           "mouths": [[0, 0], [200, 1], [450, 6], [900, 3], [1300, 0]]}
+           "mouths": [[0, 0], [200, 1], [450, 6], [900, 3], [1300, 0]],
+           "cues": [["Welcome to the wastes.", "smile", 0]], "act": [[0, 0], [100, 15], [170, 1]], "lid": [[300, 1], [355, 2], [440, 0]]}
+elif cmd == "head-gestures":
+    cues = json.load(open(sys.argv[sys.argv.index("--cues") + 1], encoding="utf-8"))
+    out = {"ok": True, "stem": "vault1", "cues": [[s, g, 0] for s, g in cues], "act": [[0, 0], [100, 6]], "lid": []}
 elif cmd == "head-name":
     name = sys.argv[sys.argv.index("--name") + 1] or "vault"
     out = {"ok": True, "name": name, "problem": "The mod already has a head called taken." if name == "taken" else None}
@@ -283,6 +290,24 @@ TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and m
     REQUIRE(QTest::qWaitFor([&]() { return dialog.lineMade(1); }, 60000));
     CHECK(table->item(1, 0)->text() == "vault2");
 
+    // its gestures: picked by what it says, shown in its row, and changed
+    CHECK(table->item(0, 3)->text() == "Smile");
+    table->selectRow(0);
+    CHECK(dialog.findChild<QPushButton*>("gesturesButton")->isEnabled());
+    dialog.setGestures(0, { { "Welcome to the wastes.", "nod" } });
+    REQUIRE(QTest::qWaitFor([&]() { return dialog.gesturesOf(0) == "Nod"; }, 60000));
+    CHECK(table->item(0, 3)->text() == "Nod");
+    auto* gestures = dialog.findChild<QCheckBox*>("gesturesCheck");
+    REQUIRE(gestures != nullptr);
+    CHECK_FALSE(dialog.testArguments().contains("--gestures"));
+    gestures->setChecked(true);
+    CHECK_FALSE(make->isEnabled());
+    CHECK(dialog.testArguments().contains("--gestures"));
+    test->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    play->click();
+    QTest::qWait(250);
+
     // Make: the last Test's files under the head's name, and the lines that have their sound
     REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
     CHECK(joined(dialog.makeArguments().mid(1, 4)) == joined(QStringList{ "--test-name", "vault", "--name", "vault" }));
@@ -308,7 +333,8 @@ TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and m
     QFile calls(QDir(tmp.path()).filePath("calls.txt"));
     REQUIRE(calls.open(QIODevice::ReadOnly));
     const QString log = QString::fromUtf8(calls.readAll());
-    CHECK(log.count("\"head-test\"") == 6);
+    CHECK(log.count("\"head-test\"") == 7);
+    CHECK(log.count("\"head-gestures\"") == 1);
     CHECK(log.count("\"head-move\"") == 2);
     CHECK(log.count("\"head-look\"") == 2);
     CHECK(log.count("\"head-mouth\"") == 3);

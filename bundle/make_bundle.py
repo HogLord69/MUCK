@@ -1,30 +1,34 @@
 #!/usr/bin/env python3
 """
-make_bundle.py - the all-in-one gecko: gecko with its stamps and the map workflow, a Python of
-its own, a working copy of Fallout 2 + RPU, and every other game's data, in one folder that works
-wherever it is unzipped. The folders named below are mine: set them to where your games are.
+make_bundle.py - everything a release of M.U.C.K. gives besides the program: the assets of Fallout 2 (with the Restoration
+Project Unofficial), Fallout 1 and six total conversions, and the list its installer downloads by. Every release carries all
+of them, so whoever downloads it has every game in M.U.C.K. with nothing to set up.
 
-The zips "zip" makes carry the original games whole, so they are for your own use only. The ones
-to publish are "public"'s Fallout 2 and Fallout 1, which nobody can play, with "zip"'s other seven.
-Nothing of the player's own goes in either: no saves, crash dumps or installer records.
+    python bundle/make_bundle.py stage                    # copies the games from their installs into <out>/HogLord Gecko
+    python bundle/make_bundle.py assets                   # <out>/assets/MUCK-assets-*.zip, a zip a game
+    python bundle/make_bundle.py list TAG VERSION ZIP...  # <out>/release/MUCK-parts.json and Install MUCK.bat
+    python bundle/make_bundle.py zip                      # the games whole, for the owner's own use only
 
-    python bundle/make_bundle.py stage    # builds  <out>/HogLord Gecko
-    python bundle/make_bundle.py zip      # cuts it into zips under 2 GiB (GitHub's limit per file)
-    python bundle/make_bundle.py public   # Fallout 2 and Fallout 1 as assets only, in <out>/zips_public
+A release is the program's zip (MUCK-windows-x64.zip, whole by itself with a Fallout 2 of one's own), the asset zips,
+MUCK-parts.json (each part's size and SHA-256) and "Install MUCK.bat", which downloads, checks and unpacks them all into one
+MUCK folder, and updates it later by the parts that changed. The assets change only when a game or this file does: the same
+zips go into release after release, and who has them is not asked to download them again. They bring
+workflow/config.full.json, by which M.U.C.K. finds the games beside it the first time it is opened
+(src/ui/assets/BundledSetup.h). Every zip unpacks into MUCK/, by hand too.
 
-The public step leaves out of the original games everything that plays them: every script (the
-game's logic), the dialogue and cutscene text, sound and speech, the movies, the premade
-characters, and every program (fallout2.exe, sfall, the resolution patch), with the music, saves
-and manuals. Art, protos, maps, tiles, palettes, fonts, the item and interface text and the list of
-scripts' names stay, so gecko and the map tools read the games as before and nobody can play them
-from these files. The archives are rewritten by copying each kept file's stored bytes as they are.
+The assets leave out of the original games everything that plays them: every script (the game's logic), the dialogue and
+cutscene text, sound and speech, the movies, the premade characters, and every program (fallout2.exe, sfall, the resolution
+patch), with the music, saves and manuals. Art, protos, maps, tiles, palettes, fonts, the item and interface text and the list
+of scripts' names stay, so M.U.C.K. and the map tools read the games as before and nobody can play them from these files. The
+archives are rewritten by copying each kept file's stored bytes as they are. The total conversions are their data without
+sound, music, movies or programs. Nothing of the player's own goes in: no saves, crash dumps or installer records.
 
-Run with any Python 3.10+: the bundle's own Python is the release's (with Pillow, NumPy, SciPy,
-OpenCV and tkinter). The games are only read.
+The folders named below are mine: set them to where your games are. Run with any Python 3.10+; the games are only read.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -36,7 +40,7 @@ REPO = Path(__file__).resolve().parents[1]                 # the gecko checkout
 OUT = Path(r"F:\FOCMod\build\private_bundle")
 STAGE = OUT / "HogLord Gecko"
 ZIPS = OUT / "zips"
-RELEASES = Path(r"F:\FOCMod\build")                        # gecko_release_<date>\gecko, newest wins
+RELEASES = Path(r"F:\FOCMod\build")                        # muck_release_<date>\MUCK, newest wins
 FALLOUT2 = Path(r"F:\GOG Games\Fallout 2")                 # with RPU: the working copy is made from it
 # config key -> (folder under games\, the install it is copied from)
 GAMES = {
@@ -105,7 +109,7 @@ def game_files(rel: Path, is_dir: bool) -> bool:
 
 
 def stage() -> int:
-    release = sorted(p for p in RELEASES.glob("gecko_release_*") if (p / "gecko" / "gecko.exe").is_file())[-1] / "gecko"
+    release = sorted(p for p in RELEASES.glob("muck_release_*") if (p / "MUCK" / "gecko.exe").is_file())[-1] / "MUCK"
     say(f"gecko, stamps, workflow, Python: {release}")
     # everything but the games and the working copy comes fresh from the release, so nothing of an
     # older build stays behind
@@ -127,8 +131,7 @@ def stage() -> int:
         to = STAGE / rel
         to.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO / rel, to)
-    for name in ("Start gecko.bat", "Map workflow.bat", "README.txt"):
-        shutil.copy2(REPO / "bundle" / name, STAGE / name)
+    shutil.copy2(REPO / "bundle" / "Map workflow.bat", STAGE / "Map workflow.bat")
 
     assert (STAGE / "python" / "python.exe").is_file() and (STAGE / "python" / "Lib" / "tkinter").is_dir(), \
         "the release has no Python of its own (with tkinter, for the Map Maker)"
@@ -146,7 +149,7 @@ def stage() -> int:
         n = copy_tree(Path(src), STAGE / "games" / folder, game_files)
         games[key] = f"../games/{folder}"
         say(f"  {folder}: {n / 2**30:.2f} GiB from {src}")
-    cfg = {"fallout2": "base", "gecko": "../gecko.exe", "games": games}
+    cfg = {"bundle": True, "fallout2": "base", "base": "base", "gecko": "../gecko.exe", "games": games}
     (STAGE / "workflow" / "config.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     say("workflow\\config.json: every game set up, relative to workflow\\")
     if UNREADABLE:
@@ -201,14 +204,27 @@ def zip_parts() -> int:
                             compress_type=zipfile.ZIP_STORED if packed else zipfile.ZIP_DEFLATED)
             say(f"  {out.name}: {out.stat().st_size / 2**30:.2f} GiB")
             assert out.stat().st_size < 2**31, out
-    for name in ("Unpack.bat", "README.txt"):
-        shutil.copy2(REPO / "bundle" / name, ZIPS / name)
+    shutil.copy2(REPO / "bundle" / "Unpack.bat", ZIPS / "Unpack.bat")
     return 0
 
 
 # --- the original games as assets only -------------------------------------------------------
 
-ZIPS_PUBLIC = OUT / "zips_public"
+ASSETS = OUT / "assets"
+RELEASE = OUT / "release"
+# a zip a game: (its file, what the installer calls it, its folder in the bundle)
+ASSET_ZIPS = [
+    ("MUCK-assets-Fallout-2.zip", "Fallout 2 and the Restoration Project", "workflow/base"),
+    ("MUCK-assets-Fallout-1.zip", "Fallout 1", "games/Fallout 1"),
+    ("MUCK-assets-Sonora.zip", "Fallout: Sonora", "games/Fallout Sonora"),
+    ("MUCK-assets-Nevada.zip", "Fallout: Nevada", "games/Fallout Nevada"),
+    ("MUCK-assets-Nevada-Extended.zip", "Nevada Mod (Extended)", "games/Nevada Mod (Extended)"),
+    ("MUCK-assets-Olympus-2207.zip", "Olympus 2207", "games/Olympus 2207"),
+    ("MUCK-assets-Resurrection.zip", "Fallout 1.5: Resurrection", "games/Fallout Resurrection"),
+    ("MUCK-assets-Story-of-the-Jackal.zip", "Fallout: Story of the Jackal", "games/Story of the Jackal"),
+]
+PROGRAM = ("MUCK-windows-x64.zip", "M.U.C.K. itself, its Python, its Blender and the map workflow")
+ADDRESS = "https://github.com/HogLord69/MUCK/releases/download"
 CUT_WORK = OUT / "public_cut"                                # the rewritten archives, before zipping
 CUT_PREFIXES = ("scripts\\", "sound\\", "art\\cuts\\", "premade\\")
 KEEP = ("scripts\\scripts.lst",)        # the scripts' names: gecko names a map's scripts with it, and a
@@ -313,35 +329,75 @@ def dat1_cut(src: Path, dst: Path) -> tuple[int, int]:
     return kept, total - kept
 
 
-def public() -> int:
-    """Zips 02 and 03 again, as the original games' assets only (see the top of this file)."""
-    pieces = [  # (zip, folder in the bundle, what of it is kept: rel path -> "dat" / "file" / None)
-        ("HogLord-Gecko-02-Fallout-2-assets.zip", STAGE / "workflow" / "base", base_keeps),
-        ("HogLord-Gecko-03-Fallout-1-assets.zip", STAGE / "games" / GAMES["fo1"][0], fo1_keeps),
-    ]
+def assets() -> int:
+    """The asset zips: the original games as assets only (see the top of this file), the total conversions as stage() took them.
+    A file's time is fixed in them, so the same games give the same zips, byte for byte."""
     shutil.rmtree(CUT_WORK, ignore_errors=True)
-    ZIPS_PUBLIC.mkdir(parents=True, exist_ok=True)
-    for zip_name, root, keeps in pieces:
-        out = ZIPS_PUBLIC / zip_name
-        say(f"{zip_name}: from {root}")
+    ASSETS.mkdir(parents=True, exist_ok=True)
+    for zip_name, what, folder in ASSET_ZIPS:
+        root = STAGE / folder
+        assert root.is_dir(), f"{root} is not there: run stage first"
+        keeps = {"workflow/base": base_keeps, "games/Fallout 1": fo1_keeps}.get(folder, lambda rel: None if players_own(rel) else "file")
+        out = ASSETS / zip_name
+        say(f"{zip_name}: {what}, from {root}")
         with zipfile.ZipFile(out, "w", allowZip64=True) as z:
-            for p in sorted(root.rglob("*")):
+            def put(src: Path, arc: str, stored: bool) -> None:
+                info = zipfile.ZipInfo(arc, (2026, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
+                info.external_attr = 0o644 << 16
+                info.file_size = src.stat().st_size
+                with src.open("rb") as f, z.open(info, "w", force_zip64=info.file_size > 2**31 - 1) as t:
+                    shutil.copyfileobj(f, t, 1 << 20)
+            for p in sorted(root.rglob("*"), key=lambda p: p.relative_to(root).as_posix()):
                 if not p.is_file():
                     continue
                 rel = p.relative_to(root)
                 how = keeps(rel)
-                arc = "HogLord Gecko/" + p.relative_to(STAGE).as_posix()
+                arc = f"MUCK/{folder}/{rel.as_posix()}"
                 if how == "dat":
-                    cut = CUT_WORK / p.relative_to(STAGE)
+                    cut = CUT_WORK / folder / rel
                     kept, gone = (dat1_cut if is_dat1(p) else dat2_cut)(p, cut)
                     say(f"  {rel}: {kept} kept, {gone} left out")
                     if kept:
-                        z.write(cut, arc, compress_type=zipfile.ZIP_STORED)
+                        put(cut, arc, True)
                 elif how == "file":
-                    z.write(p, arc, compress_type=zipfile.ZIP_DEFLATED)
+                    put(p, arc, p.suffix.lower() in (".dat", ".frm", ".png", ".zip"))
+            if folder == "workflow/base":                     # what is beside the program, for M.U.C.K. to set itself up by
+                games = {key: f"../games/{name}" for key, (name, _src) in GAMES.items()}
+                cfg = {"bundle": True, "fallout2": "base", "base": "base", "gecko": "../gecko.exe", "games": games}
+                info = zipfile.ZipInfo("MUCK/workflow/config.full.json", (2026, 1, 1, 0, 0, 0))
+                info.compress_type, info.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
+                z.writestr(info, json.dumps(cfg, indent=2) + "\n")
         say(f"  {out.stat().st_size / 2**30:.2f} GiB")
         assert out.stat().st_size < 2**31, out
     shutil.rmtree(CUT_WORK, ignore_errors=True)
+    return 0
+
+
+def parts_list(tag: str, version: str, zips: list[Path]) -> int:
+    """What the installer downloads by: every part of release TAG, its size, its size unpacked and its SHA-256."""
+    what = dict([PROGRAM, *((name, text) for name, text, _folder in ASSET_ZIPS)])
+    order = [PROGRAM[0], *(name for name, _text, _folder in ASSET_ZIPS)]
+    by = {p.name: p for p in [*zips, *(ASSETS / name for name in order[1:])]}
+    missing = [name for name in order if not (name in by and by[name].is_file())]
+    assert not missing, f"not there: {missing}. Every release carries every part."
+    parts = []
+    for name in order:
+        digest = hashlib.sha256()
+        with by[name].open("rb") as f:
+            while block := f.read(1 << 22):
+                digest.update(block)
+        with zipfile.ZipFile(by[name]) as z:
+            assert all(n.startswith("MUCK/") for n in z.namelist()), f"{name} does not unpack into MUCK/"
+            unpacked = sum(i.file_size for i in z.infolist())
+        parts.append({"name": name, "what": what[name], "size": by[name].stat().st_size, "unpacked": unpacked,
+                      "sha256": digest.hexdigest().upper()})
+        say(f"  {name}: {parts[-1]['size'] / 2**20:.0f} MB, {unpacked / 2**20:.0f} unpacked")
+    RELEASE.mkdir(parents=True, exist_ok=True)
+    (RELEASE / "MUCK-parts.json").write_text(json.dumps(
+        {"version": version, "tag": tag, "address": f"{ADDRESS}/{tag}", "parts": parts}, indent=1) + "\n", encoding="utf-8")
+    shutil.copy2(REPO / "bundle" / "Install MUCK.bat", RELEASE / "Install-MUCK.bat")     # GitHub gives a space in a name a dot
+    say(f"{sum(p['size'] for p in parts) / 2**30:.2f} GiB to download, {sum(p['unpacked'] for p in parts) / 2**30:.2f} unpacked -> {RELEASE}")
     return 0
 
 
@@ -381,9 +437,14 @@ def fo1_keeps(rel: Path) -> str | None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("step", choices=["stage", "zip", "public"])
-    step = ap.parse_args().step
-    return stage() if step == "stage" else zip_parts() if step == "zip" else public()
+    ap.add_argument("step", choices=["stage", "zip", "assets", "list"])
+    ap.add_argument("rest", nargs="*", help="for list: the release's tag, its version's name, and the program's zip")
+    a = ap.parse_args()
+    if a.step == "list":
+        if len(a.rest) < 3:
+            ap.error("list needs TAG VERSION ZIP")
+        return parts_list(a.rest[0], a.rest[1], [Path(z) for z in a.rest[2:]])
+    return {"stage": stage, "zip": zip_parts, "assets": assets}[a.step]()
 
 
 if __name__ == "__main__":

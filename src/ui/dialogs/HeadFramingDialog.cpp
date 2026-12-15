@@ -7,6 +7,7 @@
 #include "ui/dialogs/HeadTeethWidget.h"
 #include "ui/theme/ThemeManager.h"
 
+#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QJsonObject>
 #include <QLabel>
@@ -46,6 +47,12 @@ HeadFramingDialog::HeadFramingDialog(ModToolsRunner* runner, const QString& head
         _tabs->addTab(tab, title);
     }
     main->addWidget(_tabs);
+    _gesturesCheck = new QCheckBox("Gestures while it speaks (three minutes more)");
+    _gesturesCheck->setObjectName("adjustGesturesCheck");
+    _gesturesCheck->setToolTip("It nods, glances, smiles and blinks while a line plays, in M.U.C.K.; the game itself moves only the "
+                               "mouth, until an engine reads these files.");
+    main->addWidget(_gesturesCheck);
+    connect(_gesturesCheck, &QCheckBox::toggled, this, &HeadFramingDialog::updateButtons);
     _infoLabel = new QLabel();
     _infoLabel->setObjectName("framingInfo");
     _infoLabel->setWordWrap(true);
@@ -100,7 +107,7 @@ void HeadFramingDialog::setInfo(const QString& text, bool error) {
 
 QString HeadFramingDialog::asSet() const {
     return _framing->framing().text() + " " + (_hasTeeth ? _teeth->teeth().text() : QString("none")) + " " + _look->look().text()
-        + " " + _move->move().text();
+        + " " + _move->move().text() + (_gesturesCheck->isChecked() ? " gestures" : "");
 }
 
 void HeadFramingDialog::askMouth(const QString& teeth) {
@@ -148,6 +155,7 @@ void HeadFramingDialog::updateButtons() {
     _teeth->setEnabled(!_busy);
     _look->setEnabled(!_busy);
     _move->setEnabled(!_busy);
+    _gesturesCheck->setEnabled(!_busy);
     _closeButton->setEnabled(!_busy || !_framing->hasStill());
     _renderButton->setEnabled(!_busy && _framing->hasStill() && asSet() != _madeAs);
 }
@@ -179,6 +187,7 @@ void HeadFramingDialog::showOpened(const ModToolResult& result) {
     const QJsonValue moves = result.json.value("move");
     _move->setMove(HeadMove::read(moves));
     _move->setReady(true);
+    _gesturesCheck->setChecked(result.json.value("gestures").toBool());
     // a head made before its teeth could be set has them showing through its lips, and one made before its moves could be turns
     // with its shoulders: it can be rendered as it is
     _madeAs = (known || !_hasTeeth) && moves.isObject() ? asSet() : QString();
@@ -194,11 +203,12 @@ void HeadFramingDialog::render() {
     }
     _busy = true;
     const QString as = asSet();
-    setInfo("Rendering every frame of the head as it is set here, about two and a half minutes...");
+    setInfo(QString("Rendering every frame of the head as it is set here, about %1 minutes...").arg(_gesturesCheck->isChecked() ? "six" : "three"));
     updateButtons();
     const QStringList how{ "head-resize", "--name", _head, "--framing=" + _framing->framing().text(),
         "--teeth=" + (_hasTeeth ? _teeth->teeth().text() : QString("none")) };
-    _runner->run(how + _look->look().arguments() + _move->move().arguments(), [this, as](const ModToolResult& result) {
+    const QString gestures = QString("--gestures=%1").arg(_gesturesCheck->isChecked() ? "yes" : "no");
+    _runner->run(how + _look->look().arguments() + _move->move().arguments() + QStringList{ gestures }, [this, as](const ModToolResult& result) {
         _busy = false;
         if (!result.ok) {
             setInfo("Not rendered: the head is as it was.\n" + result.error, true);

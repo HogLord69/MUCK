@@ -24,6 +24,7 @@
 #include "ui/Settings.h"
 #include "ui/QtDialogs.h"
 #include "ui/core/MainWindow.h"
+#include "ui/assets/BundledSetup.h"
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/core/EditorWidget.h"
 #include "ui/widgets/LoadingWidget.h"
@@ -238,6 +239,10 @@ bool isPlaceholderOnlyDataPaths(const std::vector<std::filesystem::path>& dataPa
 
 void Application::checkDataConfiguration() {
     auto& settings = *_settings;
+    // The full download has every game beside gecko.exe: nothing to ask.
+    if (!_cliDataPathOverride && bundled_setup::apply(settings, std::filesystem::path(QCoreApplication::applicationDirPath().toStdU16String()))) {
+        settings.save();
+    }
     if (!settings.exists()) {
         spdlog::info("First run detected, showing settings dialog");
         showStartupSettingsDialog();

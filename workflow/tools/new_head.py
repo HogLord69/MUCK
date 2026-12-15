@@ -10,6 +10,8 @@ with its voiced lines.
   mod/data/sound/speech/<NAME>/<STEM>.acm and .lip      each voiced line, where the engine looks for it
                                           (lips.cc: SOUND\\SPEECH\\<the head's name>\\); a .msg line names it in its
                                           middle field: {110}{rwnet110}{What it says.}
+  mod/data/art/heads/<NAME>na.frm ga ba   what it does while it speaks, and <STEM>.act .lid beside each line, where it was
+                                          made with gestures (art/head3d_src/scripts/head_gestures.py); no game reads them yet
   mod/assets.csv                          a row for the model it was made from
 
 The printed index is the head's number: what a script passes to start_gdialog(), a .dlg's `head` line.
@@ -37,6 +39,8 @@ ASSETS = ROOT / "mod" / "assets.csv"
 START = port.FOC_START["art_heads"]
 # a head's files (head_anims.py, as Fallout 2's own): blinks and glances, mood changes, and the mouths
 FILES = ["nf1", "nf2", "nf3", "gf1", "gf2", "gf3", "bf1", "bf2", "bf3", "ng", "gn", "nb", "bn", "np", "gp", "bp"]
+# what it does while it speaks, where it was made with it (head_gestures.py): no file a game needs
+GESTURES = ["na", "ga", "ba"]
 
 
 class Refused(Exception):
@@ -87,19 +91,21 @@ def install(frm_dir: Path, test_name: str, name: str, voice: Path | None, lines:
     missing = [p.name for p in frms.values() if not p.is_file()]
     if missing:
         raise Refused(f"The test head is not whole ({', '.join(missing[:4])} missing): press Test again.")
+    acts = {f: frm_dir / f"{test_name}{f}.frm" for f in GESTURES}
+    acts = acts if all(p.is_file() for p in acts.values()) else {}
     sounds = []
     for stem in lines:
         pair = [voice / f"{stem}.acm", voice / f"{stem}.lip"] if voice else []
         if not pair or not all(p.is_file() for p in pair):
             raise Refused(f"The line {stem} has no sound made yet: make its lip-sync first.")
-        sounds += pair
+        sounds += pair + [p for p in (voice / f"{stem}.act", voice / f"{stem}.lid") if p.is_file()]
     index = START - 1 + len(port.registry_slots(REG)[1])
-    out = {"name": name, "index": index, "files": [f"{name}{f}.frm" for f in FILES],
+    out = {"name": name, "index": index, "files": [f"{name}{f}.frm" for f in [*FILES, *acts]], "gestures": bool(acts),
            "speech": f"sound/speech/{name}/" if lines else None, "lines": lines}
     if dry_run:
         return out
     HEADS.mkdir(parents=True, exist_ok=True)
-    for f, src in frms.items():
+    for f, src in {**frms, **acts}.items():
         shutil.copyfile(src, HEADS / f"{name}{f}.frm")
     got = port.allocate(REG, f"{name},3,3,3", START - 1)
     assert got == index, (got, index)
@@ -118,8 +124,9 @@ def install(frm_dir: Path, test_name: str, name: str, voice: Path | None, lines:
 
 
 def replace(frm_dir: Path, test_name: str, name: str, keep: Path) -> dict:
-    """a head the mod has already, rendered again (another size): its 16 files copied to KEEP, then written over. Its
-    number, its lines and its ledger row stay."""
+    """a head the mod has already, rendered again (another size): its 16 files copied to KEEP, then written over; its gestures
+    too, and where the new render has none they go, since they are of the head as it was. Its number, its lines and its ledger
+    row stay."""
     if not any(e and e.split(",")[0].strip().lower() == name for e in port.registry_entries(REG)):
         raise Refused(f"The mod has no head called {name}.")
     frms = {f: frm_dir / f"{test_name}{f}.frm" for f in FILES}
@@ -129,13 +136,39 @@ def replace(frm_dir: Path, test_name: str, name: str, keep: Path) -> dict:
     # the files as they are named here, whatever their letters' case
     there = {p.name.lower(): p for p in HEADS.glob(f"{name}*")} | {p.name.lower(): p for p in HEADS.glob(f"{name.upper()}*")}
     keep.mkdir(parents=True, exist_ok=True)
-    for f in FILES:
+    for f in FILES + GESTURES:
         old = there.get(f"{name}{f}.frm")
         if old:
             shutil.copyfile(old, keep / old.name)
-    for f, src in frms.items():
+    acts = {f: frm_dir / f"{test_name}{f}.frm" for f in GESTURES}
+    acts = acts if all(p.is_file() for p in acts.values()) else {}
+    for f, src in {**frms, **acts}.items():
         shutil.copyfile(src, there.get(f"{name}{f}.frm", HEADS / f"{name}{f}.frm"))
-    return {"name": name, "files": [f"{name}{f}.frm" for f in FILES], "kept": str(keep)}
+    if not acts:
+        for f in GESTURES:
+            there.get(f"{name}{f}.frm", HEADS / "none").unlink(missing_ok=True)
+    return {"name": name, "files": [f"{name}{f}.frm" for f in [*FILES, *acts]], "gestures": bool(acts), "kept": str(keep)}
+
+
+def add_line(name: str, stem: str, voice: Path) -> dict:
+    """a voiced line made for a head the mod has, put where the engine looks for it; one of that name is written over"""
+    if not any(e and e.split(",")[0].strip().lower() == name for e in port.registry_entries(REG)):
+        raise Refused(f"The mod has no head called {name}: a line can be added only to a head of the mod's own.")
+    parts = [voice / f"{stem}.{e}" for e in ("acm", "lip", "act", "lid")]
+    if not (parts[0].is_file() and parts[1].is_file()):
+        raise Refused(f"The line {stem} has no sound made yet.")
+    dest = SPEECH / name
+    dest.mkdir(parents=True, exist_ok=True)
+    for p in parts:
+        if p.is_file():
+            shutil.copyfile(p, dest / p.name.lower())
+    return {"name": name, "stem": stem, "speech": f"sound/speech/{name}/"}
+
+
+def free_stem(name: str) -> str:
+    """a line's name the head has none of yet: its own and a number, eight letters at most"""
+    have = {p.stem.lower() for p in (SPEECH / name).glob("*.acm")} if (SPEECH / name).is_dir() else set()
+    return next(s for s in (f"{name}{n}" for n in range(1, 1000)) if s not in have)
 
 
 def main() -> int:

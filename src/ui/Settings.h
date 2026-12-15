@@ -113,6 +113,12 @@ public:
     // launcher keeps the mod's own settings beside these, as settings.json.foc-live, until it closes.
     bool isBrowsingAnotherGame() const;
 
+    // The folder of the full download these settings were last pointed at (ui/assets/BundledSetup.h); empty when none was.
+    std::filesystem::path getBundleFolder() const;
+    void setBundleFolder(const std::filesystem::path& folder);
+    // Keeps a copy of the settings file as it is (settings.json.before-full-download), the first time only.
+    void backUpBeforeBundle() const;
+
     // Game location configuration
     std::filesystem::path getGameLocation() const;
     bool isGameLocationValid() const;
@@ -168,6 +174,7 @@ private:
     // Mod tools (empty = not set up)
     std::filesystem::path _modToolsRoot;
     QString _pythonExecutable;
+    std::filesystem::path _bundleFolder;
 
     // Game location configuration
     std::filesystem::path _executableGameLocation;

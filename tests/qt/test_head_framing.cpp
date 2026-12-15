@@ -224,7 +224,7 @@ print(json.dumps(out))
     CHECK(info->text().contains("Apply New Art"));
     QFile calls(QDir(tmp.path()).filePath("calls.txt"));
     REQUIRE(calls.open(QIODevice::ReadOnly));
-    CHECK(QString::fromUtf8(calls.readAll()).contains("\"head-resize\", \"--name\", \"vault\", \"--framing=" + as + "\", \"--teeth=0.0080,1.00\", \"--clay=0.00\", \"--eyes=own\", \"--glasses=no\", \"--covered=none\", \"--eyeballs=yes\", \"--open=0.70\""));
+    CHECK(QString::fromUtf8(calls.readAll()).contains("\"head-resize\", \"--name\", \"vault\", \"--framing=" + as + "\", \"--teeth=0.0080,1.00\", \"--clay=0.00\", \"--eyes=own\", \"--glasses=no\", \"--covered=none\", \"--eyeballs=yes\", \"--open=0.70\", \"--gestures=no\""));
 
     // its teeth are set there too, and shown when their tab is opened; moved, the head can be rendered again
     auto* tabs = dialog.findChild<QTabWidget*>("adjustTabs");

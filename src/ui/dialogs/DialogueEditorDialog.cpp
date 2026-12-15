@@ -1,5 +1,6 @@
 #include "DialogueEditorDialog.h"
 
+#include "ui/QtDialogs.h"
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/dialogs/DialogueScreenWidget.h"
 #include "ui/dialogs/HeadFramingDialog.h"
@@ -157,6 +158,13 @@ void DialogueEditorDialog::setupUI() {
     _playButton->setObjectName("playButton");
     voiceRow->addWidget(_voiceCombo, 1);
     voiceRow->addWidget(_playButton);
+    _addVoiceButton = new QPushButton("Add Voice...");
+    _addVoiceButton->setObjectName("addVoiceButton");
+    _addVoiceButton->setToolTip("A recording of this reply (.wav; .mp3, .ogg and the rest where ffmpeg is installed) made the head's "
+                                "voiced line, its lip-sync and gestures read from the sound and the reply's words. For a head of "
+                                "your mod's own");
+    voiceRow->addWidget(_addVoiceButton);
+    connect(_addVoiceButton, &QPushButton::clicked, this, &DialogueEditorDialog::chooseVoice);
     thisLayout->addRow("Voice:", voiceRow);
     _addOptionButton = new QPushButton("Add Option...");
     _addOptionButton->setObjectName("addOptionButton");
@@ -327,7 +335,7 @@ void DialogueEditorDialog::showOpened(const ModToolResult& result) {
     if (_readOnly) {
         setInfo(QString("%1's conversation, written by hand in scripts_src/foc/%2.ssl: for reading here, not for changing. "
                         "Everything that can be said is shown, also what the game shows only at times.")
-                    .arg(whose, _script));
+                .arg(whose, _script));
         _saveButton->setEnabled(false);
         for (QWidget* w : std::initializer_list<QWidget*>{ _headCombo, _backdropCombo, _newReplyButton, _removeReplyButton, _moodCombo, _addOptionButton }) {
             w->setEnabled(false);
@@ -361,6 +369,8 @@ void DialogueEditorDialog::showHead(const ModToolResult& result) {
     _frames.clear();
     _queue.clear();
     _voices.clear();
+    _gestures.clear();
+    _modsOwnHead = false;
     _headName.clear();
     if (!result.ok) {
         setInfo(result.error, true);
@@ -383,6 +393,11 @@ void DialogueEditorDialog::showHead(const ModToolResult& result) {
     }
     for (const auto& v : head.value("voices").toArray()) {
         _voices << v.toString();
+    }
+    _modsOwnHead = head.value("mods_own").toBool();
+    const QJsonObject gestures = head.value("gestures").toObject();
+    for (auto it = gestures.constBegin(); it != gestures.constEnd(); ++it) {
+        _gestures.insert(it.key(), HeadGestures::read(it.value().toObject()));
     }
     const QString bgPng = result.json.value("backdrop").toString();
     _backdropArt = bgPng.isEmpty() ? QImage() : QImage(bgPng);
@@ -516,6 +531,7 @@ void DialogueEditorDialog::refreshPanel() {
     _voiceCombo->setEnabled(!_headName.isEmpty() && !_readOnly);
     _sizeHeadButton->setEnabled(!_headName.isEmpty()); // the head's own files, not the conversation
     _playButton->setEnabled(n && !n->voice.isEmpty() && _voices.contains(n->voice));
+    _addVoiceButton->setEnabled(n && n->hasSay && _modsOwnHead && !_readOnly && !_addingVoice);
     _removeReplyButton->setEnabled(n && _current != "start" && !_readOnly);
     QStringList notes;
     if (n) {
@@ -641,6 +657,10 @@ void DialogueEditorDialog::tick() {
             }
             frame = mouth;
         }
+        if (const HeadGestures gestures = _gestures.value(QString(_mood)); !gestures.isEmpty() && !_act.isEmpty()) {
+            _screen->setHeadFrame(gestures.frame(HeadGestures::at(_act, ms), frame, HeadGestures::at(_lid, ms)));
+            return;
+        }
         _screen->setHeadFrame(headFrame(QString(_mood) + "p", frame));
         return;
     }
@@ -681,10 +701,53 @@ void DialogueEditorDialog::playVoice() {
         for (const auto& cue : result.json.value("mouths").toArray()) {
             _mouths << QPair<int, int>{ cue.toArray().at(0).toInt(), cue.toArray().at(1).toInt() };
         }
+        _act = HeadGestures::readSteps(result.json.value("act"));
+        _lid = HeadGestures::readSteps(result.json.value("lid"));
         _speaking = result.json.value("seconds").toDouble();
         sound::play(result.json.value("wav").toString());
         _clock.start();
     });
+}
+
+void DialogueEditorDialog::chooseVoice() {
+    const QString sound = QtDialogs::openFile(this, "Choose a Recording of This Reply",
+        "Recordings (*.wav *.mp3 *.ogg *.flac *.m4a);;All Files (*.*)");
+    if (!sound.isEmpty()) {
+        addVoice(sound);
+    }
+}
+
+void DialogueEditorDialog::addVoice(const QString& sound) {
+    const Node* n = node(_current);
+    if (!n || !_modsOwnHead || _readOnly || _addingVoice) {
+        return;
+    }
+    _addingVoice = true;
+    setInfo("Making the recording the head's voiced line, with its lip-sync...");
+    refreshPanel();
+    _runner->run({ "dialogue-add-voice", "--head", _headName, "--sound", sound, "--words", n->say },
+        [this, reply = _current, head = _headName](const ModToolResult& result) {
+            _addingVoice = false;
+            if (!result.ok) {
+                setInfo("No voice.\n" + result.error, true);
+                refreshPanel();
+                return;
+            }
+            const QString stem = result.json.value("stem").toString();
+            if (head == _headName && !_voices.contains(stem)) {
+                _voices << stem;
+            }
+            for (Node& each : _nodes) {
+                if (each.name == reply) {
+                    each.voice = stem; // the reply it was recorded for, wherever the talk has gone since
+                }
+            }
+            setInfo(QString("The reply is voiced: %1. Save keeps it, and Apply New Art puts it in the game.").arg(stem));
+            refreshPanel();
+            if (reply == _current && head == _headName) {
+                playVoice();
+            }
+        });
 }
 
 void DialogueEditorDialog::setHead(int index) {

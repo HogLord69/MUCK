@@ -133,10 +133,12 @@ add_executable(qt_tests
     qt/test_fill_params.cpp
     # The road, spray and eraser brushes (after the FOnline mapper's).
     qt/test_brush_tools.cpp
+    qt/test_bundled_setup.cpp
     qt/test_erase_tiles.cpp
     qt/test_make_critter_dialog.cpp
     qt/test_make_talking_head_dialog.cpp
     qt/test_head_framing.cpp
+    qt/test_head_gestures.cpp
     qt/test_head_look.cpp
     qt/test_head_move.cpp
     qt/test_head_teeth.cpp

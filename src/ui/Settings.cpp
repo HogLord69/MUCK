@@ -249,6 +249,9 @@ QJsonObject Settings::toJson() const {
         modTools["python"] = _pythonExecutable;
     }
     json["modTools"] = modTools;
+    if (!_bundleFolder.empty()) {
+        json["bundleFolder"] = QString::fromStdU16String(_bundleFolder.u16string());
+    }
 
     return json;
 }
@@ -374,6 +377,7 @@ void Settings::fromJson(const QJsonObject& json) {
         _modToolsRoot = std::filesystem::path(modTools["root"].toString().toStdU16String());
         _pythonExecutable = modTools["python"].toString().trimmed();
     }
+    _bundleFolder = std::filesystem::path(json["bundleFolder"].toString().toStdU16String());
 }
 
 QJsonArray Settings::pathVectorToJsonArray(const std::vector<std::filesystem::path>& paths) const {
@@ -564,6 +568,19 @@ QString Settings::getPythonExecutable() const {
 
 void Settings::setPythonExecutable(const QString& python) {
     _pythonExecutable = python.trimmed();
+}
+
+std::filesystem::path Settings::getBundleFolder() const {
+    return _bundleFolder;
+}
+
+void Settings::setBundleFolder(const std::filesystem::path& folder) {
+    _bundleFolder = folder;
+}
+
+void Settings::backUpBeforeBundle() const {
+    const QString file = getSettingsFilePath();
+    QFile::copy(file, file + QStringLiteral(".before-full-download")); // not over one kept before
 }
 
 bool Settings::isBrowsingAnotherGame() const {

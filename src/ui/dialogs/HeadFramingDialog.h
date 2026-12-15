@@ -4,6 +4,7 @@
 #include <QImage>
 #include <QString>
 
+class QCheckBox;
 class QLabel;
 class QPushButton;
 class QTabWidget;
@@ -68,6 +69,7 @@ private:
     HeadLookWidget* _look = nullptr;
     HeadMoveWidget* _move = nullptr;
     QLabel* _infoLabel = nullptr;
+    QCheckBox* _gesturesCheck = nullptr;
     QPushButton* _renderButton = nullptr;
     QPushButton* _closeButton = nullptr;
 };

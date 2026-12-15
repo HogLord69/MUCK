@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/dialogs/HeadGestures.h"
+
 #include <QByteArray>
 #include <QDialog>
 #include <QElapsedTimer>
@@ -68,6 +70,10 @@ public:
     /// The mouth's frame a line shows at a moment, as the engine picks it from the line's .lip (-1: none).
     [[nodiscard]] int mouthAt(int row, int ms) const;
     [[nodiscard]] int headsMade() const { return _made; }
+    /// Give a line's sentences these gestures (as Gestures... does), and time them again.
+    void setGestures(int row, const QList<QPair<QString, QString>>& cues);
+    /// A line's gestures, as they are shown in its row.
+    [[nodiscard]] QString gesturesOf(int row) const;
 
 private:
     struct Line {
@@ -79,6 +85,9 @@ private:
         double seconds = 0.0;
         QString wav;
         QList<QPair<int, int>> mouths; ///< (milliseconds, frame)
+        HeadGestures::Steps act;       ///< its gestures, and its eyelids (head_gestures.py)
+        HeadGestures::Steps lid;
+        QList<QPair<QString, QString>> cues; ///< (a sentence, its gesture)
         QString problem;
     };
 
@@ -103,6 +112,8 @@ private:
     void chooseLine();
     void makeLine(int row);
     void removeLine();
+    void editGestures();
+    static void readGestures(Line& line, const QJsonObject& json);
     void refreshLines();
     void playLine();
     void stopPlaying();
@@ -142,6 +153,7 @@ private:
     bool _screenAsked = false;
     QImage _rest;
     QList<QImage> _mouths;
+    HeadGestures _gestures; ///< the last Test's, at rest in its mood; empty when it was made without
     QList<Line> _lines;
     QTimer* _nameTimer = nullptr;
     QTimer* _playTimer = nullptr;
@@ -174,6 +186,8 @@ private:
     QLabel* _headLabel = nullptr;
     QLineEdit* _nameEdit = nullptr;
     QCheckBox* _teethCheck = nullptr;
+    QCheckBox* _gesturesCheck = nullptr;
+    QPushButton* _gesturesButton = nullptr;
     QPushButton* _testButton = nullptr;
     QLabel* _problemLabel = nullptr;
     QLabel* _infoLabel = nullptr;

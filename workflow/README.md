@@ -35,20 +35,24 @@ Resurrection, Story of the Jackal and Fallout: Yesterday by themselves; any othe
 Game list (object palette) and in **File > Browse Maps**, and gets a launcher in
 `python foc.py browse`.
 
-## Set up (once)
+## Set up
 
-1. Get it. The easiest way is the zip from
-   [Releases](https://github.com/HogLord69/MUCK/releases/latest): gecko, its own Python, the
-   stamps and this `workflow` folder in one download. Unzip it into a new folder. (Or clone
-   this repo, if you build gecko yourself.)
-2. Run `gecko.exe` and give it your Fallout 2 folder when Preferences asks. The first time
+**With the full download there is nothing to set up.**
+[Install-MUCK.bat](https://github.com/HogLord69/MUCK/releases/latest/download/Install-MUCK.bat) brings
+gecko, its own Python, the stamps, this `workflow` folder, its working copy of Fallout 2 with the
+Restoration Project (`workflow\base`, as assets) and seven more games in `games`. gecko finds them the
+first time it is opened.
+
+With the program alone (`MUCK-windows-x64.zip`, or this repo if you build gecko yourself):
+
+1. Run `gecko.exe` and give it your Fallout 2 folder when Preferences asks. The first time
    a tool needs it, gecko offers to make the **working copy**: a copy of your Fallout 2 (with
    the Restoration Project, where it is installed) in `workflow\base` (about 1.2 GB). Your
    real install is only read, and the copy step re-counts it afterwards and stops if anything
    changed. Once it's made, gecko offers to read the game from it.
-3. For other games to borrow from, double-click `Set up other games.bat` beside `gecko.exe`.
+2. For other games to borrow from, double-click `Set up other games.bat` beside `gecko.exe`.
    It finds your games (press Enter to accept what it finds, or type a folder) and asks
-   where `gecko.exe` is.
+   where `gecko.exe` is. It adds games to the full download too.
 
 Your answers go into `workflow\config.json`. It's a short text file: open it to change a
 path, or run setup again.

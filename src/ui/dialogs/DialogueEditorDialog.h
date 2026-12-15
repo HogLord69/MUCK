@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/dialogs/HeadGestures.h"
+
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QHash>
@@ -110,6 +112,10 @@ public:
     /// The game gives the critter its script: the map needs none.
     [[nodiscard]] bool isGivenByGame() const { return _byProto; }
 
+    /// Make a recording the reply's voiced line, with its lip-sync and its gestures (as Add Voice... does).
+    void addVoice(const QString& sound);
+    [[nodiscard]] bool isAddingVoice() const { return _addingVoice; }
+
 private:
     void setupUI();
     void showOpened(const ModToolResult& result);
@@ -125,6 +131,7 @@ private:
     void optionMenu(int shown, const QPoint& global);
     void removeReply();
     void playVoice();
+    void chooseVoice();
     void react(const QString& mood);
     void tick();
     void showIdle();
@@ -166,6 +173,11 @@ private:
     int _idleTicks = 0;
     int _nextFidget = 50;
     QList<QPair<int, int>> _mouths; ///< the voiced line playing: (milliseconds, frame)
+    HeadGestures::Steps _act;       ///< and its gestures, and its eyelids
+    HeadGestures::Steps _lid;
+    QHash<QString, HeadGestures> _gestures; ///< the head's, by mood ("n", "g", "b"); empty when it was made without
+    bool _modsOwnHead = false;              ///< lines can be added to it
+    bool _addingVoice = false;
     double _speaking = 0.0;
     QElapsedTimer _clock;
 
@@ -179,6 +191,7 @@ private:
     QComboBox* _moodCombo = nullptr;
     QComboBox* _voiceCombo = nullptr;
     QPushButton* _playButton = nullptr;
+    QPushButton* _addVoiceButton = nullptr;
     QLabel* _noteLabel = nullptr;
     QPushButton* _addOptionButton = nullptr;
     QCheckBox* _lowCheck = nullptr;

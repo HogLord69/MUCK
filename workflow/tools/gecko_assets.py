@@ -1422,8 +1422,18 @@ def cmd_head_test(args) -> dict:
         raise Refused("Load the model first.")
     extra = (["--points", args.points] if args.points else []) + (["--no-teeth"] if args.no_teeth else []) \
         + ([f"--framing={args.framing}"] if args.framing else []) + ([f"--teeth={args.teeth}"] if args.teeth else []) \
-        + look_args(args.clay, args.eyes) + move_args(args)
-    return run_head(["test", str(work), args.name.lower()] + extra, "head-test")
+        + look_args(args.clay, args.eyes) + move_args(args) + (["--gestures"] if args.gestures else [])
+    out = run_head(["test", str(work), args.name.lower()] + extra, "head-test")
+    return {**out, "gestures": test_gestures(work, out["name"])}
+
+
+def test_gestures(work: Path, name: str) -> dict:
+    """what the last Test's head does while it speaks, for the dialog to play: {} where it was made without"""
+    frms = {m: work / "test" / "frm" / f"{name}{m}a.frm" for m in "ngb"}
+    if not all(p.is_file() for p in frms.values()):
+        return {}
+    import dialogue_art
+    return dialogue_art.gestures({m: p.read_bytes() for m, p in frms.items()}, work / "test")
 
 
 def look_args(clay: str, eyes: str) -> list[str]:
@@ -1536,9 +1546,11 @@ def note_made(work: Path, name: str) -> None:
 
 def cmd_head_open(args) -> dict:
     """a head the mod has, to be sized: where it was made, the picture it is shown by and its size now"""
+    import new_head as nh
     name = args.name.strip().lower()
     work = head_made_in(name)
-    return {"name": name, **run_head(["still", str(work)], "head-still")}
+    return {"name": name, **run_head(["still", str(work)], "head-still"),
+            "gestures": any(p.name.lower() == f"{name}na.frm" for p in nh.HEADS.glob("*a.frm"))}
 
 
 def cmd_head_resize(args) -> dict:
@@ -1560,9 +1572,11 @@ def cmd_head_resize(args) -> dict:
     look = face.get("look") or {}                    # as it was last rendered, where nothing else is asked for
     clay = args.clay or str(look.get("clay") or 0)
     eyes = args.eyes or ",".join(str(round(255 * p)) for p in look.get("eyes") or [])
+    acts = [p.name.lower() for p in nh.HEADS.glob("*a.frm")]
+    gestures = args.gestures == "yes" if args.gestures else f"{name}na.frm" in acts      # as it has them now
     note_made(work, name)                            # before the render clears the Test it was found by
     out = run_head(["test", str(work), name, f"--framing={args.framing}"] + how + look_args(clay, eyes)
-                   + move_args(args, face.get("move")), "head-test")
+                   + move_args(args, face.get("move")) + (["--gestures"] if gestures else []), "head-test")
     try:
         put = nh.replace(work / "test" / "frm", name, name, work / "before" / datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
     except nh.Refused as e:
@@ -1577,6 +1591,29 @@ def cmd_head_voice(args) -> dict:
         raise Refused("Load the model first.")
     return run_head(["voice", str(work), args.stem.lower(), str(Path(args.sound).resolve()), "--words", args.words],
                     "head-voice")
+
+
+def cmd_head_gestures(args) -> dict:
+    """a voiced line's gestures as the user chose them, timed to its recording again"""
+    work = Path(args.work).resolve()
+    return run_head(["gestures", str(work), args.stem.lower(), args.cues], "head-gestures")
+
+
+def cmd_dialogue_add_voice(args) -> dict:
+    """a recording made a voiced line of a head the mod has, its lip-sync and its gestures with it, and put in the mod"""
+    import new_head as nh
+    name = args.head.strip().lower()
+    sound = Path(args.sound).resolve()
+    if not sound.is_file():
+        raise Refused(f"There is no file {sound}.")
+    work = DIALOGUE_WORK / "new_lines" / name
+    work.mkdir(parents=True, exist_ok=True)
+    try:
+        stem = args.stem.strip().lower() or nh.free_stem(name)
+        out = run_head(["voice", str(work), stem, str(sound), "--words", args.words], "head-voice")
+        return {**nh.add_line(name, stem, work / "voice"), "seconds": out["seconds"], "cues": out["cues"]}
+    except nh.Refused as e:
+        raise Refused(str(e))
 
 
 def cmd_head_name(args) -> dict:
@@ -2305,6 +2342,11 @@ def main() -> int:
     p = sub.add_parser("dialogue-voice")
     p.add_argument("--head", required=True)
     p.add_argument("--stem", required=True)
+    p = sub.add_parser("dialogue-add-voice")
+    p.add_argument("--head", required=True, help="a head of the mod's own")
+    p.add_argument("--sound", required=True, help="the recording")
+    p.add_argument("--words", default="", help="what it says")
+    p.add_argument("--stem", default="", help="the line's name; the head's own and a number with none")
     p = sub.add_parser("dialogue-save")
     p.add_argument("--model", required=True, help="a file of the editor's model (JSON)")
     p.add_argument("--name", default="")
@@ -2327,6 +2369,11 @@ def main() -> int:
     p.add_argument("--clay", default="", help="how much of its skin is clay, 0 to 1 (talking_head.py)")
     p.add_argument("--eyes", default="", help="R,G,B: its eyes' colour; its model's own with none, or \"own\"")
     moves(p)
+    p.add_argument("--gestures", action="store_true", help="what it does while it speaks, too: three minutes more")
+    p = sub.add_parser("head-gestures")
+    p.add_argument("work")
+    p.add_argument("--stem", required=True)
+    p.add_argument("--cues", required=True, help="a file of them: [[the sentence, its gesture], ...]")
     p = sub.add_parser("head-move")
     p.add_argument("work")
     p.add_argument("--points", default="")
@@ -2352,6 +2399,7 @@ def main() -> int:
     p.add_argument("--clay", default="", help="0 to 1; as it was last rendered when not given")
     p.add_argument("--eyes", default="", help="R,G,B, or own; as it was last rendered when not given")
     moves(p)
+    p.add_argument("--gestures", default="", choices=("", "yes", "no"), help="what it does while it speaks; as it has them now")
     p = sub.add_parser("head-voice")
     p.add_argument("work")
     p.add_argument("--stem", required=True, help="the line's name, eight letters at most")
@@ -2427,11 +2475,11 @@ def main() -> int:
                 "critter-preview": cmd_critter_preview, "critter-shape": cmd_critter_shape,
                 "dialogue-info": cmd_dialogue_info, "dialogue-open": cmd_dialogue_open,
                 "dialogue-head": cmd_dialogue_head, "dialogue-voice": cmd_dialogue_voice,
-                "dialogue-save": cmd_dialogue_save,
+                "dialogue-add-voice": cmd_dialogue_add_voice, "dialogue-save": cmd_dialogue_save,
                 "head-load": cmd_head_load, "head-test": cmd_head_test, "head-voice": cmd_head_voice,
                 "head-name": cmd_head_name, "head-make": cmd_head_make,
                 "head-screen": cmd_head_screen, "head-open": cmd_head_open, "head-resize": cmd_head_resize,
-                "head-mouth": cmd_head_mouth, "head-look": cmd_head_look, "head-move": cmd_head_move,
+                "head-mouth": cmd_head_mouth, "head-look": cmd_head_look, "head-move": cmd_head_move, "head-gestures": cmd_head_gestures,
                 "critter-name": cmd_critter_name,
                 "map-maker-info": cmd_map_maker_info}
     missing = missing_packages() if args.cmd != "info" else []
