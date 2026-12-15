@@ -1422,7 +1422,7 @@ def cmd_head_test(args) -> dict:
         raise Refused("Load the model first.")
     extra = (["--points", args.points] if args.points else []) + (["--no-teeth"] if args.no_teeth else []) \
         + ([f"--framing={args.framing}"] if args.framing else []) + ([f"--teeth={args.teeth}"] if args.teeth else []) \
-        + look_args(args.clay, args.eyes)
+        + look_args(args.clay, args.eyes) + move_args(args)
     return run_head(["test", str(work), args.name.lower()] + extra, "head-test")
 
 
@@ -1431,13 +1431,34 @@ def look_args(clay: str, eyes: str) -> list[str]:
     return ([f"--clay={clay}"] if clay and float(clay) > 0 else []) + ([f"--eyes={eyes}"] if eyes and eyes != "own" else [])
 
 
+def move_args(args, last: dict | None = None) -> list[str]:
+    """how a head moves as talking_head.py takes it: its glasses held still, its eye under a patch, its eyes turning as
+    balls, how far its mouth opens; what is not said as it was LAST rendered, or the tool's own"""
+    last = last or {}
+    glasses = args.glasses == "yes" if args.glasses else bool(last.get("glasses"))
+    covered = args.covered or last.get("covered") or "none"
+    balls = args.eyeballs == "yes" if args.eyeballs else bool(last.get("balls", True))
+    wide = args.open or str(last.get("open") or "")
+    return (["--glasses"] if glasses else []) + ([f"--covered={covered}"] if covered != "none" else []) \
+        + ([] if balls else ["--plain-eyes"]) + ([f"--open={wide}"] if wide else [])
+
+
+def cmd_head_move(args) -> dict:
+    """how a head moves, in pictures, with its glasses or its patch held still: some twenty seconds, before a Test"""
+    work = Path(args.work).resolve()
+    if not (work / "face.json").exists():
+        raise Refused("Load the model first.")
+    return run_head(["move", str(work)] + (["--points", args.points] if args.points else []) + move_args(args), "head-move")
+
+
 def cmd_head_look(args) -> dict:
     """a head at rest with its skin so much clay and its eyes that colour: some ten seconds, before a Test"""
     work = Path(args.work).resolve()
     if not (work / "face.json").exists():
         raise Refused("Load the model first.")
     return run_head(["look", str(work)] + (["--points", args.points] if args.points else [])
-                    + ([f"--framing={args.framing}"] if args.framing else []) + look_args(args.clay, args.eyes), "head-look")
+                    + ([f"--framing={args.framing}"] if args.framing else []) + look_args(args.clay, args.eyes)
+                    + move_args(args), "head-look")
 
 
 def cmd_head_mouth(args) -> dict:
@@ -1445,8 +1466,8 @@ def cmd_head_mouth(args) -> dict:
     work = Path(args.work).resolve()
     if not (work / "face.json").exists():
         raise Refused("Load the model first.")
-    return run_head(["mouth", str(work), f"--teeth={args.teeth}"] + (["--points", args.points] if args.points else []),
-                    "head-mouth")
+    return run_head(["mouth", str(work), f"--teeth={args.teeth}"] + (["--points", args.points] if args.points else [])
+                    + move_args(args), "head-mouth")
 
 
 def cmd_head_screen(args) -> dict:
@@ -1521,8 +1542,8 @@ def cmd_head_open(args) -> dict:
 
 
 def cmd_head_resize(args) -> dict:
-    """a head the mod has rendered again at another size, with other teeth or another look, and put back in its place,
-    its old files kept"""
+    """a head the mod has rendered again at another size, with other teeth, another look or other moves, and put back in its
+    place, its old files kept"""
     import new_head as nh
     name = args.name.strip().lower()
     work = head_made_in(name)
@@ -1540,13 +1561,14 @@ def cmd_head_resize(args) -> dict:
     clay = args.clay or str(look.get("clay") or 0)
     eyes = args.eyes or ",".join(str(round(255 * p)) for p in look.get("eyes") or [])
     note_made(work, name)                            # before the render clears the Test it was found by
-    out = run_head(["test", str(work), name, f"--framing={args.framing}"] + how + look_args(clay, eyes), "head-test")
+    out = run_head(["test", str(work), name, f"--framing={args.framing}"] + how + look_args(clay, eyes)
+                   + move_args(args, face.get("move")), "head-test")
     try:
         put = nh.replace(work / "test" / "frm", name, name, work / "before" / datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
     except nh.Refused as e:
         raise Refused(str(e))
     return {**put, "still": out["still"], "framing": out["framing"], "teeth": out["teeth"], "look": out.get("look"),
-            "eyes_lost": out.get("eyes_lost", []), "rest": out["rest"], "preview": out["preview"]}
+            "move": out.get("move"), "eyes_lost": out.get("eyes_lost", []), "rest": out["rest"], "preview": out["preview"]}
 
 
 def cmd_head_voice(args) -> dict:
@@ -2286,6 +2308,12 @@ def main() -> int:
     p = sub.add_parser("dialogue-save")
     p.add_argument("--model", required=True, help="a file of the editor's model (JSON)")
     p.add_argument("--name", default="")
+
+    def moves(p):
+        p.add_argument("--glasses", default="", choices=("", "yes", "no"), help="it wears glasses, which are held still")
+        p.add_argument("--covered", default="", choices=("", "none", "right", "left"), help="its eye under a patch")
+        p.add_argument("--eyeballs", default="", choices=("", "yes", "no"), help="its eyes turn as balls behind their lids")
+        p.add_argument("--open", default="", help="how far its mouth opens, 1 wide (talking_head.py)")
     p = sub.add_parser("head-load")
     p.add_argument("model")
     p.add_argument("--turn", type=int, default=0, choices=(0, 90, 180, 270))
@@ -2298,14 +2326,21 @@ def main() -> int:
     p.add_argument("--teeth", default="", help="BACK,SHOW: where its teeth stand (talking_head.py)")
     p.add_argument("--clay", default="", help="how much of its skin is clay, 0 to 1 (talking_head.py)")
     p.add_argument("--eyes", default="", help="R,G,B: its eyes' colour; its model's own with none, or \"own\"")
+    moves(p)
+    p = sub.add_parser("head-move")
+    p.add_argument("work")
+    p.add_argument("--points", default="")
+    moves(p)
     p = sub.add_parser("head-look")
     p.add_argument("work")
     for name in ("--points", "--framing", "--clay", "--eyes"):
         p.add_argument(name, default="")
+    moves(p)
     p = sub.add_parser("head-mouth")
     p.add_argument("work")
     p.add_argument("--points", default="")
     p.add_argument("--teeth", default="")
+    moves(p)
     p = sub.add_parser("head-screen")
     p.add_argument("--bg", type=int, default=0, help="the backdrop's number")
     p = sub.add_parser("head-open")
@@ -2316,6 +2351,7 @@ def main() -> int:
     p.add_argument("--teeth", default="", help="BACK,SHOW, or none; as it was last rendered when not given")
     p.add_argument("--clay", default="", help="0 to 1; as it was last rendered when not given")
     p.add_argument("--eyes", default="", help="R,G,B, or own; as it was last rendered when not given")
+    moves(p)
     p = sub.add_parser("head-voice")
     p.add_argument("work")
     p.add_argument("--stem", required=True, help="the line's name, eight letters at most")
@@ -2395,7 +2431,7 @@ def main() -> int:
                 "head-load": cmd_head_load, "head-test": cmd_head_test, "head-voice": cmd_head_voice,
                 "head-name": cmd_head_name, "head-make": cmd_head_make,
                 "head-screen": cmd_head_screen, "head-open": cmd_head_open, "head-resize": cmd_head_resize,
-                "head-mouth": cmd_head_mouth, "head-look": cmd_head_look,
+                "head-mouth": cmd_head_mouth, "head-look": cmd_head_look, "head-move": cmd_head_move,
                 "critter-name": cmd_critter_name,
                 "map-maker-info": cmd_map_maker_info}
     missing = missing_packages() if args.cmd != "info" else []

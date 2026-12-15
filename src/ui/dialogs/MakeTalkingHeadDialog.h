@@ -26,6 +26,7 @@ namespace geck {
 
 class HeadFramingWidget;
 class HeadLookWidget;
+class HeadMoveWidget;
 class HeadTeethWidget;
 class JointMarksWidget;
 class ModToolsRunner;
@@ -39,9 +40,10 @@ struct ModToolResult;
  * nods, mood changes and nine mouths. Lines of speech are added from recordings: each is made the game's speech, its
  * lip-sync (.lip) read from the sound and its words, and played here on the head's mouths as the game plays it.
  *
- * Left, five tabs. Face: the model from the front and the side with the face's points as dots to drag (pupils, eye
- * openings, brows, cheeks, nose, lips, mouth corners, chin, crown, the jaw's hinge and the neck's pivot). Size and
- * Place: the head in the game's dialogue window, sized and moved so it sits as it should and the edge the model was cut
+ * Left, six tabs. Face: the model from the front and the side with the face's points as dots to drag (pupils, eye
+ * openings, brows, cheeks, nose, lips, mouth corners, chin, crown, the jaw's hinge, the neck's pivot, and the throat and
+ * the nape where its clothes begin). Movement: the glasses or the patch it wears, held still, its eyes and how far its
+ * mouth opens, with its face in its animations. Size and Place: the head in the game's dialogue window, sized and moved so it sits as it should and the edge the model was cut
  * at doesn't show. Teeth: how they stand behind its lips, with its mouth close to. Look: how much of its skin is clay,
  * and its eyes' colour. Voice: the lines. Right: the last Test, the head as the dialogue window shows it. Make Talking
  * Head puts the head and its lines into the mod; Apply New Art puts them in the game.
@@ -91,6 +93,9 @@ private:
     void askScreen(int backdrop);
     void askMouth(const QString& teeth);
     void askLook(const QStringList& look);
+    void askMoves(const QStringList& move);
+    /// The throat and the nape where the tools found them, while nobody has moved them by hand.
+    void showNeck(const QJsonObject& neck);
     [[nodiscard]] QString pointsFile() const;
     bool writePoints();
     void runTest();
@@ -120,6 +125,7 @@ private:
     int _turn = 0;
     QString _work;
     QHash<QString, QVector3D> _guess;
+    QHash<QString, QVector3D> _foundNeck; ///< the throat and the nape as the tools last put them
     bool _busy = false;
     bool _testOk = false;
     bool _testing = false;
@@ -154,7 +160,9 @@ private:
     QWidget* _teethTab = nullptr;
     HeadTeethWidget* _teeth = nullptr;
     QWidget* _lookTab = nullptr;
+    QWidget* _moveTab = nullptr;
     HeadLookWidget* _look = nullptr;
+    HeadMoveWidget* _move = nullptr;
     JointMarksWidget* _points = nullptr;
     QLabel* _pointLabel = nullptr;
     QCheckBox* _mirrorCheck = nullptr;

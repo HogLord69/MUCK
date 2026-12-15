@@ -153,6 +153,8 @@ set(GECK_APP_SOURCES
     ui/dialogs/HeadFramingWidget.cpp
     ui/dialogs/HeadLookWidget.h
     ui/dialogs/HeadLookWidget.cpp
+    ui/dialogs/HeadMoveWidget.h
+    ui/dialogs/HeadMoveWidget.cpp
     ui/dialogs/HeadTeethWidget.h
     ui/dialogs/HeadTeethWidget.cpp
     ui/dialogs/HeadFramingDialog.h
