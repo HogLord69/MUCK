@@ -168,7 +168,7 @@ jobs:
         cmakeVersion: ${{ env.CMAKE_VERSION }}
 
     - name: Install Qt
-      uses: jurplep/install-qt-action@v4
+      uses: jurplel/install-qt-action@v4
       with:
         aqtversion: '==3.3.0'
         version: ${{ env.QT_VERSION }}
@@ -248,7 +248,7 @@ jobs:
         cmakeVersion: ${{ env.CMAKE_VERSION }}
 
     - name: Install Qt
-      uses: jurplep/install-qt-action@v4
+      uses: jurplel/install-qt-action@v4
       with:
         aqtversion: '==3.3.0'
         version: ${{ env.QT_VERSION }}
