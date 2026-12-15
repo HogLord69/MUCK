@@ -5,7 +5,7 @@ name: Release
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, labeled, closed]
+    types: [closed]
 
 permissions:
   contents: read
@@ -15,10 +15,9 @@ env:
   QT_VERSION: 6.9.3
   SFML_VERSION: 3.0.1
 
-# Give every workflow run its own group. GitHub otherwise replaces an
-# older pending run when another event for the same PR arrives.
+# Only one release should be in progress at a time. Do not cancel an active release.
 concurrency:
-  group: release-${{ github.run_id }}-${{ github.run_attempt }}
+  group: gecko-release
   cancel-in-progress: false
 
 jobs:
@@ -85,23 +84,7 @@ jobs:
   build:
     name: Build ${{ matrix.platform }}
     needs: prepare-release
-    if: >-
-      always() &&
-      (
-        (
-          github.event.action != 'closed' &&
-          contains(github.event.pull_request.labels.*.name, 'release')
-        ) ||
-        (
-          github.event.action == 'closed' &&
-          github.event.pull_request.merged == true &&
-          contains(github.event.pull_request.labels.*.name, 'release')
-        )
-      ) &&
-      (
-        needs.prepare-release.result == 'success' ||
-        needs.prepare-release.result == 'skipped'
-      )
+    if: needs.prepare-release.result == 'success'
 
     strategy:
       fail-fast: false
@@ -121,11 +104,11 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.merged && github.event.pull_request.merge_commit_sha || github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
           submodules: recursive
 
       - name: Set release version in source
-        if: github.event.action == 'closed' && github.event.pull_request.merged == true
+        if: needs.prepare-release.result == 'success'
         env:
           RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
         shell: bash
@@ -266,6 +249,8 @@ jobs:
       - name: Package Windows
         if: matrix.platform == 'windows'
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
         run: |
           $ErrorActionPreference = "Stop"
 
@@ -296,13 +281,17 @@ jobs:
           }
 
           if (Get-Command "makensis" -ErrorAction SilentlyContinue) {
+            $versionParts = $env:RELEASE_VERSION.Split('.')
+            if ($versionParts.Count -ne 3) {
+              throw "Invalid release version: $env:RELEASE_VERSION"
+            }
             @"
           !define APPNAME "GECK Mapper"
           !define COMPANYNAME "JanSimek"
           !define DESCRIPTION "Fallout 2 Map Editor"
-          !define VERSIONMAJOR 1
-          !define VERSIONMINOR 0
-          !define VERSIONBUILD 0
+          !define VERSIONMAJOR $($versionParts[0])
+          !define VERSIONMINOR $($versionParts[1])
+          !define VERSIONBUILD $($versionParts[2])
 
           RequestExecutionLevel admin
           InstallDir `$PROGRAMFILES64\GECKMapper
@@ -352,7 +341,8 @@ jobs:
 
           VERSION="${{ needs.prepare-release.outputs.version }}"
           if [ -z "$VERSION" ]; then
-            VERSION="candidate"
+            echo "::error::Release version was not provided"
+            exit 1
           fi
 
           cat > "$DIST_DIR/$APP_DIR/Contents/Info.plist" <<PLIST
@@ -454,21 +444,25 @@ jobs:
 
           cp "$RUNNER_TEMP"/sfml-install/lib/libsfml*.so* AppDir/usr/lib/
 
-          cat > AppDir/usr/share/applications/gecko.desktop <<'DESKTOP'
-          [Desktop Entry]
-          Type=Application
-          Name=GECK Mapper
-          Comment=Fallout 2 Map Editor
-          Exec=gecko
-          Icon=gecko
-          Categories=Graphics;Development;
-          DESKTOP
-
+          ICON_ENTRY=""
           if [ -f "resources/gecko-icon.png" ]; then
-            cp resources/gecko-icon.png \
+            install -m 644 resources/gecko-icon.png \\
               AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png
-            cp resources/gecko-icon.png AppDir/gecko.png
+            install -m 644 resources/gecko-icon.png AppDir/gecko.png
+            ICON_ENTRY="Icon=gecko"
           fi
+
+          {
+            echo "[Desktop Entry]"
+            echo "Type=Application"
+            echo "Name=GECK Mapper"
+            echo "Comment=Fallout 2 Map Editor"
+            echo "Exec=gecko"
+            if [ -n "$ICON_ENTRY" ]; then
+              echo "$ICON_ENTRY"
+            fi
+            echo "Categories=Graphics;Development;"
+          } > AppDir/usr/share/applications/gecko.desktop
 
           cat > AppDir/AppRun <<'APPRUN'
           #!/bin/bash
@@ -508,7 +502,7 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: gecko-${{ matrix.platform }}-${{ github.event.action == 'closed' && 'release' || 'candidate' }}-${{ github.event.pull_request.number }}
+          name: gecko-${{ matrix.platform }}-release-${{ github.event.pull_request.number }}
           path: release/
           if-no-files-found: error
           retention-days: 90
@@ -516,10 +510,7 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: [prepare-release, build]
-    if: >-
-      github.event.action == 'closed' &&
-      github.event.pull_request.merged == true &&
-      contains(github.event.pull_request.labels.*.name, 'release')
+    if: needs.build.result == 'success' && needs.prepare-release.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -538,11 +529,32 @@ jobs:
           path: release-bundles
           merge-multiple: true
 
-      - name: List release assets
+      - name: Verify all platform packages
+        shell: bash
         run: |
-          set -e
+          set -euo pipefail
+
           find release-bundles -type f -print
-          test -n "$(find release-bundles -type f -print -quit)"
+
+          if ! find release-bundles -type f \
+            \( -name 'gecko-windows-installer.exe' -o -name 'gecko-windows.zip' \) \
+            -print -quit | grep -q .; then
+            echo "::error::Windows installer or ZIP is missing"
+            exit 1
+          fi
+
+          if ! find release-bundles -type f \
+            \( -name 'gecko-macos.dmg' -o -name 'gecko-macos.zip' \) \
+            -print -quit | grep -q .; then
+            echo "::error::macOS DMG or ZIP is missing"
+            exit 1
+          fi
+
+          if ! find release-bundles -type f -name 'gecko-linux.AppImage' \
+            -print -quit | grep -q .; then
+            echo "::error::Linux AppImage is missing"
+            exit 1
+          fi
 
       - name: Update version and create tag
         id: tag
@@ -559,9 +571,28 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          if git rev-parse "$TAG" >/dev/null 2>&1; then
-            echo "Tag $TAG already exists; reusing it."
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            TAG_COMMIT=$(git rev-list -n 1 "$TAG")
+            TAG_VERSION=$(git show "$TAG_COMMIT:CMakeLists.txt" | sed -nE \
+              's/^[[:space:]]*VERSION[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' | head -n 1)
+
+            if [ "$TAG_VERSION" != "$VERSION" ]; then
+              echo "::error::Existing tag $TAG points to version $TAG_VERSION, expected $VERSION"
+              exit 1
+            fi
+
+            if ! git merge-base --is-ancestor "$MERGE_SHA" "$TAG_COMMIT"; then
+              echo "::error::Existing tag $TAG does not contain the merged PR commit"
+              exit 1
+            fi
+
+            echo "Tag $TAG already exists and is valid; reusing it."
           else
+            if ! git merge-base --is-ancestor "$MERGE_SHA" HEAD; then
+              echo "::error::The merged PR commit is not on current main."
+              exit 1
+            fi
+
             CURRENT=$(sed -nE \
               's/^[[:space:]]*VERSION[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' \
               CMakeLists.txt | head -n 1)
@@ -597,10 +628,11 @@ jobs:
 
             git add CMakeLists.txt
             git commit -m "Release $TAG"
-            git push origin HEAD:main
-
             git tag -a "$TAG" -m "Release $TAG"
-            git push origin "$TAG"
+
+            # Push the version bump and its tag together. If either push is rejected,
+            # neither ref is updated, so a retry cannot leave a half-published version.
+            git push --atomic origin HEAD:main "refs/tags/$TAG"
           fi
 
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
