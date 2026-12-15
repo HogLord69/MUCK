@@ -94,6 +94,28 @@ std::vector<std::filesystem::path> expandDataPaths(const std::vector<std::filesy
     return out;
 }
 
+std::filesystem::path gameProgram(const std::filesystem::path& location) {
+    if (location.extension() == ".app" || !isDirectory(location)) {
+        return location;
+    }
+    for (const char* name : { "fallout2-ce.exe", "Fallout2-ce.exe", "fallout2.exe", "Fallout2.exe",
+             "fallout2-ce", "Fallout2-ce", "fallout2", "Fallout2" }) {
+        if (isRegularFile(location / name)) {
+            return location / name;
+        }
+    }
+    return {};
+}
+
+bool isGogFallout2(const std::string& gogId, const std::string& gameName) {
+    if (gogId == "2" || gogId == "1207659119") {
+        return true;
+    }
+    std::string name = gameName;
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    return name == "fallout 2" || name.starts_with("fallout 2 ") || name.starts_with("fallout 2:");
+}
+
 std::optional<std::filesystem::path> resolveGameDataRoot(const std::filesystem::path& path) {
     if (path.empty()) {
         return std::nullopt;

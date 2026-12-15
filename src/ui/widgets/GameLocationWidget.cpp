@@ -15,7 +15,6 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
-#include <array>
 
 namespace geck {
 
@@ -47,12 +46,7 @@ namespace {
     }
 
     bool directoryHasFalloutExecutable(const std::filesystem::path& dir) {
-        static constexpr std::array<const char*, 8> kExecutableNames = {
-            "fallout2.exe", "Fallout2.exe", "fallout2", "Fallout2",
-            "fallout2-ce.exe", "Fallout2-ce.exe", "fallout2-ce", "Fallout2-ce"
-        };
-        return std::ranges::any_of(kExecutableNames,
-            [&dir](const char* name) { return std::filesystem::exists(dir / name); });
+        return !util::gameProgram(dir).empty();
     }
 
 } // namespace
@@ -324,7 +318,8 @@ void GameLocationWidget::onAutoDetect() {
 
     if (!detectedInstallations.empty()) {
         const auto& installation = detectedInstallations.front();
-        _executableLocationEdit->setText(QString::fromStdString(installation.path.string()));
+        const std::filesystem::path program = util::gameProgram(installation.path);
+        _executableLocationEdit->setText(QString::fromStdString((program.empty() ? installation.path : program).string()));
         if (const auto dataDirectory = util::resolveGameDataRoot(installation.path)) {
             // Through the setter, not the field: setting the executable may already have derived the
             // directory from a bundle and locked it, and resolveGameDataRoot answers a different

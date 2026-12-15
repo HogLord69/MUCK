@@ -144,3 +144,32 @@ TEST_CASE("Only the full download sets itself up", "[qt][bundledsetup]") {
     CHECK_FALSE(geck::bundled_setup::apply(settings, root / "nothing here"));
     CHECK(settings.getDataPaths().size() == 1);
 }
+
+TEST_CASE("Play is given the game's program, also where a folder was kept", "[qt][bundledsetup]") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    forgetSettings();
+    const fs::path game = fs::path(tmp.path().toStdU16String()) / "Fallout 2";
+    fs::create_directories(game / "data");
+    write(game / "master.dat", "dat");
+    write(game / "fallout2.exe", "exe");
+
+    {
+        geck::Settings kept; // as Auto-Detect used to leave it: the folder in the program's place
+        kept.setExecutableGameLocation(game);
+        kept.setGameDataDirectory(game);
+        CHECK_FALSE(kept.isGameLocationValid());
+        kept.save();
+    }
+    geck::Settings settings;
+    settings.load();
+    CHECK(settings.isGameLocationValid());
+    CHECK(fs::equivalent(settings.getExecutableGameLocation(), game / "fallout2.exe"));
+    CHECK(fs::equivalent(settings.getGameLocation(), game));
+
+    // what is found on this computer is a program too, or nothing
+    geck::Settings found;
+    found.autoDetectGameLocation();
+    CHECK((found.getExecutableGameLocation().empty() || fs::is_regular_file(found.getExecutableGameLocation())));
+    forgetSettings();
+}

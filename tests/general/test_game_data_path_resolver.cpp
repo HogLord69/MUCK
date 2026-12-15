@@ -407,7 +407,7 @@ TEST_CASE("gameLocationDataPaths lists an install the way Add Path does, from an
     const auto game = tmp.root / "Fallout 2";
     createFallout2DataLayout(game);
     touchFile(game / "fallout2.exe");
-    const std::vector<std::filesystem::path> expected { game / "master.dat", game / "critter.dat", game };
+    const std::vector<std::filesystem::path> expected{ game / "master.dat", game / "critter.dat", game };
 
     REQUIRE(geck::util::gameLocationDataPaths(game) == expected);
     REQUIRE(geck::util::gameLocationDataPaths(game / "data") == expected);
@@ -423,16 +423,16 @@ TEST_CASE("gameLocationDataPaths lists an install the way Add Path does, from an
 TEST_CASE("withBaseGameDataPaths puts the game above the bundled resources and below everything else", "[paths]") {
     const std::filesystem::path resources = "E:/gecko/resources";
     const std::filesystem::path mod = "D:/mods/foc";
-    const std::vector<std::filesystem::path> game { "D:/Fallout 2/master.dat", "D:/Fallout 2/critter.dat", "D:/Fallout 2" };
+    const std::vector<std::filesystem::path> game{ "D:/Fallout 2/master.dat", "D:/Fallout 2/critter.dat", "D:/Fallout 2" };
 
     // Spelled the way the friend's settings had it: mixed separators.
-    const std::vector<std::filesystem::path> start { "E:/gecko\\resources", mod };
+    const std::vector<std::filesystem::path> start{ "E:/gecko\\resources", mod };
     const auto out = geck::util::withBaseGameDataPaths(start, game, resources);
-    REQUIRE(out == std::vector<std::filesystem::path> { "E:/gecko\\resources", game[0], game[1], game[2], mod });
+    REQUIRE(out == std::vector<std::filesystem::path>{ "E:/gecko\\resources", game[0], game[1], game[2], mod });
 
     // Nothing listed twice when part of the game is there already.
     const auto again = geck::util::withBaseGameDataPaths({ resources, game[2] }, game, resources);
-    REQUIRE(again == std::vector<std::filesystem::path> { resources, game[0], game[1], game[2] });
+    REQUIRE(again == std::vector<std::filesystem::path>{ resources, game[0], game[1], game[2] });
 
     // A folder whose name only starts like the resources folder is not inside it.
     const auto lookalike = geck::util::withBaseGameDataPaths({ "E:/gecko/resources-old" }, game, resources);
@@ -462,7 +462,7 @@ TEST_CASE("parseSteamLibraryFolders reads the current libraryfolders.vdf", "[pat
 }
 )";
     const auto folders = geck::util::parseSteamLibraryFolders(vdf);
-    REQUIRE(folders == std::vector<std::filesystem::path> { "C:\\Program Files (x86)\\Steam", "D:\\SteamLibrary" });
+    REQUIRE(folders == std::vector<std::filesystem::path>{ "C:\\Program Files (x86)\\Steam", "D:\\SteamLibrary" });
 }
 
 TEST_CASE("parseSteamLibraryFolders reads the pre-2021 libraryfolders.vdf", "[paths][steam]") {
@@ -475,7 +475,7 @@ TEST_CASE("parseSteamLibraryFolders reads the pre-2021 libraryfolders.vdf", "[pa
 }
 )";
     const auto folders = geck::util::parseSteamLibraryFolders(vdf);
-    REQUIRE(folders == std::vector<std::filesystem::path> { "D:\\SteamLibrary", "E:\\Games\\Steam \"Two\"" });
+    REQUIRE(folders == std::vector<std::filesystem::path>{ "D:\\SteamLibrary", "E:\\Games\\Steam \"Two\"" });
     REQUIRE(geck::util::parseSteamLibraryFolders("").empty());
     REQUIRE(geck::util::parseSteamLibraryFolders("\"libraryfolders\" { \"0\" {").empty());
 }
@@ -507,5 +507,30 @@ TEST_CASE("steamLibraryFolders finds a Fallout 2 in a library on another drive",
     REQUIRE(geck::util::hasFallout2DataLayout(folders[1] / "steamapps" / "common" / "Fallout 2"));
 
     // A Steam install with no library file is still its own library.
-    REQUIRE(geck::util::steamLibraryFolders(library) == std::vector<std::filesystem::path> { library });
+    REQUIRE(geck::util::steamLibraryFolders(library) == std::vector<std::filesystem::path>{ library });
+}
+
+TEST_CASE("gameProgram finds the program Play starts in a game's folder", "[paths][play]") {
+    TempDir tmp;
+    const auto game = tmp.root / "Fallout 2";
+    createFallout2DataLayout(game);
+    REQUIRE(geck::util::gameProgram(game).empty());
+
+    const auto put = [](const std::filesystem::path& file) { std::ofstream(file) << "exe"; };
+    put(game / "fallout2.exe");
+    REQUIRE(geck::util::gameProgram(game) == game / "fallout2.exe");
+    put(game / "fallout2-ce.exe");
+    REQUIRE(geck::util::gameProgram(game) == game / "fallout2-ce.exe"); // it opens a map with nothing added to it
+    REQUIRE(geck::util::gameProgram(game / "fallout2.exe") == game / "fallout2.exe");
+    REQUIRE(geck::util::gameProgram("/Applications/Fallout 2.app") == "/Applications/Fallout 2.app");
+}
+
+TEST_CASE("GOG's Fallout 2 is known by its number or its name", "[paths][play]") {
+    REQUIRE(geck::util::isGogFallout2("2", ""));
+    REQUIRE(geck::util::isGogFallout2("1207659119", ""));
+    REQUIRE(geck::util::isGogFallout2("1440151285", "Fallout 2 Classic"));
+    REQUIRE(geck::util::isGogFallout2("5", "FALLOUT 2"));
+    REQUIRE_FALSE(geck::util::isGogFallout2("1", "Fallout"));
+    REQUIRE_FALSE(geck::util::isGogFallout2("7", "Fallout 2077"));
+    REQUIRE_FALSE(geck::util::isGogFallout2("3", "Fallout Tactics"));
 }

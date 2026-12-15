@@ -61,6 +61,15 @@ std::vector<std::filesystem::path> expandDataPaths(const std::vector<std::filesy
 /// layout test alone would pull a standalone data tree up to its unrelated parent.
 std::optional<std::filesystem::path> resolveGameDataRoot(const std::filesystem::path& path);
 
+/// The program that starts the game at `location`: `location` itself when it is a file or a macOS .app
+/// bundle, the game's program in it when it is a folder (the Community Edition's before the original's,
+/// since it opens a map with nothing added to it), empty when the folder holds neither.
+std::filesystem::path gameProgram(const std::filesystem::path& location);
+
+/// Whether a game GOG's installer registered is Fallout 2: by the number GOG gave it, which is not the
+/// same for every installer, or by its name.
+bool isGogFallout2(const std::string& gogId, const std::string& gameName);
+
 /// Compare two paths for equivalence.  Uses std::filesystem::equivalent first,
 /// falling back to comparing resolved+lexically_normal paths.
 bool pathsEquivalent(const std::filesystem::path& left, const std::filesystem::path& right);

@@ -349,7 +349,10 @@ void Settings::fromJson(const QJsonObject& json) {
         if (gameLocation.contains("executablePath")) {
             QString executablePath = gameLocation["executablePath"].toString();
             if (!executablePath.isEmpty()) {
-                _executableGameLocation = std::filesystem::path(executablePath.toStdString());
+                // Auto-Detect used to keep the game's folder here, which Play cannot start
+                const std::filesystem::path location(executablePath.toStdString());
+                const std::filesystem::path program = util::gameProgram(location);
+                _executableGameLocation = program.empty() ? location : program;
             }
         }
 
@@ -653,7 +656,13 @@ namespace {
         const QSettings::Format views[] = { QSettings::Registry64Format, QSettings::Registry32Format };
 
         for (const auto view : views) {
-            appendCandidate(candidates, registryString("HKEY_LOCAL_MACHINE\\SOFTWARE\\GOG.com\\Games\\1207659119", "path", view), "GOG Installation");
+            const QString games = "HKEY_LOCAL_MACHINE\\SOFTWARE\\GOG.com\\Games";
+            for (const QString& id : QSettings(games, view).childGroups()) {
+                const QString key = games + "\\" + id;
+                if (util::isGogFallout2(id.toStdString(), registryString(key, "gameName", view).toStdString())) {
+                    appendCandidate(candidates, registryString(key, "path", view), "GOG Installation");
+                }
+            }
         }
 
         std::vector<std::filesystem::path> steamRoots;
@@ -808,8 +817,8 @@ bool Settings::isGameLocationValid() const {
         return false;
     }
 
-    if (!std::filesystem::exists(_executableGameLocation)) {
-        return false;
+    if (!std::filesystem::exists(_executableGameLocation) || util::gameProgram(_executableGameLocation) != _executableGameLocation) {
+        return false; // a folder is not something Play can start
     }
 
     // Fall back to the executable's parent directory when no data dir is set
@@ -825,16 +834,17 @@ bool Settings::isGameLocationValid() const {
 }
 
 void Settings::autoDetectGameLocation() {
-    auto installations = detectFallout2Installations();
-
-    if (!installations.empty()) {
-        const std::filesystem::path& gameDir = installations[0];
-        _executableGameLocation = gameDir;
+    for (const std::filesystem::path& gameDir : detectFallout2Installations()) {
+        const std::filesystem::path program = util::gameProgram(gameDir);
+        if (program.empty()) {
+            continue;
+        }
+        _executableGameLocation = program;
         _gameDataDirectory = gameDir;
-        spdlog::debug("Auto-detected game location: {}", gameDir.string());
-    } else {
-        spdlog::warn("No Fallout 2 installations detected");
+        spdlog::info("Found the game for the Play button: {}", program.string());
+        return;
     }
+    spdlog::info("No Fallout 2 was found for the Play button");
 }
 
 } // namespace geck
