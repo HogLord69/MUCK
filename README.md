@@ -1,6 +1,6 @@
 # M.U.C.K., the Modernized Universal Creation Kit
 
-![The welcome screen: Vault Boy with a hog's head, giving a thumbs up](docs/hoglord/welcome.png)
+![The welcome screen: Vault Boy with a hog's head, with a thumbs up](docs/hoglord/welcome.png)
 
 M.U.C.K. is a creation kit for Fallout 2: a map editor with the tools I use to make my Fallout 2 mod's maps, art, critters and world. It is its own project now, built on [gecko](https://github.com/JanSimek/gecko), Jan Simek's Fallout 2 map editor. This page covers what M.U.C.K. adds; for the editor it is built on (its controls, its tools, how it is built) see [gecko's own README](https://github.com/JanSimek/gecko#readme).
 
