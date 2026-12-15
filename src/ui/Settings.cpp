@@ -106,7 +106,8 @@ void Settings::load() {
         if (data.size() == statSize) {
             if (attempt > 1) {
                 spdlog::info("Settings::load - read agreed with on-disk size ({} bytes) on "
-                             "attempt {}", statSize, attempt);
+                             "attempt {}",
+                    statSize, attempt);
             }
             break;
         }
@@ -115,7 +116,8 @@ void Settings::load() {
             data.size(), filePath.toStdString(), statSize, attempt, maxAttempts);
         if (attempt == maxAttempts) {
             spdlog::error("Settings::load - giving up after {} attempts, proceeding with a read "
-                          "that never matched the file's own reported size", maxAttempts);
+                          "that never matched the file's own reported size",
+                maxAttempts);
             break;
         }
         QThread::msleep(std::min(50 * attempt, 500));
