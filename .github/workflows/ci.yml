@@ -137,7 +137,7 @@ jobs:
       run: |
         export LD_LIBRARY_PATH=${{ runner.temp }}/sfml-install/lib:$LD_LIBRARY_PATH
         export QT_QPA_PLATFORM=offscreen
-        ctest --test-dir build --output-on-failure --parallel --timeout 600
+        xvfb-run -a ctest --test-dir build --output-on-failure --parallel --timeout 600
 
   build-macos:
     name: macOS - ${{ matrix.build_type }}
