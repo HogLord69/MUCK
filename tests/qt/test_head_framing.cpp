@@ -4,8 +4,11 @@
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/dialogs/HeadFramingDialog.h"
 #include "ui/dialogs/HeadFramingWidget.h"
+#include "ui/dialogs/HeadLookWidget.h"
+#include "ui/dialogs/HeadMoveWidget.h"
 #include "ui/dialogs/HeadTeethWidget.h"
 
+#include <QCheckBox>
 #include <QApplication>
 #include <QDir>
 #include <QFile>
@@ -181,7 +184,13 @@ if name == "elder":
     out = {"ok": False, "error": "elder can't be rendered at another size here: the model it was made from is not here."}
 elif sys.argv[1] == "head-open":
     out = {"ok": True, "name": name, "work": "W", "still": still, "framing": None,
-           "teeth": True if name == "older" else {"back": 0.008, "show": 1.0}}
+           "teeth": True if name == "older" else {"back": 0.008, "show": 1.0},
+           "look": {"clay": 0.33, "eyes": [0.2, 0.3294, 0.149]} if name == "clays" else None,
+           "move": None if name == "still" else {"glasses": name == "clays", "covered": None, "balls": True, "open": 0.7}}
+elif sys.argv[1] == "head-move":
+    out = {"ok": True, "held": 100, "worn": "", "eyes_plain": [], "pictures": []}
+elif sys.argv[1] == "head-look":
+    out = {"ok": True, "eyes_lost": [], "face": "", "eyes": "", "game": ""}
 elif sys.argv[1] == "head-mouth":
     out = {"ok": True, "closed": 0, "open": 12, "pictures": []}
 else:
@@ -215,15 +224,39 @@ print(json.dumps(out))
     CHECK(info->text().contains("Apply New Art"));
     QFile calls(QDir(tmp.path()).filePath("calls.txt"));
     REQUIRE(calls.open(QIODevice::ReadOnly));
-    CHECK(QString::fromUtf8(calls.readAll()).contains("\"head-resize\", \"--name\", \"vault\", \"--framing=" + as + "\", \"--teeth=0.0080,1.00\""));
+    CHECK(QString::fromUtf8(calls.readAll()).contains("\"head-resize\", \"--name\", \"vault\", \"--framing=" + as + "\", \"--teeth=0.0080,1.00\", \"--clay=0.00\", \"--eyes=own\", \"--glasses=no\", \"--covered=none\", \"--eyeballs=yes\", \"--open=0.70\", \"--gestures=no\""));
 
     // its teeth are set there too, and shown when their tab is opened; moved, the head can be rendered again
     auto* tabs = dialog.findChild<QTabWidget*>("adjustTabs");
     REQUIRE(tabs != nullptr);
-    tabs->setCurrentIndex(1);
+    tabs->setCurrentIndex(2);
     REQUIRE(QTest::qWaitFor([&]() { return dialog.teeth()->closedPixels() == 0; }, 60000));
     dialog.findChild<QSlider*>("teethBackSlider")->setValue(11);
     CHECK(render->isEnabled());
+
+    // so are its clay and its eyes: one rendered with them opens with them, and back at none it can be rendered again
+    geck::HeadFramingDialog clays(&runner, "clays", screen, backdrop);
+    REQUIRE(QTest::qWaitFor([&]() { return clays.framing()->hasStill(); }, 60000));
+    auto* again = clays.findChild<QPushButton*>("renderHeadButton");
+    CHECK(clays.look()->look().text() == "--clay=0.33 --eyes=51,84,38");
+    CHECK_FALSE(again->isEnabled());
+    clays.findChild<QTabWidget*>("adjustTabs")->setCurrentIndex(3);
+    REQUIRE(QTest::qWaitFor([&]() { return clays.look()->isShown(); }, 60000));
+    clays.findChild<QPushButton*>("lookResetButton")->click();
+    CHECK(clays.look()->look().text() == "--clay=0.00 --eyes=own");
+    CHECK(again->isEnabled());
+
+    // and its glasses, which it was rendered with; taken off, it can be rendered again too
+    CHECK(clays.moves()->move().glasses);
+    clays.findChild<QTabWidget*>("adjustTabs")->setCurrentIndex(1);
+    REQUIRE(QTest::qWaitFor([&]() { return clays.moves()->isShown(); }, 60000));
+    clays.findChild<QCheckBox*>("glassesCheck")->setChecked(false);
+    CHECK(again->isEnabled());
+
+    // one made before its moves could be set turns with its shoulders: it can be rendered again as it is
+    geck::HeadFramingDialog stiff(&runner, "still", screen, backdrop);
+    REQUIRE(QTest::qWaitFor([&]() { return stiff.framing()->hasStill(); }, 60000));
+    CHECK(stiff.findChild<QPushButton*>("renderHeadButton")->isEnabled());
 
     // a head made before its teeth could be set shows them through its lips: it can be rendered again as it is
     geck::HeadFramingDialog older(&runner, "older", screen, backdrop);

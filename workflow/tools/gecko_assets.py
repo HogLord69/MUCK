@@ -1421,8 +1421,54 @@ def cmd_head_test(args) -> dict:
     if not (work / "face.json").exists():
         raise Refused("Load the model first.")
     extra = (["--points", args.points] if args.points else []) + (["--no-teeth"] if args.no_teeth else []) \
-        + ([f"--framing={args.framing}"] if args.framing else []) + ([f"--teeth={args.teeth}"] if args.teeth else [])
-    return run_head(["test", str(work), args.name.lower()] + extra, "head-test")
+        + ([f"--framing={args.framing}"] if args.framing else []) + ([f"--teeth={args.teeth}"] if args.teeth else []) \
+        + look_args(args.clay, args.eyes) + move_args(args) + (["--gestures"] if args.gestures else [])
+    out = run_head(["test", str(work), args.name.lower()] + extra, "head-test")
+    return {**out, "gestures": test_gestures(work, out["name"])}
+
+
+def test_gestures(work: Path, name: str) -> dict:
+    """what the last Test's head does while it speaks, for the dialog to play: {} where it was made without"""
+    frms = {m: work / "test" / "frm" / f"{name}{m}a.frm" for m in "ngb"}
+    if not all(p.is_file() for p in frms.values()):
+        return {}
+    import dialogue_art
+    return dialogue_art.gestures({m: p.read_bytes() for m, p in frms.items()}, work / "test")
+
+
+def look_args(clay: str, eyes: str) -> list[str]:
+    """a head's clay and its eyes' colour as talking_head.py takes them, nothing where it looks as its model does"""
+    return ([f"--clay={clay}"] if clay and float(clay) > 0 else []) + ([f"--eyes={eyes}"] if eyes and eyes != "own" else [])
+
+
+def move_args(args, last: dict | None = None) -> list[str]:
+    """how a head moves as talking_head.py takes it: its glasses held still, its eye under a patch, its eyes turning as
+    balls, how far its mouth opens; what is not said as it was LAST rendered, or the tool's own"""
+    last = last or {}
+    glasses = args.glasses == "yes" if args.glasses else bool(last.get("glasses"))
+    covered = args.covered or last.get("covered") or "none"
+    balls = args.eyeballs == "yes" if args.eyeballs else bool(last.get("balls", True))
+    wide = args.open or str(last.get("open") or "")
+    return (["--glasses"] if glasses else []) + ([f"--covered={covered}"] if covered != "none" else []) \
+        + ([] if balls else ["--plain-eyes"]) + ([f"--open={wide}"] if wide else [])
+
+
+def cmd_head_move(args) -> dict:
+    """how a head moves, in pictures, with its glasses or its patch held still: some twenty seconds, before a Test"""
+    work = Path(args.work).resolve()
+    if not (work / "face.json").exists():
+        raise Refused("Load the model first.")
+    return run_head(["move", str(work)] + (["--points", args.points] if args.points else []) + move_args(args), "head-move")
+
+
+def cmd_head_look(args) -> dict:
+    """a head at rest with its skin so much clay and its eyes that colour: some ten seconds, before a Test"""
+    work = Path(args.work).resolve()
+    if not (work / "face.json").exists():
+        raise Refused("Load the model first.")
+    return run_head(["look", str(work)] + (["--points", args.points] if args.points else [])
+                    + ([f"--framing={args.framing}"] if args.framing else []) + look_args(args.clay, args.eyes)
+                    + move_args(args), "head-look")
 
 
 def cmd_head_mouth(args) -> dict:
@@ -1430,8 +1476,8 @@ def cmd_head_mouth(args) -> dict:
     work = Path(args.work).resolve()
     if not (work / "face.json").exists():
         raise Refused("Load the model first.")
-    return run_head(["mouth", str(work), f"--teeth={args.teeth}"] + (["--points", args.points] if args.points else []),
-                    "head-mouth")
+    return run_head(["mouth", str(work), f"--teeth={args.teeth}"] + (["--points", args.points] if args.points else [])
+                    + move_args(args), "head-mouth")
 
 
 def cmd_head_screen(args) -> dict:
@@ -1500,13 +1546,16 @@ def note_made(work: Path, name: str) -> None:
 
 def cmd_head_open(args) -> dict:
     """a head the mod has, to be sized: where it was made, the picture it is shown by and its size now"""
+    import new_head as nh
     name = args.name.strip().lower()
     work = head_made_in(name)
-    return {"name": name, **run_head(["still", str(work)], "head-still")}
+    return {"name": name, **run_head(["still", str(work)], "head-still"),
+            "gestures": any(p.name.lower() == f"{name}na.frm" for p in nh.HEADS.glob("*a.frm"))}
 
 
 def cmd_head_resize(args) -> dict:
-    """a head the mod has rendered again at another size and put back in its place, its old files kept"""
+    """a head the mod has rendered again at another size, with other teeth, another look or other moves, and put back in its
+    place, its old files kept"""
     import new_head as nh
     name = args.name.strip().lower()
     work = head_made_in(name)
@@ -1520,13 +1569,20 @@ def cmd_head_resize(args) -> dict:
     elif isinstance(teeth, dict):
         teeth = f"{teeth['back']},{teeth['show']}"
     how = ["--no-teeth"] if not teeth else [f"--teeth={teeth}"] if isinstance(teeth, str) else []
+    look = face.get("look") or {}                    # as it was last rendered, where nothing else is asked for
+    clay = args.clay or str(look.get("clay") or 0)
+    eyes = args.eyes or ",".join(str(round(255 * p)) for p in look.get("eyes") or [])
+    acts = [p.name.lower() for p in nh.HEADS.glob("*a.frm")]
+    gestures = args.gestures == "yes" if args.gestures else f"{name}na.frm" in acts      # as it has them now
     note_made(work, name)                            # before the render clears the Test it was found by
-    out = run_head(["test", str(work), name, f"--framing={args.framing}"] + how, "head-test")
+    out = run_head(["test", str(work), name, f"--framing={args.framing}"] + how + look_args(clay, eyes)
+                   + move_args(args, face.get("move")) + (["--gestures"] if gestures else []), "head-test")
     try:
         put = nh.replace(work / "test" / "frm", name, name, work / "before" / datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
     except nh.Refused as e:
         raise Refused(str(e))
-    return {**put, "still": out["still"], "framing": out["framing"], "teeth": out["teeth"], "rest": out["rest"], "preview": out["preview"]}
+    return {**put, "still": out["still"], "framing": out["framing"], "teeth": out["teeth"], "look": out.get("look"),
+            "move": out.get("move"), "eyes_lost": out.get("eyes_lost", []), "rest": out["rest"], "preview": out["preview"]}
 
 
 def cmd_head_voice(args) -> dict:
@@ -1535,6 +1591,29 @@ def cmd_head_voice(args) -> dict:
         raise Refused("Load the model first.")
     return run_head(["voice", str(work), args.stem.lower(), str(Path(args.sound).resolve()), "--words", args.words],
                     "head-voice")
+
+
+def cmd_head_gestures(args) -> dict:
+    """a voiced line's gestures as the user chose them, timed to its recording again"""
+    work = Path(args.work).resolve()
+    return run_head(["gestures", str(work), args.stem.lower(), args.cues], "head-gestures")
+
+
+def cmd_dialogue_add_voice(args) -> dict:
+    """a recording made a voiced line of a head the mod has, its lip-sync and its gestures with it, and put in the mod"""
+    import new_head as nh
+    name = args.head.strip().lower()
+    sound = Path(args.sound).resolve()
+    if not sound.is_file():
+        raise Refused(f"There is no file {sound}.")
+    work = DIALOGUE_WORK / "new_lines" / name
+    work.mkdir(parents=True, exist_ok=True)
+    try:
+        stem = args.stem.strip().lower() or nh.free_stem(name)
+        out = run_head(["voice", str(work), stem, str(sound), "--words", args.words], "head-voice")
+        return {**nh.add_line(name, stem, work / "voice"), "seconds": out["seconds"], "cues": out["cues"]}
+    except nh.Refused as e:
+        raise Refused(str(e))
 
 
 def cmd_head_name(args) -> dict:
@@ -2263,9 +2342,20 @@ def main() -> int:
     p = sub.add_parser("dialogue-voice")
     p.add_argument("--head", required=True)
     p.add_argument("--stem", required=True)
+    p = sub.add_parser("dialogue-add-voice")
+    p.add_argument("--head", required=True, help="a head of the mod's own")
+    p.add_argument("--sound", required=True, help="the recording")
+    p.add_argument("--words", default="", help="what it says")
+    p.add_argument("--stem", default="", help="the line's name; the head's own and a number with none")
     p = sub.add_parser("dialogue-save")
     p.add_argument("--model", required=True, help="a file of the editor's model (JSON)")
     p.add_argument("--name", default="")
+
+    def moves(p):
+        p.add_argument("--glasses", default="", choices=("", "yes", "no"), help="it wears glasses, which are held still")
+        p.add_argument("--covered", default="", choices=("", "none", "right", "left"), help="its eye under a patch")
+        p.add_argument("--eyeballs", default="", choices=("", "yes", "no"), help="its eyes turn as balls behind their lids")
+        p.add_argument("--open", default="", help="how far its mouth opens, 1 wide (talking_head.py)")
     p = sub.add_parser("head-load")
     p.add_argument("model")
     p.add_argument("--turn", type=int, default=0, choices=(0, 90, 180, 270))
@@ -2276,10 +2366,28 @@ def main() -> int:
     p.add_argument("--no-teeth", action="store_true")
     p.add_argument("--framing", default="", help="TOP,CHIN,X: its size and place in the dialogue window (talking_head.py)")
     p.add_argument("--teeth", default="", help="BACK,SHOW: where its teeth stand (talking_head.py)")
+    p.add_argument("--clay", default="", help="how much of its skin is clay, 0 to 1 (talking_head.py)")
+    p.add_argument("--eyes", default="", help="R,G,B: its eyes' colour; its model's own with none, or \"own\"")
+    moves(p)
+    p.add_argument("--gestures", action="store_true", help="what it does while it speaks, too: three minutes more")
+    p = sub.add_parser("head-gestures")
+    p.add_argument("work")
+    p.add_argument("--stem", required=True)
+    p.add_argument("--cues", required=True, help="a file of them: [[the sentence, its gesture], ...]")
+    p = sub.add_parser("head-move")
+    p.add_argument("work")
+    p.add_argument("--points", default="")
+    moves(p)
+    p = sub.add_parser("head-look")
+    p.add_argument("work")
+    for name in ("--points", "--framing", "--clay", "--eyes"):
+        p.add_argument(name, default="")
+    moves(p)
     p = sub.add_parser("head-mouth")
     p.add_argument("work")
     p.add_argument("--points", default="")
     p.add_argument("--teeth", default="")
+    moves(p)
     p = sub.add_parser("head-screen")
     p.add_argument("--bg", type=int, default=0, help="the backdrop's number")
     p = sub.add_parser("head-open")
@@ -2288,6 +2396,10 @@ def main() -> int:
     p.add_argument("--name", required=True)
     p.add_argument("--framing", required=True)
     p.add_argument("--teeth", default="", help="BACK,SHOW, or none; as it was last rendered when not given")
+    p.add_argument("--clay", default="", help="0 to 1; as it was last rendered when not given")
+    p.add_argument("--eyes", default="", help="R,G,B, or own; as it was last rendered when not given")
+    moves(p)
+    p.add_argument("--gestures", default="", choices=("", "yes", "no"), help="what it does while it speaks; as it has them now")
     p = sub.add_parser("head-voice")
     p.add_argument("work")
     p.add_argument("--stem", required=True, help="the line's name, eight letters at most")
@@ -2363,11 +2475,11 @@ def main() -> int:
                 "critter-preview": cmd_critter_preview, "critter-shape": cmd_critter_shape,
                 "dialogue-info": cmd_dialogue_info, "dialogue-open": cmd_dialogue_open,
                 "dialogue-head": cmd_dialogue_head, "dialogue-voice": cmd_dialogue_voice,
-                "dialogue-save": cmd_dialogue_save,
+                "dialogue-add-voice": cmd_dialogue_add_voice, "dialogue-save": cmd_dialogue_save,
                 "head-load": cmd_head_load, "head-test": cmd_head_test, "head-voice": cmd_head_voice,
                 "head-name": cmd_head_name, "head-make": cmd_head_make,
                 "head-screen": cmd_head_screen, "head-open": cmd_head_open, "head-resize": cmd_head_resize,
-                "head-mouth": cmd_head_mouth,
+                "head-mouth": cmd_head_mouth, "head-look": cmd_head_look, "head-move": cmd_head_move, "head-gestures": cmd_head_gestures,
                 "critter-name": cmd_critter_name,
                 "map-maker-info": cmd_map_maker_info}
     missing = missing_packages() if args.cmd != "info" else []

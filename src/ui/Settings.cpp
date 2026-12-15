@@ -106,7 +106,8 @@ void Settings::load() {
         if (data.size() == statSize) {
             if (attempt > 1) {
                 spdlog::info("Settings::load - read agreed with on-disk size ({} bytes) on "
-                             "attempt {}", statSize, attempt);
+                             "attempt {}",
+                    statSize, attempt);
             }
             break;
         }
@@ -115,7 +116,8 @@ void Settings::load() {
             data.size(), filePath.toStdString(), statSize, attempt, maxAttempts);
         if (attempt == maxAttempts) {
             spdlog::error("Settings::load - giving up after {} attempts, proceeding with a read "
-                          "that never matched the file's own reported size", maxAttempts);
+                          "that never matched the file's own reported size",
+                maxAttempts);
             break;
         }
         QThread::msleep(std::min(50 * attempt, 500));
@@ -249,6 +251,9 @@ QJsonObject Settings::toJson() const {
         modTools["python"] = _pythonExecutable;
     }
     json["modTools"] = modTools;
+    if (!_bundleFolder.empty()) {
+        json["bundleFolder"] = QString::fromStdU16String(_bundleFolder.u16string());
+    }
 
     return json;
 }
@@ -344,7 +349,10 @@ void Settings::fromJson(const QJsonObject& json) {
         if (gameLocation.contains("executablePath")) {
             QString executablePath = gameLocation["executablePath"].toString();
             if (!executablePath.isEmpty()) {
-                _executableGameLocation = std::filesystem::path(executablePath.toStdString());
+                // Auto-Detect used to keep the game's folder here, which Play cannot start
+                const std::filesystem::path location(executablePath.toStdString());
+                const std::filesystem::path program = util::gameProgram(location);
+                _executableGameLocation = program.empty() ? location : program;
             }
         }
 
@@ -374,6 +382,7 @@ void Settings::fromJson(const QJsonObject& json) {
         _modToolsRoot = std::filesystem::path(modTools["root"].toString().toStdU16String());
         _pythonExecutable = modTools["python"].toString().trimmed();
     }
+    _bundleFolder = std::filesystem::path(json["bundleFolder"].toString().toStdU16String());
 }
 
 QJsonArray Settings::pathVectorToJsonArray(const std::vector<std::filesystem::path>& paths) const {
@@ -566,6 +575,19 @@ void Settings::setPythonExecutable(const QString& python) {
     _pythonExecutable = python.trimmed();
 }
 
+std::filesystem::path Settings::getBundleFolder() const {
+    return _bundleFolder;
+}
+
+void Settings::setBundleFolder(const std::filesystem::path& folder) {
+    _bundleFolder = folder;
+}
+
+void Settings::backUpBeforeBundle() const {
+    const QString file = getSettingsFilePath();
+    QFile::copy(file, file + QStringLiteral(".before-full-download")); // not over one kept before
+}
+
 bool Settings::isBrowsingAnotherGame() const {
     return QFileInfo::exists(getSettingsFilePath() + QStringLiteral(".foc-live"));
 }
@@ -634,7 +656,13 @@ namespace {
         const QSettings::Format views[] = { QSettings::Registry64Format, QSettings::Registry32Format };
 
         for (const auto view : views) {
-            appendCandidate(candidates, registryString("HKEY_LOCAL_MACHINE\\SOFTWARE\\GOG.com\\Games\\1207659119", "path", view), "GOG Installation");
+            const QString games = "HKEY_LOCAL_MACHINE\\SOFTWARE\\GOG.com\\Games";
+            for (const QString& id : QSettings(games, view).childGroups()) {
+                const QString key = games + "\\" + id;
+                if (util::isGogFallout2(id.toStdString(), registryString(key, "gameName", view).toStdString())) {
+                    appendCandidate(candidates, registryString(key, "path", view), "GOG Installation");
+                }
+            }
         }
 
         std::vector<std::filesystem::path> steamRoots;
@@ -789,8 +817,8 @@ bool Settings::isGameLocationValid() const {
         return false;
     }
 
-    if (!std::filesystem::exists(_executableGameLocation)) {
-        return false;
+    if (!std::filesystem::exists(_executableGameLocation) || util::gameProgram(_executableGameLocation) != _executableGameLocation) {
+        return false; // a folder is not something Play can start
     }
 
     // Fall back to the executable's parent directory when no data dir is set
@@ -806,16 +834,17 @@ bool Settings::isGameLocationValid() const {
 }
 
 void Settings::autoDetectGameLocation() {
-    auto installations = detectFallout2Installations();
-
-    if (!installations.empty()) {
-        const std::filesystem::path& gameDir = installations[0];
-        _executableGameLocation = gameDir;
+    for (const std::filesystem::path& gameDir : detectFallout2Installations()) {
+        const std::filesystem::path program = util::gameProgram(gameDir);
+        if (program.empty()) {
+            continue;
+        }
+        _executableGameLocation = program;
         _gameDataDirectory = gameDir;
-        spdlog::debug("Auto-detected game location: {}", gameDir.string());
-    } else {
-        spdlog::warn("No Fallout 2 installations detected");
+        spdlog::info("Found the game for the Play button: {}", program.string());
+        return;
     }
+    spdlog::info("No Fallout 2 was found for the Play button");
 }
 
 } // namespace geck

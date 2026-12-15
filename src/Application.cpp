@@ -24,6 +24,7 @@
 #include "ui/Settings.h"
 #include "ui/QtDialogs.h"
 #include "ui/core/MainWindow.h"
+#include "ui/assets/BundledSetup.h"
 #include "ui/assets/ModToolsRunner.h"
 #include "ui/core/EditorWidget.h"
 #include "ui/widgets/LoadingWidget.h"
@@ -209,35 +210,39 @@ bool Application::isRunning() const {
 
 namespace {
 
-// Shared between loadDataPaths() (to refuse mounting it) and showStartupSettingsDialog()
-// (to refuse PERSISTING it) - a real, confirmed bug: the dialog's own save used to run
-// unconditionally after dialog.exec(), so whenever this exact placeholder shape was already
-// sitting in memory when the recovery dialog opened, closing that dialog wrote it straight
-// back to disk regardless of what the user did - permanently locking in a bad config that
-// would otherwise have been transient. Every occurrence traced so far shows the SAME frozen
-// mtime from the moment this first got saved, never updating again on its own.
-bool isPlaceholderOnlyDataPaths(const std::vector<std::filesystem::path>& dataPaths) {
-    if (dataPaths.empty()) {
-        return false;
+    // Shared between loadDataPaths() (to refuse mounting it) and showStartupSettingsDialog()
+    // (to refuse PERSISTING it) - a real, confirmed bug: the dialog's own save used to run
+    // unconditionally after dialog.exec(), so whenever this exact placeholder shape was already
+    // sitting in memory when the recovery dialog opened, closing that dialog wrote it straight
+    // back to disk regardless of what the user did - permanently locking in a bad config that
+    // would otherwise have been transient. Every occurrence traced so far shows the SAME frozen
+    // mtime from the moment this first got saved, never updating again on its own.
+    bool isPlaceholderOnlyDataPaths(const std::vector<std::filesystem::path>& dataPaths) {
+        if (dataPaths.empty()) {
+            return false;
+        }
+        const std::string resourcesPrefix = [] {
+            std::string s = Application::getResourcesPath().lexically_normal().string();
+            std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
+            return s;
+        }();
+        const bool allUnderResources = !resourcesPrefix.empty()
+            && std::all_of(dataPaths.begin(), dataPaths.end(), [&resourcesPrefix](const std::filesystem::path& p) {
+                   std::string s = p.lexically_normal().string();
+                   std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
+                   return s.rfind(resourcesPrefix, 0) == 0; // starts_with
+               });
+        return allUnderResources && dataPaths.size() <= 3;
     }
-    const std::string resourcesPrefix = [] {
-        std::string s = Application::getResourcesPath().lexically_normal().string();
-        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
-        return s;
-    }();
-    const bool allUnderResources = !resourcesPrefix.empty()
-        && std::all_of(dataPaths.begin(), dataPaths.end(), [&resourcesPrefix](const std::filesystem::path& p) {
-               std::string s = p.lexically_normal().string();
-               std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
-               return s.rfind(resourcesPrefix, 0) == 0; // starts_with
-           });
-    return allUnderResources && dataPaths.size() <= 3;
-}
 
 } // namespace
 
 void Application::checkDataConfiguration() {
     auto& settings = *_settings;
+    // The full download has every game beside gecko.exe: nothing to ask.
+    if (!_cliDataPathOverride && bundled_setup::apply(settings, std::filesystem::path(QCoreApplication::applicationDirPath().toStdU16String()))) {
+        settings.save();
+    }
     if (!settings.exists()) {
         spdlog::info("First run detected, showing settings dialog");
         showStartupSettingsDialog();

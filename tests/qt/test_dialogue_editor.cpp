@@ -15,6 +15,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 
@@ -56,10 +57,15 @@ elif cmd == "dialogue-head":
         out = {"ok": True, "head": None, "backdrop": None, "head_index": -1, "bg_index": -1}
     else:
         strips = {f: {"png": at("strip.png"), "frames": 2} for f in ("nf1", "gf1", "bf1", "ng", "gn", "nb", "bn", "np", "gp", "bp")}
-        out = {"ok": True, "head": {"index": 57, "name": "rwdgl", "strips": strips, "voices": ["rwdgl1"]},
+        out = {"ok": True, "head": {"index": 57, "name": "rwdgl", "strips": strips, "voices": ["rwdgl1"], "mods_own": True, "gestures": {}},
                "backdrop": None, "head_index": 57, "bg_index": -1}
 elif cmd == "dialogue-voice":
     out = {"ok": True, "wav": at("line.wav"), "seconds": 1.0, "mouths": [[0, 0], [300, 1]]}
+elif cmd == "dialogue-add-voice":
+    if "bad.wav" in sys.argv[sys.argv.index("--sound") + 1]:
+        out = {"ok": False, "error": "The recording is too short."}
+    else:
+        out = {"ok": True, "name": "rwdgl", "stem": "rwdgl2", "speech": "sound/speech/rwdgl/", "seconds": 1.0, "cues": []}
 elif cmd == "dialogue-save":
     shutil.copy(sys.argv[sys.argv.index("--model") + 1], at("model_seen.json"))
     out = {"ok": True, "script": "zztalk", "index": 1700, "line": 1701}
@@ -149,6 +155,22 @@ TEST_CASE("The dialogue editor plays a conversation as the player sees it, edits
     REQUIRE(QTest::qWaitFor([&]() { return voice->findData("rwdgl1") >= 0; }, 60000));
     dialog.restart();
     dialog.setReplyVoice("rwdgl1");
+
+    // a recording of its own for the reply: made the head's line and given to the reply; one that fails changes nothing
+    auto* addVoice = dialog.findChild<QPushButton*>("addVoiceButton");
+    REQUIRE(addVoice != nullptr);
+    REQUIRE(QTest::qWaitFor([&]() { return addVoice->isEnabled(); }, 60000));
+    const QString before = voice->currentData().toString();
+    dialog.addVoice("bad.wav");
+    CHECK(dialog.isAddingVoice());
+    CHECK_FALSE(addVoice->isEnabled());
+    REQUIRE(QTest::qWaitFor([&]() { return !dialog.isAddingVoice(); }, 60000));
+    CHECK(voice->currentData().toString() == before);
+    dialog.addVoice("reply.wav");
+    REQUIRE(QTest::qWaitFor([&]() { return !dialog.isAddingVoice(); }, 60000));
+    CHECK(voice->currentData().toString() == "rwdgl2");
+    CHECK(voice->findData("rwdgl1") >= 0);
+    voice->setCurrentIndex(std::max(0, voice->findData(before)));
 
     // Save: the conversation as it was left, and the script's number for the map
     dialog.save();

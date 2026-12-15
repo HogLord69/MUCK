@@ -174,6 +174,39 @@ def head_file(name: str, f: str) -> bytes | None:
         return None
 
 
+def gestures(frms: dict[str, bytes], out: Path) -> dict:
+    """what a head does while it speaks ({mood: its <NAME><mood>a.frm}, art/head3d_src/scripts/head_gestures.py), each mood's
+    pieces on one picture: {mood: {"png", "size": the whole head's, "pieces": [[x, y, width, height on the picture, and the x,
+    y it goes to on the whole head]]}}"""
+    out.mkdir(parents=True, exist_ok=True)
+    made = {}
+    for mood, data in frms.items():
+        pieces = frm_frames(data)
+        wide = 7 * pieces[0][0]
+        x = y = row = 0
+        places = []
+        for w, h, _ox, _oy, _px in pieces:
+            if x + w > wide:
+                x, y, row = 0, y + row, 0
+            places.append((x, y))
+            x, row = x + w, max(row, h)
+        sheet = Image.new("RGBA", (wide, y + row), (0, 0, 0, 0))
+        for (w, h, _ox, _oy, px), at in zip(pieces, places):
+            sheet.paste(rgba(w, h, px), at)
+        png = out / f"gestures_{mood}.png"
+        sheet.save(png, compress_level=1)
+        made[mood] = {"png": str(png), "size": [pieces[0][0], pieces[0][1]],
+                      "pieces": [[*at, w, h, ox, oy] for (w, h, ox, oy, _px), at in zip(pieces, places)]}
+    return made
+
+
+def read_steps(path: Path) -> list[list[int]]:
+    """a line's .act or .lid: [[milliseconds, what from then on]]"""
+    if not path.is_file():
+        return []
+    return [[int(n) for n in row.split()[:2]] for row in path.read_text(encoding="ascii").splitlines() if len(row.split()) > 1]
+
+
 def head(index: int, out: Path) -> dict:
     """a head's files as strips of frames, each in the head window as the engine draws it (bottom-aligned and
     centred, colour 0 see-through), and the voiced lines the mod has for it"""
@@ -197,7 +230,9 @@ def head(index: int, out: Path) -> dict:
     speech = MOD_SPEECH / name
     voices = sorted(p.stem.lower() for p in speech.glob("*.acm") if (speech / f"{p.stem}.lip").is_file()) \
         if speech.is_dir() else []
-    return {"index": index, "name": name, "strips": strips, "voices": voices}
+    acts = {m: head_file(name, f"{m}a") for m in "ngb"}
+    return {"index": index, "name": name, "strips": strips, "voices": voices, "mods_own": f"{name}nf1.frm" in
+            {p.name.lower() for p in MOD_HEADS.glob("*.frm")}, "gestures": gestures(acts, out) if all(acts.values()) else {}}
 
 
 def backdrop(index: int, out: Path) -> str:
@@ -251,7 +286,8 @@ def voice(head_name: str, stem: str, out: Path) -> dict:
             w.writeframes(raw)
         n *= 2
     import talking_head
-    return {"wav": str(out), "seconds": round(n / rate, 2), "mouths": talking_head.read_lip(lip)}
+    return {"wav": str(out), "seconds": round(n / rate, 2), "mouths": talking_head.read_lip(lip),
+            "act": read_steps(speech / f"{stem}.act"), "lid": read_steps(speech / f"{stem}.lid")}
 
 
 def main() -> int:

@@ -151,6 +151,12 @@ set(GECK_APP_SOURCES
     ui/dialogs/MakeTalkingHeadDialog.cpp
     ui/dialogs/HeadFramingWidget.h
     ui/dialogs/HeadFramingWidget.cpp
+    ui/dialogs/HeadGestures.h
+    ui/dialogs/HeadGestures.cpp
+    ui/dialogs/HeadLookWidget.h
+    ui/dialogs/HeadLookWidget.cpp
+    ui/dialogs/HeadMoveWidget.h
+    ui/dialogs/HeadMoveWidget.cpp
     ui/dialogs/HeadTeethWidget.h
     ui/dialogs/HeadTeethWidget.cpp
     ui/dialogs/HeadFramingDialog.h
@@ -168,6 +174,8 @@ set(GECK_APP_SOURCES
 
     # Mod tools (Tools menu): runs the mod's tools/gecko_assets.py
     ui/assets/ModAssetAction.h
+    ui/assets/BundledSetup.h
+    ui/assets/BundledSetup.cpp
     ui/assets/ModToolsRunner.h
     ui/assets/ModToolsRunner.cpp
 
