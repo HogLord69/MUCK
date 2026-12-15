@@ -3338,9 +3338,12 @@ void MainWindow::showDialogueEditor(std::shared_ptr<MapObject> critter) {
             name = QString::fromStdString(msg->message(pro->header.message_id).text);
         }
     }
-    DialogueEditorDialog dialog(runner.get(), script, name, critter->frm_pid, this);
+    const DialogueEditorDialog::Where where{ critter->pro_pid, QString::fromStdString(map->filename()), critter->position,
+        static_cast<int>(critter->elevation) };
+    DialogueEditorDialog dialog(runner.get(), script, name, critter->frm_pid, this, where);
     dialog.exec();
-    if (dialog.savedIndex() >= 0 && dialog.savedIndex() != current) {
+    // a person the mod gives a script as the game runs needs none on the map
+    if (dialog.savedIndex() >= 0 && dialog.savedIndex() != current && !dialog.isGivenByGame()) {
         _currentEditorWidget->attachScript(critter, static_cast<int>(MapScript::ScriptType::CRITTER),
             static_cast<uint32_t>(dialog.savedIndex()));
         showStatusMessage(QString("The critter has its conversation's script, %1. Save the map; Tools > Apply New Art "

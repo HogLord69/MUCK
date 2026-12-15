@@ -36,6 +36,10 @@ struct ModToolResult;
  * The conversation is the mod's dialogue file for the critter's script (mod/dialog_src/<script>.dlg, tools/dlg.py's
  * format), a new one for a critter with no script; Save writes it (everything else in the file kept as it was),
  * makes the script from it and compiles it, and the critter is given that script on the map.
+ *
+ * A mod can also give its people their scripts as the player arrives, by proto, map and hex, with nothing on the map
+ * to show it (Where says who and where the critter is, and the mod's tools find the script), and can write a
+ * conversation in SSL by hand. Both open here too; one written by hand is for reading, not for changing.
  */
 class DialogueEditorDialog : public QDialog {
     Q_OBJECT
@@ -60,8 +64,16 @@ public:
         bool code = false;
     };
 
+    /// Who the critter is and where it stands, for a script the mod gives it as the game runs.
+    struct Where {
+        quint32 pid = 0;
+        QString map;
+        int tile = -1;
+        int elevation = 0;
+    };
+
     DialogueEditorDialog(ModToolsRunner* runner, const QString& script, const QString& critterName, quint32 fid,
-        QWidget* parent = nullptr);
+        QWidget* parent = nullptr, const Where& where = {});
     ~DialogueEditorDialog() override;
 
     [[nodiscard]] bool isReady() const { return _ready; }
@@ -93,6 +105,10 @@ public:
     /// After Save: the script's number as a map stores it (scripts.lst's line from 0), -1 before.
     [[nodiscard]] int savedIndex() const { return _savedIndex; }
     [[nodiscard]] QString savedScript() const { return _script; }
+    /// The conversation is written by hand: it can be read and played, not changed.
+    [[nodiscard]] bool isReadOnly() const { return _readOnly; }
+    /// The game gives the critter its script: the map needs none.
+    [[nodiscard]] bool isGivenByGame() const { return _byProto; }
 
 private:
     void setupUI();
@@ -123,6 +139,8 @@ private:
     quint32 _fid = 0;
     bool _ready = false;
     bool _new = false;
+    bool _readOnly = false;
+    bool _byProto = false;
     QString _file;
     QString _headExpr = "-1";
     QString _bgExpr = "-1";
