@@ -1,4 +1,5 @@
 
+
 name: Release
 
 on:
@@ -14,8 +15,10 @@ env:
   QT_VERSION: 6.9.3
   SFML_VERSION: 3.0.1
 
+# Give every workflow run its own group. GitHub otherwise replaces an
+# older pending run when another event for the same PR arrives.
 concurrency:
-  group: release-${{ github.event.pull_request.number }}
+  group: release-${{ github.run_id }}-${{ github.run_attempt }}
   cancel-in-progress: false
 
 jobs:
