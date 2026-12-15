@@ -87,7 +87,8 @@ jobs:
           zlib1g-dev \
           libxinerama-dev \
           libxi-dev \
-          ninja-build
+          ninja-build \
+          xvfb
 
     - name: Setup ccache
       uses: hendrikmuhs/ccache-action@d62db5f07c26379fc4b4e0916f098a92573c3b03 # v1.2.23
@@ -134,8 +135,8 @@ jobs:
     - name: Run tests
       run: |
         export LD_LIBRARY_PATH=${{ runner.temp }}/sfml-install/lib:$LD_LIBRARY_PATH
-        ctest --test-dir build --output-on-failure --parallel --timeout 600
-
+        xvfb-run -a ctest --test-dir build --output-on-failure --parallel --timeout 600
+        
   build-macos:
     name: macOS - ${{ matrix.build_type }}
     runs-on: macos-latest
