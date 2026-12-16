@@ -497,8 +497,8 @@ jobs:
             install -m 644 gecko-fallback.png AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png
           fi
 
-          install -m 644 \\
-            AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png \\
+          install -m 644 \
+            AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png \
             AppDir/gecko.png
 
           cat > AppDir/usr/share/applications/gecko.desktop <<'DESKTOP'
