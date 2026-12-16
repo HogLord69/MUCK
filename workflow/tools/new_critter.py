@@ -75,6 +75,8 @@ def base_problem(base: str) -> str | None:
         return f"There is already a critter called {base}."
     if glob.glob(str(ART_DIR / f"{base}*")):
         return f"There are already sprite files called {base}..."
+    if base in port.vanilla_critter_bases():            # its files would lie over the game's own: hmwarr is the tribal
+        return f"{base} is one of Fallout 2's own sprites."
     return None
 
 

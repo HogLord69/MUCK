@@ -525,7 +525,7 @@ std::string FrmSelectorDialog::getGroupingKey(const std::string& frmPath) {
         normalizedPath = normalizedPath.substr(1);
     }
 
-    // Critters group by base name (first 6 chars of the filename)
+    // Critters group by base name (the filename without the animation's two letters)
     if (normalizedPath.find("art/critters/") == 0) {
         size_t lastSlash = normalizedPath.find_last_of('/');
         std::string filename = (lastSlash != std::string::npos) ? normalizedPath.substr(lastSlash + 1) : normalizedPath;
@@ -535,8 +535,8 @@ std::string FrmSelectorDialog::getGroupingKey(const std::string& frmPath) {
             filename = filename.substr(0, dotPos);
         }
 
-        if (filename.length() >= 8) { // 6 char base + 2 char suffix minimum
-            return "Critter: " + filename.substr(0, 6);
+        if (filename.length() > 2) {
+            return "Critter: " + filename.substr(0, filename.length() - 2);
         }
     }
 
