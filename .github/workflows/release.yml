@@ -4,7 +4,7 @@ name: Release
 
 on:
   pull_request:
-    branches: [main]
+    branches: [master]
     types: [closed]
 
 permissions:
@@ -563,10 +563,10 @@ jobs:
       contents: write
 
     steps:
-      - name: Checkout main
+      - name: Checkout master
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: master
           fetch-depth: 0
 
       - name: Download packaged artifacts
@@ -636,7 +636,7 @@ jobs:
             echo "Tag $TAG already exists and is valid; reusing it."
           else
             if ! git merge-base --is-ancestor "$MERGE_SHA" HEAD; then
-              echo "::error::The merged PR commit is not on current main."
+              echo "::error::The merged PR commit is not on current master."
               exit 1
             fi
 
@@ -645,7 +645,7 @@ jobs:
               CMakeLists.txt | head -n 1)
 
             if [ "$CURRENT" != "$BASE_VERSION" ]; then
-              echo "::error::Project version changed on main."
+              echo "::error::Project version changed on master."
               echo "Expected $BASE_VERSION but found $CURRENT."
               echo "Another release may have been published while this build was running."
               exit 1
@@ -679,7 +679,7 @@ jobs:
 
             # Push the version bump and its tag together. If either push is rejected,
             # neither ref is updated, so a retry cannot leave a half-published version.
-            git push --atomic origin HEAD:main "refs/tags/$TAG"
+            git push --atomic origin HEAD:master "refs/tags/$TAG"
           fi
 
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
