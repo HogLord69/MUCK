@@ -3,6 +3,7 @@
 new_critter.py - put a critter built from a 3D model (art/critter_maker_src, the Hog rigging) into the mod.
 
     python tools/new_critter.py FRM_DIR BASE "Name" --sex m|f [--desc TEXT] [--source TEXT] [--dry-run]
+    python tools/new_critter.py --repair [MAP ...] [--dry-run]
 
 FRM_DIR holds <BASE><code>.FRM (and .FR0..FR5), as build_critter.sh writes them. What is written:
   mod/data/art/critters/<base><code>.frm     lower case, as every mod critter's
@@ -14,6 +15,9 @@ FRM_DIR holds <BASE><code>.FRM (and .FR0..FR5), as build_critter.sh writes them.
   mod/assets.csv                             a row for the model it was made from
 Refuses a BASE that is taken (in the art list or as files) or longer than six letters. Then gen_ids.py and
 deploy.py (gecko's Tools > Apply New Art runs them) put it in the game and in gecko's critter list.
+
+--repair gives critters made before M.U.C.K. 2026-12-15c their own art number (it came out one too high), in the
+mod and on its maps, and on any other MAP given. deploy.py does the same by itself when there is one.
 """
 from __future__ import annotations
 
@@ -31,7 +35,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import port  # noqa: E402
-from foclib import GameIndex  # noqa: E402
+from foclib import TYPE_NAME, GameIndex, MapFile, parse_pro  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 CRIT_DIR = ROOT / "mod" / "data" / "proto" / "critters"
@@ -148,7 +152,159 @@ def install(frm_dir: Path, base: str, name: str, sex: str, desc: str, source: st
     return result
 
 
+# ------------------------------------------------------------------------------ critters made before the fix
+
+# Until M.U.C.K. 2026-12-15c the art number came out one too high (ART_START lacked its -1), so a critter drew the
+# next one in the list, and the newest nothing. The number is in three places: the critter's proto, its row in
+# mod/assets.csv, and every critter already standing on a map, since a map file keeps each one's own art.
+MADE_NOTE = "a 3D model made into a critter on the Hog rigging"
+BACKUPS = ROOT / "_safety_backups" / "critter_numbers"
+MAPS = ROOT / "mod" / "data" / "maps"
+
+
+def made_critters() -> list[dict]:
+    """Every critter Make Critter has put in, in the art list's order: the art number written down for it, its right
+    one, and its proto with the number that has now (None for one whose proto is gone or has been given other art)."""
+    if not ASSETS.is_file():
+        return []
+    slots = [e.split(",")[0].strip().lower() for e in art_entries()]
+    made = []
+    with open(ASSETS, newline="", encoding="utf-8", errors="replace") as f:
+        for row in csv.reader(f):
+            if len(row) < 8 or row[1] != "model" or MADE_NOTE not in row[7] or not row[6].strip().isdigit():
+                continue
+            m = re.fullmatch(r"mod/data/art/critters/(\w+)\*\.frm", row[5].replace("\\", "/"))
+            if m and m[1].lower() in slots:
+                made.append({"base": m[1].lower(), "name": row[7].split(f": {MADE_NOTE}")[0],
+                             "written": int(row[6]), "right": ART_START + slots.index(m[1].lower())})
+    made.sort(key=lambda c: c["right"])
+
+    protos = {}                                          # number -> [message number, art number]
+    for i, fn in enumerate(port.registry_slots(REG)[1]):
+        p = CRIT_DIR / fn
+        if fn and p.is_file():
+            _pid, msg, fid = struct.unpack(">3i", p.read_bytes()[:12])
+            protos[PROTO_START + i] = [msg, fid & 0xFFF]
+    names = port.registry_entries(NAMES)
+    for c in made:
+        msg = port.msg_id_for_index(names.index(c["name"])) if c["name"] in names else None
+        c["named"] = [n for n, (m, _art) in protos.items() if m == msg]
+    claimed = {n for c in made for n in c["named"]}
+    for c in made:
+        # One renamed since (Name and Examine Text) has another message number. Protos are only ever added at the
+        # end, so of those with its number the lowest is its own and a later one belongs to the next critter.
+        pool = c["named"] or [n for n in protos if n not in claimed]
+        own = [n for n in pool if protos[n][1] == c["right"]] or \
+              [n for n in pool if protos[n][1] == c["right"] + 1 and c["written"] == c["right"] + 1]
+        c["proto"] = min(own) if own else None
+        c["art"] = protos[c["proto"]][1] if own else None
+        if own:
+            claimed.add(c["proto"])
+            protos[c["proto"]][1] = c["right"]           # as it will be, for the critters after it
+    return made
+
+
+def wrong_numbers() -> list[dict]:
+    """The critters an earlier build gave the next critter's art number, and nobody has put right yet."""
+    return [c for c in made_critters() if c["written"] == c["right"] + 1]
+
+
+def repair(base_dir: Path | None = None, maps: list[Path] = (), every_map: bool = False, dry_run: bool = False,
+           say=print) -> dict:
+    """Give each of them its own number: in its proto, on the mod's maps (and any given), and in assets.csv.
+    deploy.py runs this, so Tools > Apply New Art does. Does nothing at all when every number is right, unless
+    every_map: then the maps are read for critters of any Make Critter proto that still draw the next one's art.
+    Every file is copied to _safety_backups/critter_numbers first."""
+    out = {"critters": 0, "on_maps": 0, "unread": []}
+    made = made_critters()
+    wrong = [c for c in made if c["written"] == c["right"] + 1]
+    look_for = {(1 << 24) | c["proto"]: c for c in (made if every_map else wrong) if c["proto"] is not None}
+    if not wrong and not (every_map and look_for):
+        return out
+    backup = BACKUPS / datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
+
+    def write(path: Path, data: bytes, kept_as: str) -> None:
+        if dry_run:
+            return
+        kept = backup / kept_as
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_bytes(path.read_bytes())
+        was = path.stat()
+        path.write_bytes(data)
+        # Two seconds later than it was, not now: deploy.py takes the newer of a map's two copies for the one with
+        # the latest edits, and both are changed here.
+        os.utime(path, ns=(was.st_atime_ns, was.st_mtime_ns + 2_000_000_000))
+
+    if wrong:
+        say("Critters made with an earlier build, which drew the next critter's sprite:")
+    # the maps first and assets.csv last: stopped half way, the next run finds what is left
+    gi = GameIndex(base_dir, pristine=False)
+    folders = [("mod_maps", MAPS), ("deployed_maps", gi.base / "mods" / "foc" / "maps")]
+    files = [(f"{tag}/{p.name}", p) for tag, d in folders if d.is_dir()
+             for p in sorted(d.iterdir()) if p.suffix.lower() == ".map"]
+    seen = {p.resolve() for _, p in files}
+    files += [(f"other_maps/{i}/{p.name}", p) for i, p in enumerate(map(Path, maps)) if p.resolve() not in seen]
+
+    def proto_of(pid: int):
+        """The game's, or the mod's own file for one made since the last deploy."""
+        have = gi.proto(pid)
+        own = ROOT / "mod" / "data" / "proto" / TYPE_NAME.get(pid >> 24, "") / f"{pid & 0xFFFFFF:08d}.pro"
+        return have if have is not None or not own.is_file() else parse_pro(own.read_bytes())
+
+    changed = {}
+    for kept_as, path in files:
+        try:
+            raw = bytearray(path.read_bytes())
+            if not any(struct.pack(">I", pid) in raw for pid in look_for):
+                continue
+            objects = MapFile.parse(bytes(raw), proto_of).objects
+        except (OSError, ValueError, struct.error, IndexError) as e:
+            out["unread"].append(str(path))
+            say(f"  {path}: could not be read ({e}), so nothing on it was changed")
+            continue
+        n = 0
+        for o in objects:
+            c = look_for.get(o.pid)
+            if c and (o.fid >> 24) & 0xF == 1 and (o.fid & 0xFFF) == c["right"] + 1:
+                struct.pack_into(">I", raw, o.fid_offset, (o.fid & ~0xFFF & 0xFFFFFFFF) | c["right"])
+                n += 1
+        if n:
+            write(path, bytes(raw), kept_as)
+            changed[path.name.upper()] = max(n, changed.get(path.name.upper(), 0))
+    out["on_maps"] = sum(changed.values())
+    for c in wrong:
+        if c["proto"] is None:
+            say(f"  {c['name']} ({c['base']}): its proto is gone or has other art now; left alone")
+        elif c["art"] != c["right"]:
+            p = CRIT_DIR / f"{c['proto']:08d}.pro"
+            buf = bytearray(p.read_bytes())
+            fid = struct.unpack_from(">I", buf, 8)[0]
+            struct.pack_into(">I", buf, 8, (fid & ~0xFFF & 0xFFFFFFFF) | c["right"])
+            write(p, bytes(buf), f"protos/{p.name}")
+            out["critters"] += 1
+            say(f"  {c['name']} ({c['base']}): art {c['art']} -> {c['right']}, its own")
+        else:
+            say(f"  {c['name']} ({c['base']}): its proto has its own number already")
+    for name, n in sorted(changed.items()):
+        say(f"  {name}: {n} critter(s) standing on it")
+    if wrong and not out["unread"]:
+        text = ASSETS.read_bytes()
+        for c in wrong:
+            row = f"mod/data/art/critters/{c['base']}*.frm,".encode()
+            text = text.replace(row + str(c["written"]).encode() + b",", row + str(c["right"]).encode() + b",")
+        write(ASSETS, text, "assets.csv")
+    if not dry_run and backup.is_dir():
+        say(f"  as they were: {backup}")
+    return out
+
+
 def main() -> int:
+    if "--repair" in sys.argv[1:]:
+        rest = [a for a in sys.argv[1:] if a != "--repair"]
+        done = repair(maps=[Path(a) for a in rest if a != "--dry-run"], every_map=True, dry_run="--dry-run" in rest)
+        print(f"{done['critters']} critter(s) given their own number, {done['on_maps']} on maps"
+              + (" (dry run: nothing written)" if "--dry-run" in rest else ""))
+        return 1 if done["unread"] else 0
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("frm_dir", type=Path)
     ap.add_argument("base")

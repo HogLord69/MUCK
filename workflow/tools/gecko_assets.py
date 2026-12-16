@@ -313,6 +313,19 @@ def add_pending(entry: dict) -> None:
     PENDING.write_text(json.dumps(items, indent=1), encoding="utf-8")
 
 
+def waiting() -> list[dict]:
+    """What Apply New Art has to do: what was made since the last one, and the critters an earlier build gave the
+    next critter's art number, which its deploy puts right (new_critter.repair)."""
+    items = read_pending()
+    try:
+        import new_critter as nc
+        items += [{"pid": f"critter {c['base']}", "name": c["name"],
+                   "what": "drew the next critter's sprite: gets its own"} for c in nc.wrong_numbers()]
+    except Exception:                                  # noqa: BLE001 - a list that can't be read is validate's to tell
+        pass
+    return items
+
+
 # ------------------------------------------------------------------------------ picture -> piece
 
 def make_piece(args, gi: GameIndex, pal) -> dict:
@@ -472,7 +485,7 @@ def cmd_info(_args) -> dict:
         "base_ready": missing_working_copy() is None,
         "games_running": games_running(),
         "browse_session": BROWSE_MARKER.exists(),
-        "pending": len(read_pending()),
+        "pending": len(waiting()),
         "kinds": {k: v["label"] for k, v in KINDS.items()},
         "colours": list(COLOUR_REFS),
     }
@@ -595,7 +608,7 @@ def cmd_text(args) -> dict:
 
 
 def cmd_pending(_args) -> dict:
-    return {"items": read_pending()}
+    return {"items": waiting()}
 
 
 def cmd_own_pieces(_args) -> dict:
@@ -2064,7 +2077,7 @@ def cmd_apply(args) -> int:
     say = Tee(APPLY_LOG)
     say("Apply New Art")
     say("=" * 44)
-    pending = read_pending()
+    pending = waiting()
     if pending:
         say("Waiting to go in:")
         for p in pending:
