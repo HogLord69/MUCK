@@ -55,6 +55,7 @@ namespace {
 
 } // namespace
 
+// Keep the default constructor call simple, and pass Where only when needed.
 DialogueEditorDialog::DialogueEditorDialog(ModToolsRunner* runner, const QString& script,
     const QString& critterName, quint32 fid, QWidget* parent)
     : DialogueEditorDialog(runner, script, critterName, fid, parent, Where{}) {
