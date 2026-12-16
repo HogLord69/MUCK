@@ -447,8 +447,7 @@ jobs:
           # linuxdeploy requires an Icon= entry and a matching icon file.
           # Prefer the project's icon; generate a small fallback if it is absent.
           if [ -f "resources/gecko-icon.png" ]; then
-            install -m 644 resources/gecko-icon.png \\
-              AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png
+            install -m 644 resources/gecko-icon.png AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png
           else
             python3 - <<'PY'
           import struct
@@ -495,8 +494,7 @@ jobs:
           with open("gecko-fallback.png", "wb") as icon:
               icon.write(png)
           PY
-            install -m 644 gecko-fallback.png \\
-              AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png
+            install -m 644 gecko-fallback.png AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png
           fi
 
           install -m 644 \\
