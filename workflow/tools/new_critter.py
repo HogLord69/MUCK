@@ -50,7 +50,8 @@ def registry(path: Path) -> list[str]:
 ART_DIR = ROOT / "mod" / "data" / "art" / "critters"
 ART_REG = port.IDS / "art_critters.txt"
 ASSETS = ROOT / "mod" / "assets.csv"
-ART_START = port.FOC_START["art_critters"]
+# The engine counts the art list from 0 and FOC_START is a line number, counted from 1: hence the -1 (port.py cmd_art).
+ART_START = port.FOC_START["art_critters"] - 1
 PROTO_START = port.FOC_START["proto_critters"]
 
 
