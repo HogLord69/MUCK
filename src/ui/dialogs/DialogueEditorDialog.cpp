@@ -55,6 +55,11 @@ namespace {
 
 } // namespace
 
+DialogueEditorDialog::DialogueEditorDialog(ModToolsRunner* runner, const QString& script,
+    const QString& critterName, quint32 fid, QWidget* parent)
+    : DialogueEditorDialog(runner, script, critterName, fid, parent, Where{}) {
+}
+
 DialogueEditorDialog::DialogueEditorDialog(ModToolsRunner* runner, const QString& script, const QString& critterName,
     quint32 fid, QWidget* parent, const Where& where)
     : QDialog(parent)
