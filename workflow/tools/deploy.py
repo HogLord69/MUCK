@@ -279,6 +279,11 @@ def main() -> int:
     if args.clean:
         return clean(data, args.dry_run, args.verbose)
 
+    # A critter made before M.U.C.K. 2026-12-15c has the next critter's art number: it gets its own here, on the
+    # maps too, after their latest edits have come back and before anything goes out.
+    import new_critter
+    new_critter.repair(gi.base, dry_run=args.dry_run)
+
     # A stale deploy must not survive a rename: clear the old set first.
     old = read_manifest(data)
     if old and not args.dry_run:
