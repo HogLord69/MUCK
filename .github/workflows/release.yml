@@ -444,25 +444,74 @@ jobs:
 
           cp "$RUNNER_TEMP"/sfml-install/lib/libsfml*.so* AppDir/usr/lib/
 
-          ICON_ENTRY=""
+          # linuxdeploy requires an Icon= entry and a matching icon file.
+          # Prefer the project's icon; generate a small fallback if it is absent.
           if [ -f "resources/gecko-icon.png" ]; then
             install -m 644 resources/gecko-icon.png \\
               AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png
-            install -m 644 resources/gecko-icon.png AppDir/gecko.png
-            ICON_ENTRY="Icon=gecko"
+          else
+            python3 - <<'PY'
+          import struct
+          import zlib
+
+          size = 256
+          pixels = bytearray()
+          glyph = [
+              "01110",
+              "11000",
+              "10000",
+              "10111",
+              "10001",
+              "11001",
+              "01110",
+          ]
+          scale = 24
+          left = (size - 5 * scale) // 2
+          top = (size - 7 * scale) // 2
+
+          for y in range(size):
+              row = bytearray([0])
+              for x in range(size):
+                  color = (31, 43, 59, 255)
+                  gx = (x - left) // scale
+                  gy = (y - top) // scale
+                  if 0 <= gx < 5 and 0 <= gy < 7 and glyph[gy][gx] == "1":
+                      color = (232, 190, 92, 255)
+                  row.extend(color)
+              pixels.extend(row)
+
+          def chunk(kind, data):
+              body = kind + data
+              return (struct.pack(">I", len(data)) + body
+                      + struct.pack(">I", zlib.crc32(body) & 0xffffffff))
+
+          png = (
+              b"\x89PNG\r\n\x1a\n"
+              + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
+              + chunk(b"IDAT", zlib.compress(bytes(pixels), 9))
+              + chunk(b"IEND", b"")
+          )
+
+          with open("gecko-fallback.png", "wb") as icon:
+              icon.write(png)
+          PY
+            install -m 644 gecko-fallback.png \\
+              AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png
           fi
 
-          {
-            echo "[Desktop Entry]"
-            echo "Type=Application"
-            echo "Name=GECK Mapper"
-            echo "Comment=Fallout 2 Map Editor"
-            echo "Exec=gecko"
-            if [ -n "$ICON_ENTRY" ]; then
-              echo "$ICON_ENTRY"
-            fi
-            echo "Categories=Graphics;Development;"
-          } > AppDir/usr/share/applications/gecko.desktop
+          install -m 644 \\
+            AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png \\
+            AppDir/gecko.png
+
+          cat > AppDir/usr/share/applications/gecko.desktop <<'DESKTOP'
+          [Desktop Entry]
+          Type=Application
+          Name=GECK Mapper
+          Comment=Fallout 2 Map Editor
+          Exec=gecko
+          Icon=gecko
+          Categories=Graphics;Development;
+          DESKTOP
 
           cat > AppDir/AppRun <<'APPRUN'
           #!/bin/bash
