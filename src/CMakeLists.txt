@@ -298,6 +298,8 @@ if(WIN32)
     add_executable(${PROJECT_NAME} WIN32 main.cpp)
     # Add Windows resource file for icon
     target_sources(${PROJECT_NAME} PRIVATE ${CMAKE_SOURCE_DIR}/resources/gecko.rc)
+    # The build does not look inside gecko.rc for the icon it names: without this a new gecko.ico never reaches gecko.exe.
+    set_source_files_properties(${CMAKE_SOURCE_DIR}/resources/gecko.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/resources/gecko.ico)
 elseif(APPLE)
     # Add icon to bundle
     set(MACOSX_BUNDLE_ICON_FILE gecko.icns)

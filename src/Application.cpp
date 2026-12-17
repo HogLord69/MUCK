@@ -68,8 +68,15 @@ Application::Application(int argc, char** argv)
         spdlog::warn("Could not open the log file: {}", e.what());
     }
 
-    std::filesystem::path iconPath = getResourcesPath() / "icon.png";
-    QIcon appIcon(QString::fromStdString(iconPath.string()));
+    // gecko.ico has the icon drawn for each size the title bar and taskbar ask for (the head alone below 48
+    // pixels); icon.png, where it is, the large one. The release ships only gecko.ico.
+    QIcon appIcon;
+    for (const char* name : { "gecko.ico", "icon.png" }) {
+        const std::filesystem::path iconPath = getResourcesPath() / name;
+        if (std::filesystem::exists(iconPath)) {
+            appIcon.addFile(QString::fromStdString(iconPath.string()));
+        }
+    }
     _qtApp->setWindowIcon(appIcon);
 
     const std::string finalMapPath = processCommandLineArgs();
