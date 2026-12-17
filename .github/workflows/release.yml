@@ -194,6 +194,14 @@ jobs:
               -DSFML_BUILD_AUDIO=OFF \
               -DSFML_BUILD_NETWORK=OFF \
               -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sfml-install"
+          elif [ "${{ matrix.platform }}" = "macos" ]; then
+            cmake -B build \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" \
+              -DBUILD_SHARED_LIBS=ON \
+              -DSFML_BUILD_AUDIO=OFF \
+              -DSFML_BUILD_NETWORK=OFF \
+              -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sfml-install"
           else
             cmake -B build \
               -DCMAKE_BUILD_TYPE=Release \
@@ -225,6 +233,7 @@ jobs:
         run: |
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" \
             -DGECK_BUILD_TESTS=OFF \
             -DGECK_USE_SYSTEM_LIBS=ON \
             -DGECK_ENABLE_SCRIPTING=ON \
@@ -372,6 +381,17 @@ jobs:
             "$DIST_DIR/$APP_DIR/Contents/Frameworks/" || true
 
           "$QT_ROOT_DIR/bin/macdeployqt" "$DIST_DIR/$APP_DIR" -verbose=2
+
+          echo "Checking macOS app for universal architecture support..."
+
+          while IFS= read -r -d '' BINARY; do
+            if file "$BINARY" | grep -q "Mach-O"; then
+              echo "Checking: $BINARY"
+              lipo -verify_arch x86_64 arm64 "$BINARY"
+            fi
+          done < <(find "$DIST_DIR/$APP_DIR" -type f -print0)
+
+          echo "Universal architecture check passed."
 
           if command -v create-dmg >/dev/null 2>&1; then
             if [ -f "resources/gecko-icon.png" ]; then
