@@ -49,6 +49,13 @@ namespace {
                });
     }
 
+    // A critters.lst entry is the sprite's name and the engine's own fields ("hmwarr,11,1"). The engine reads the name
+    // up to the first of these characters, whatever its length (art.cc, artReadList), and so does this: Fallout's own
+    // are all six letters, a mod's need not be.
+    std::string critterBaseName(std::string_view entry) {
+        return std::string(entry.substr(0, entry.find_first_of(" ,;\t\r\n")));
+    }
+
 } // namespace
 
 bool hasFrmExtension(std::string_view filename) {
@@ -111,9 +118,9 @@ std::string FrmResolver::resolve(uint32_t fid) {
             + " <= frmID: " + std::to_string(baseId) + ", frmType: " + std::to_string(static_cast<unsigned>(type)));
     }
 
-    std::string frmName = lst->list().at(baseId);
+    const std::string& frmName = lst->list().at(baseId);
     if (type == Frm::FRM_TYPE::CRITTER) {
-        return std::string(typeDescription.prefixPath) + frmName.substr(0, 6) + Frm::STANDING_ANIMATION_SUFFIX;
+        return std::string(typeDescription.prefixPath) + critterBaseName(frmName) + Frm::STANDING_ANIMATION_SUFFIX;
     }
 
     return std::string(typeDescription.prefixPath) + frmName;
@@ -152,9 +159,7 @@ std::optional<uint32_t> FrmResolver::resolveFid(const std::string& artPath) {
         const auto& entries = lst->list();
         for (size_t i = 0; i < entries.size(); ++i) {
             if (type == Frm::FRM_TYPE::CRITTER) {
-                const auto commaPos = entries[i].find(',');
-                const std::string baseName = trimmed(
-                    commaPos != std::string::npos ? std::string_view(entries[i]).substr(0, commaPos) : std::string_view(entries[i]));
+                const std::string baseName = critterBaseName(entries[i]);
                 if (!baseName.empty() && CritterFrmResolver::matchesCritterBase(baseName, filename)) {
                     const uint32_t fid = CritterFrmResolver::deriveCritterFrmPid(baseName, filename, static_cast<uint32_t>(i));
                     if (fid != 0) {

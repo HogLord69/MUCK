@@ -1835,7 +1835,7 @@ def cmd_critter_name(args) -> dict:
     if not base:
         word = re.sub(r"[^a-z0-9]", "", args.name.lower()) or "crit"
         prefix = {"man": "hm", "woman": "hf", "power": "hp", "mutant": "ma"}.get(args.kind or "", "")
-        stem = (prefix or ("hf" if args.sex == "f" else "hm")) + word[:4]
+        stem = (prefix or ("hf" if args.sex == "f" else "hm")) + (word * 4)[:4]     # six letters, as Fallout's own: bob, hmbobb
         base = stem
         n = 1
         while nc.base_problem(base) and n < 100:
