@@ -480,7 +480,7 @@ void DialogueEditorDialog::showNode(const QString& name) {
     }
     refreshScreen();
     refreshPanel();
-    if (n && !n->voice.isEmpty() && _voices.contains(n->voice)) {
+    if (n && headSays(n->voice)) {
         playVoice();
     }
 }
@@ -525,12 +525,13 @@ void DialogueEditorDialog::refreshPanel() {
         _voiceCombo->addItem(v, v);
     }
     if (n && !n->voice.isEmpty() && !_voices.contains(n->voice)) {
-        _voiceCombo->addItem(n->voice + " (the head has no such line)", n->voice);
+        _voiceCombo->addItem(headSays(n->voice) ? QString(n->voice).replace("+", ", then ") : n->voice + " (the head has no such line)",
+            n->voice);
     }
     _voiceCombo->setCurrentIndex(std::max(0, _voiceCombo->findData(n ? n->voice : QString())));
     _voiceCombo->setEnabled(!_headName.isEmpty() && !_readOnly);
     _sizeHeadButton->setEnabled(!_headName.isEmpty()); // the head's own files, not the conversation
-    _playButton->setEnabled(n && !n->voice.isEmpty() && _voices.contains(n->voice));
+    _playButton->setEnabled(n && headSays(n->voice));
     _addVoiceButton->setEnabled(n && n->hasSay && _modsOwnHead && !_readOnly && !_addingVoice);
     _removeReplyButton->setEnabled(n && _current != "start" && !_readOnly);
     QStringList notes;
@@ -680,6 +681,11 @@ void DialogueEditorDialog::tick() {
             _queue << QPair<QString, int>{ QString(_mood) + "f1", 0 };
         }
     }
+}
+
+bool DialogueEditorDialog::headSays(const QString& voice) const {
+    const QStringList lines = voice.split('+', Qt::SkipEmptyParts);
+    return !lines.isEmpty() && std::all_of(lines.begin(), lines.end(), [this](const QString& line) { return _voices.contains(line); });
 }
 
 void DialogueEditorDialog::playVoice() {

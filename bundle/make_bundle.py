@@ -109,7 +109,7 @@ def game_files(rel: Path, is_dir: bool) -> bool:
 
 
 def stage() -> int:
-    release = sorted(p for p in RELEASES.glob("muck_release_*") if (p / "MUCK" / "gecko.exe").is_file())[-1] / "MUCK"
+    release = sorted(p for p in RELEASES.glob("muck_release_*") if (p / "MUCK" / "MUCK.exe").is_file())[-1] / "MUCK"
     say(f"gecko, stamps, workflow, Python: {release}")
     # everything but the games and the working copy comes fresh from the release, so nothing of an
     # older build stays behind
@@ -149,7 +149,7 @@ def stage() -> int:
         n = copy_tree(Path(src), STAGE / "games" / folder, game_files)
         games[key] = f"../games/{folder}"
         say(f"  {folder}: {n / 2**30:.2f} GiB from {src}")
-    cfg = {"bundle": True, "fallout2": "base", "base": "base", "gecko": "../gecko.exe", "games": games}
+    cfg = {"bundle": True, "fallout2": "base", "base": "base", "gecko": "../MUCK.exe", "games": games}
     (STAGE / "workflow" / "config.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     say("workflow\\config.json: every game set up, relative to workflow\\")
     if UNREADABLE:
@@ -364,7 +364,7 @@ def assets() -> int:
                     put(p, arc, p.suffix.lower() in (".dat", ".frm", ".png", ".zip"))
             if folder == "workflow/base":                     # what is beside the program, for M.U.C.K. to set itself up by
                 games = {key: f"../games/{name}" for key, (name, _src) in GAMES.items()}
-                cfg = {"bundle": True, "fallout2": "base", "base": "base", "gecko": "../gecko.exe", "games": games}
+                cfg = {"bundle": True, "fallout2": "base", "base": "base", "gecko": "../MUCK.exe", "games": games}
                 info = zipfile.ZipInfo("MUCK/workflow/config.full.json", (2026, 1, 1, 0, 0, 0))
                 info.compress_type, info.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
                 z.writestr(info, json.dumps(cfg, indent=2) + "\n")

@@ -218,10 +218,10 @@ jobs:
         New-Item -ItemType Directory -Force -Path "dist"
         
         # Copy main executable
-        Copy-Item "build/src/Release/gecko.exe" "dist/"
+        Copy-Item "build/src/Release/MUCK.exe" "dist/"
         
         # Use windeployqt to gather Qt dependencies
-        & "C:/vcpkg/installed/x64-windows/tools/Qt6/bin/windeployqt.exe" "dist/gecko.exe"
+        & "C:/vcpkg/installed/x64-windows/tools/Qt6/bin/windeployqt.exe" "dist/MUCK.exe"
         
         # Copy SFML and other DLLs from vcpkg
         $vcpkgBin = "C:/vcpkg/installed/x64-windows/bin"

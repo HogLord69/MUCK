@@ -116,9 +116,9 @@ void SettingsDialog::setupModToolsTab() {
     auto* intro = new QLabel(
         "The Tools menu (Add Scenery from Picture, Apply New Art, and the copy and name entries on the "
         "map's right-click menu) runs your mod's own tools: tools/gecko_assets.py in the mod folder, "
-        "with Python. Left empty, gecko uses the map workflow folder beside gecko.exe, or else the nearest "
-        "folder above gecko.exe that has them, and the Python that comes with gecko (the python folder "
-        "beside gecko.exe), or else python from PATH.\n\n"
+        "with Python. Left empty, gecko uses the map workflow folder beside MUCK.exe, or else the nearest "
+        "folder above MUCK.exe that has them, and the Python that comes with gecko (the python folder "
+        "beside MUCK.exe), or else python from PATH.\n\n"
         "This is not a data path: the mod folder is your project, not game data. Data paths stay on the "
         "General tab. What Apply New Art deploys (base\\mods\\foc in the mod folder) needs no data path: "
         "M.U.C.K. puts it on top of the game by itself. Once the tools have made their working copy of "
@@ -193,7 +193,7 @@ void SettingsDialog::checkModTools() {
                                                        : std::filesystem::path(typed.toStdU16String());
     if (!ModToolsRunner::isModToolsRoot(root)) {
         _modToolsStatus->setStyleSheet(ui::theme::styles::statusError());
-        _modToolsStatus->setText(typed.isEmpty() ? QString("No mod folder found above gecko.exe: choose one.")
+        _modToolsStatus->setText(typed.isEmpty() ? QString("No mod folder found above MUCK.exe: choose one.")
                                                  : QString("No tools/gecko_assets.py in that folder."));
         return;
     }

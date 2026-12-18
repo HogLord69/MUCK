@@ -19,8 +19,13 @@ $ErrorActionPreference = 'Stop'
 
 $info = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'launch.json') -Raw | ConvertFrom-Json
 $geckoExe = $info.gecko
+if ($geckoExe -and -not (Test-Path -LiteralPath $geckoExe)) {
+    # a launcher written when the program was gecko.exe, before 2026-12-17
+    $renamed = Join-Path (Split-Path -Parent $geckoExe) 'MUCK.exe'
+    if (Test-Path -LiteralPath $renamed) { $geckoExe = $renamed }
+}
 if (-not $geckoExe -or -not (Test-Path -LiteralPath $geckoExe)) {
-    throw "gecko.exe not found ('$geckoExe'). Put its path in workflow\config.json (""gecko"") or run: python setup.py"
+    throw "MUCK.exe not found ('$geckoExe'). Put its path in workflow\config.json (""gecko"") or run: python setup.py"
 }
 
 $settingsDir = if ($env:GECKO_SETTINGS_DIR) { $env:GECKO_SETTINGS_DIR } else { Join-Path $env:LOCALAPPDATA 'gecko\gecko' }
@@ -31,7 +36,7 @@ New-Item -ItemType Directory -Force -Path $settingsDir | Out-Null
 # REFUSE rather than kill. Only one gecko session - browsing or editing - can exist at a
 # time, because there is only one settings.json. Opening a second raced the first for the
 # file and left settings.json pointed at the wrong game with no backup to restore from.
-$existing = Get-Process gecko -ErrorAction SilentlyContinue
+$existing = Get-Process MUCK, gecko -ErrorAction SilentlyContinue
 if ($existing) {
     Write-Host ""
     Write-Host "gecko is already running (PID $($existing.Id -join ', '))." -ForegroundColor Red
@@ -98,7 +103,7 @@ if (Test-Path -LiteralPath $backupPath) {
 # nothing was saved; a failure here never blocks the restore above.
 if ($Source) {
     $tools = Split-Path $PSScriptRoot -Parent
-    # The Python that comes with gecko (python\ beside gecko.exe in the release zip), else python from PATH
+    # The Python that comes with gecko (python\ beside MUCK.exe in the release zip), else python from PATH
     $py = $null
     $bundled = Join-Path (Split-Path $geckoExe -Parent) 'python\python.exe'
     if (Test-Path -LiteralPath $bundled) {

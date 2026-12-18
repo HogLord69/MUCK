@@ -8,7 +8,7 @@ class Settings;
 
 /**
  * The full download sets itself up: M.U.C.K. with every game's assets in one folder, the map workflow and its working copy
- * of Fallout 2 beside gecko.exe. The first time gecko is opened from such a folder (and again after the folder was moved, or
+ * of Fallout 2 beside MUCK.exe. The first time gecko is opened from such a folder (and again after the folder was moved, or
  * another one was opened) its settings are pointed at what is in it, so nobody is asked for a game.
  *
  * Such a folder says so itself: its assets bring workflow/config.full.json, which names the games beside it, and join() puts
@@ -21,11 +21,11 @@ namespace bundled_setup {
     /// themselves stays as they set it. True when the config was written.
     bool joinConfig(const std::filesystem::path& workflow);
 
-    /// The map workflow of the full download gecko.exe in @p applicationDir belongs to; empty when it is not one, or its
+    /// The map workflow of the full download MUCK.exe in @p applicationDir belongs to; empty when it is not one, or its
     /// Fallout 2 assets have not been unpacked.
     [[nodiscard]] std::filesystem::path workflowFolder(const std::filesystem::path& applicationDir);
 
-    /// Point @p settings at the full download gecko.exe is in, unless it is already, or the user has changed them since.
+    /// Point @p settings at the full download MUCK.exe is in, unless it is already, or the user has changed them since.
     /// True when they were changed (the caller saves them).
     bool apply(Settings& settings, const std::filesystem::path& applicationDir);
 

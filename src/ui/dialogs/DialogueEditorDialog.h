@@ -130,6 +130,8 @@ private:
     void editOption(int index);
     void optionMenu(int shown, const QPoint& global);
     void removeReply();
+    /// The head has every recording a voice names: one line, or several joined by "+" that the game plays one after another.
+    [[nodiscard]] bool headSays(const QString& voice) const;
     void playVoice();
     void chooseVoice();
     void react(const QString& mood);

@@ -260,7 +260,7 @@ def voice(head_name: str, stem: str, out: Path) -> dict:
     """a voiced line as the game has it: its .acm decoded (tools/acm_to_wav.py, the engine's own decoder) and its
     .lip read as the mouth's frame at each moment"""
     import acm_to_wav
-    # Make Talking Head's scripts, for its .lip reader: this project's, or the critter kit's beside gecko.exe
+    # Make Talking Head's scripts, for its .lip reader: this project's, or the critter kit's beside MUCK.exe
     for spot in (ROOT / "art" / "head3d_src" / "scripts", ROOT.parent / "critter_kit" / "art" / "head3d_src" / "scripts"):
         if (spot / "talking_head.py").is_file():
             sys.path.insert(0, str(spot))

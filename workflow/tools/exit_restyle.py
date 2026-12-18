@@ -363,7 +363,7 @@ def main() -> int:
     ap.add_argument("--preview", metavar="DIR")
     args = ap.parse_args()
     running = subprocess.run(["tasklist"], capture_output=True, text=True).stdout.lower()
-    if not args.preview and ("gecko" in running or "fallout2" in running):
+    if not args.preview and ("gecko" in running or "muck.exe" in running or "fallout2" in running):
         sys.exit("close gecko and the game first")
     gi = GameIndex(pristine=False)
     names = args.maps or sorted(p.name for p in AUTH.iterdir() if p.suffix.lower() == ".map" and (DEPL / p.name).exists())
