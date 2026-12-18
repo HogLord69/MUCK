@@ -15,6 +15,10 @@ land you ask for becomes hills, taken from where the picture is rougher, darker 
 follow the picture's own detail. The coast is Fallout 1's (the country by the water dark, reaching further inland in
 some places than others, murky shallows) and towns spread into the wasteland (a ragged edge, smaller ruins past it,
 roads running out); a checkbox and a slider turn them down. Towns, craters, burns, meteor pits and the game's place circles are set by clicking.
+Green in the picture can be read as forest, painted as thick woods, living green or dead and grey.
+Foliage is brushed on (tab 3): thick woods, dead trees, dry scrub, dead grass, burnt woods and dead orchards, the trees and scrub
+keeping to the draws and the foot of the hills, none on water or in a town; the painted ground is kept, so a stroke
+shows a second or two after it is made, and the strokes are saved in the project.
 
 With no game on the computer it paints everything itself and saves a full-colour picture. Two folders, each
 optional, add the real thing (the window asks for them; they are remembered in ~/.fallout_map_maker.json):
@@ -63,7 +67,8 @@ GREEN = np.array([0.0, 255.0, 0.0])
 KINDS = ("town", "crater", "burn", "pit", "circle")
 DEFAULTS = dict(across=4, down=3, hills_from=HILLS_FROM[0], hills_cover=0.40, hills_soft=0.15, follow=0.6,
                 water=True, water_sens=0.5, pale_lift=0.0, tones=0.85, seed=11, grid=True, sonora=True,
-                draws=False, dark_coast=True, sprawl=1.0)
+                draws=False, dark_coast=True, sprawl=1.0, gather=True, forest=False, forest_sens=0.5, woods_green=True)
+BRUSH = dict(size=24, thick=0.7)          # a foliage brush's radius in the map's pixels, and how thick it lays foliage
 
 
 # ---------------------------------------------------------------- the user's own game files
@@ -216,11 +221,56 @@ def terrain_from_picture(src: Image.Image, s: dict) -> tuple[np.ndarray, np.ndar
     return z, m, water
 
 
+def forest_from_picture(src: Image.Image, s: dict, water: np.ndarray) -> np.ndarray:
+    """Where the picture is forest, 0..1: green, and darker than fields are, as woods look from above."""
+    w, h = s["across"] * TILE_W, s["down"] * TILE_H
+    a = np.asarray(fit(src, w, h)).astype(float)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    lum = a.mean(2)
+    green = ndi.gaussian_filter((g - np.maximum(r, b)) / (lum + 30.0), 1.5) * S.smoothstep(150.0, 95.0, ndi.gaussian_filter(lum, 1.5))
+    thr = 0.13 - 0.1 * float(s["forest_sens"])
+    f = S.smoothstep(thr - 0.03, thr + 0.05, green)
+    f = ndi.binary_opening(f > 0.5, np.ones((2, 2))) * f      # no single green pixels
+    f[water] = 0
+    return ndi.gaussian_filter(f, 1.0)
+
+
 # ---------------------------------------------------------------- the map painted
 
-def render(src: Image.Image, s: dict, places: list[dict], game: Game) -> tuple[np.ndarray, np.ndarray | None]:
+def render(src: Image.Image, s: dict, places: list[dict], game: Game, foliage=()) -> tuple[np.ndarray, np.ndarray | None]:
     """The map: (RGB, the same as indices into Fallout 2's colours or None without them),
     (down * 300) x (across * 350)."""
+    return finish_map(paint_ground(src, s, places, game), s, foliage, game)
+
+
+def clean_strokes(strokes) -> list[dict]:
+    """The foliage strokes of a project that can be painted; anything else is left out."""
+    out = []
+    for st in strokes or []:
+        try:
+            pts = [[float(x), float(y)] for x, y in st["points"]]
+            if st["kind"] in S.FOLIAGE and pts:
+                out.append(dict(kind=st["kind"], size=float(st.get("size", 20)), thick=float(st.get("thick", 0.7)), points=pts))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def finish_map(ground: dict, s: dict, foliage, game: Game) -> tuple[np.ndarray, np.ndarray | None]:
+    """The painted ground with its dead foliage, the grid and the game's colours: quick, so a brush stroke shows at once."""
+    img = S.paint_foliage(ground["img"], clean_strokes(foliage), seed=ground["seed"], hills=ground["hills"],
+                          water=ground["water"], acc=ground["acc"], towns=ground["towns"], gather=bool(s.get("gather", True)),
+                          forest=ground.get("forest"), green=bool(s.get("woods_green", True)))
+    if ground["grid"]:
+        img = S.grid_lines(img)
+    if game.pal is None:
+        return np.clip(img, 0, 255).astype(np.uint8), None
+    idx = S.quantise(img, game.pal)
+    return game.pal[idx], idx
+
+
+def paint_ground(src: Image.Image, s: dict, places: list[dict], game: Game) -> dict:
+    """The ground painted with its places, as float RGB with no grid, and what the foliage needs to know of it."""
     z, m, water = terrain_from_picture(src, s)
     h, w = z.shape
     towns, burns, pits = [], [], []
@@ -235,7 +285,7 @@ def render(src: Image.Image, s: dict, places: list[dict], game: Game) -> tuple[n
         elif p["kind"] == "pit":
             pits.append((x, y))
     acc = S.flow_accumulation(ndi.gaussian_filter(z, 2.0)) if s["draws"] else None
-    common = dict(seed=int(s["seed"]), hills=m, water=water, towns=towns, burns=burns, pits=pits, grid=bool(s["grid"]),
+    common = dict(seed=int(s["seed"]), hills=m, water=water, towns=towns, burns=burns, pits=pits, grid=False,
                   coast="dark" if s["dark_coast"] else "pale", sprawl=float(s["sprawl"]))
     sonora_src = game.sonora_src if s["sonora"] else None
     if sonora_src is not None:                                # Sonora's sea and colours with its art
@@ -243,10 +293,8 @@ def render(src: Image.Image, s: dict, places: list[dict], game: Game) -> tuple[n
                           late_lift=float(s["pale_lift"]), **common)
     else:
         img = S.paint_map(z, acc, sonora_src=None, pale_lift=float(s["pale_lift"]), **common)
-    if game.pal is None:
-        return np.clip(img, 0, 255).astype(np.uint8), None
-    idx = S.quantise(img, game.pal)
-    return game.pal[idx], idx
+    forest = forest_from_picture(src, s, water) if s.get("forest") else None
+    return dict(img=img, hills=m, water=water, acc=acc, towns=towns, seed=int(s["seed"]), grid=bool(s["grid"]), forest=forest)
 
 
 def with_circles(rgb: np.ndarray, places: list[dict], game: Game) -> np.ndarray:
@@ -322,6 +370,12 @@ class App:
         self.rgb: np.ndarray | None = None        # the painted map
         self.idx: np.ndarray | None = None        # and in Fallout 2's colours, when they are there
         self.places: list[dict] = []
+        self.foliage: list[dict] = []             # the dead foliage brushed on, stroke by stroke
+        self.ground: dict | None = None           # the painted ground, kept so a brush stroke shows at once
+        self._stroke: dict | None = None          # the stroke being brushed
+        self._refol = None                        # a finish of the map running, and whether another is wanted
+        self._refol_again = False
+        self._painted_foliage: list[dict] = []
         self.stale = False                        # the places or settings changed since the map was painted
         self.busy = False
         self._done = None
@@ -334,10 +388,12 @@ class App:
         right.pack(side="right", fill="both", expand=True)
         tabs = ttk.Notebook(left)
         tabs.pack(fill="x")
-        ground, spots, files = (ttk.Frame(tabs, padding=8) for _ in range(3))
+        ground, spots, leaves, files = (ttk.Frame(tabs, padding=8) for _ in range(4))
         tabs.add(ground, text="1. Ground")
         tabs.add(spots, text="2. Places")
-        tabs.add(files, text="3. Save")
+        tabs.add(leaves, text="3. Foliage")
+        tabs.add(files, text="4. Save")
+        self.tabs, self.leaves_tab = tabs, leaves
 
         def button(parent, text, cmd):
             b = ttk.Button(parent, text=text, command=cmd)
@@ -374,6 +430,9 @@ class App:
         self.v_water = tk.BooleanVar(value=DEFAULTS["water"])
         ttk.Checkbutton(ground, text="Blue is water", variable=self.v_water, command=self.changed).pack(anchor="w")
         self.v_wsens = slider(ground, "How readily blue counts as water", 0.0, 1.0, DEFAULTS["water_sens"])
+        self.v_forest = tk.BooleanVar(value=DEFAULTS["forest"])
+        ttk.Checkbutton(ground, text="Green is forest (thick woods, tab 3)", variable=self.v_forest, command=self.changed).pack(anchor="w")
+        self.v_fsens = slider(ground, "How readily green counts as forest", 0.0, 1.0, DEFAULTS["forest_sens"])
         self.v_dark_coast = tk.BooleanVar(value=DEFAULTS["dark_coast"])
         ttk.Checkbutton(ground, text="Fallout 1's dark coast (off: a pale shore)", variable=self.v_dark_coast,
                         command=self.changed).pack(anchor="w")
@@ -421,7 +480,29 @@ class App:
         self.v_sprawl = slider(spots, "How far towns spread into the wasteland", 0.0, 1.5, DEFAULTS["sprawl"])
         ttk.Label(spots, text="Towns, craters, burns and pits show after\nyou paint the map again.", justify="left").pack(anchor="w", pady=6)
 
-        # ---- 3. saving, and the user's own game files
+        # ---- 3. dead foliage, brushed on
+        ttk.Label(leaves, text="Pick one, then brush the map", font=bold).pack(anchor="w")
+        self.v_brush = tk.StringVar(value="trees")
+        for kind, text in S.FOLIAGE.items():
+            ttk.Radiobutton(leaves, text=text, variable=self.v_brush, value=kind).pack(anchor="w")
+        ttk.Label(leaves, text="Brush size").pack(anchor="w", pady=(6, 0))
+        self.v_bsize = tk.DoubleVar(value=BRUSH["size"])
+        ttk.Scale(leaves, from_=4, to=120, variable=self.v_bsize).pack(fill="x")
+        ttk.Label(leaves, text="How thick").pack(anchor="w")
+        self.v_thick = tk.DoubleVar(value=BRUSH["thick"])
+        ttk.Scale(leaves, from_=0.15, to=1.0, variable=self.v_thick).pack(fill="x")
+        self.v_woods_green = tk.BooleanVar(value=DEFAULTS["woods_green"])
+        ttk.Checkbutton(leaves, text="Thick woods are living green\n(off: dead and grey)", variable=self.v_woods_green,
+                        command=self.refoliage).pack(anchor="w", pady=3)
+        self.v_gather = tk.BooleanVar(value=DEFAULTS["gather"])
+        ttk.Checkbutton(leaves, text="Trees and scrub keep to the draws\nand the foot of the hills", variable=self.v_gather,
+                        command=self.refoliage).pack(anchor="w", pady=3)
+        button(leaves, "Undo the last stroke", self.undo_stroke)
+        button(leaves, "Take all the foliage away", self.clear_foliage)
+        ttk.Label(leaves, text="Once the map is painted, a stroke shows as soon\nas you let go. Strokes are kept in the project.",
+                  justify="left").pack(anchor="w", pady=6)
+
+        # ---- 4. saving, and the user's own game files
         button(files, "Save the picture...", lambda: self.save_picture(False))
         button(files, "Save the picture with circles...", lambda: self.save_picture(True))
         button(files, "Save the game's tiles...", self.save_tiles)
@@ -459,7 +540,9 @@ class App:
         ys.pack(side="right", fill="y")
         xs.pack(side="bottom", fill="x")
         self.canvas.pack(fill="both", expand=True)
-        self.canvas.bind("<Button-1>", self.click)
+        self.canvas.bind("<Button-1>", self.press)
+        self.canvas.bind("<B1-Motion>", self.drag)
+        self.canvas.bind("<ButtonRelease-1>", self.release)
         self.canvas.bind("<Configure>", lambda e: self.redraw())
         self.scale = 1.0
         self.show_games()
@@ -521,7 +604,9 @@ class App:
                     water_sens=float(self.v_wsens.get()), pale_lift=float(self.v_lift.get()),
                     tones=float(self.v_tones.get()), seed=int(self.v_seed.get()), grid=bool(self.v_grid.get()),
                     sonora=bool(self.v_sonora.get()), draws=bool(self.v_draws.get()),
-                    dark_coast=bool(self.v_dark_coast.get()), sprawl=float(self.v_sprawl.get()))
+                    dark_coast=bool(self.v_dark_coast.get()), sprawl=float(self.v_sprawl.get()),
+                    gather=bool(self.v_gather.get()), forest=bool(self.v_forest.get()),
+                    forest_sens=float(self.v_fsens.get()), woods_green=bool(self.v_woods_green.get()))
 
     def apply_settings(self, s: dict) -> None:
         s = {**DEFAULTS, **s}
@@ -529,7 +614,8 @@ class App:
                          (self.v_cover, "hills_cover"), (self.v_soft, "hills_soft"), (self.v_follow, "follow"),
                          (self.v_water, "water"), (self.v_wsens, "water_sens"), (self.v_lift, "pale_lift"),
                          (self.v_tones, "tones"), (self.v_seed, "seed"), (self.v_grid, "grid"), (self.v_draws, "draws"),
-                         (self.v_dark_coast, "dark_coast"), (self.v_sprawl, "sprawl")):
+                         (self.v_dark_coast, "dark_coast"), (self.v_sprawl, "sprawl"), (self.v_gather, "gather"),
+                         (self.v_forest, "forest"), (self.v_fsens, "forest_sens"), (self.v_woods_green, "woods_green")):
             var.set(s[key])
         self.v_sonora.set(bool(s["sonora"]) and bool(self.game.sonora))
 
@@ -552,7 +638,7 @@ class App:
     def load_picture(self, path: str) -> None:
         self.src = Image.open(path).convert("RGB")
         self.src_path = str(path)
-        self.rgb = self.idx = None
+        self.rgb = self.idx = self.ground = None
         self.stale = False
 
     def open_picture(self) -> None:
@@ -568,6 +654,7 @@ class App:
             return
         self.v_down.set(tiles_for(self.src, int(self.v_across.get()))[1])
         self.places = []
+        self.foliage = []
         self.v_show.set("map")
         self.changed()
         self.redraw()
@@ -605,6 +692,15 @@ class App:
             self.canvas.create_oval(x - r, y - r, x + r, y + r, outline=colours[p["kind"]], width=2)
             label = p.get("name") or (p["kind"] if p["kind"] != "town" else next(k for k, v in TOWN_SIZES.items() if v == p["size"]))
             self.canvas.create_text(x, y + r + 8, text=label, fill=colours[p["kind"]], font=("Segoe UI", 8))
+        if not on_map or self.ground is None:                 # foliage brushed that the painted map does not show yet
+            for st in self.foliage:
+                pts = [(x * im.width, y * im.height) for x, y in st["points"]]
+                r = st["size"] * self.scale
+                colour = "#ff8080" if st["kind"] == "rub" else "#ffe060"
+                if len(pts) > 1:
+                    self.canvas.create_line(*[c for pt in pts for c in pt], fill=colour, width=1)
+                for x, y in (pts[0], pts[-1]):
+                    self.canvas.create_oval(x - r, y - r, x + r, y + r, outline=colour)
 
     def click(self, event) -> None:
         tool = self.v_tool.get()
@@ -635,6 +731,110 @@ class App:
             self.say("Places changed. Paint the map to see them painted.")
         self.redraw()
 
+    # ------------------------------------------------------------ dead foliage, brushed on
+    def on_foliage_tab(self) -> bool:
+        return self.tabs.select() == str(self.leaves_tab)
+
+    def map_point(self, event) -> tuple[float, float]:
+        im_w, im_h = [v * self.scale for v in self.size()]
+        return self.canvas.canvasx(event.x) / im_w, self.canvas.canvasy(event.y) / im_h
+
+    def press(self, event) -> None:
+        if not self.on_foliage_tab():
+            self.click(event)
+            return
+        if self.src is None and self.rgb is None:
+            return
+        x, y = self.map_point(event)
+        if 0 <= x <= 1 and 0 <= y <= 1:
+            self._stroke = dict(kind=self.v_brush.get(), size=round(float(self.v_bsize.get()), 1),
+                                thick=round(float(self.v_thick.get()), 2), points=[[x, y]])
+            self.mark_stroke(x, y)
+
+    def drag(self, event) -> None:
+        if self._stroke is None:
+            return
+        x, y = (min(max(v, 0.0), 1.0) for v in self.map_point(event))
+        w, h = self.size()
+        lx, ly = self._stroke["points"][-1]
+        if np.hypot((x - lx) * w, (y - ly) * h) >= max(2.0, self._stroke["size"] * 0.3):
+            self._stroke["points"].append([x, y])
+            self.mark_stroke(x, y)
+
+    def release(self, event) -> None:
+        if self._stroke is not None:
+            stroke, self._stroke = self._stroke, None
+            self.add_stroke(stroke)
+
+    def mark_stroke(self, x: float, y: float) -> None:
+        """The stroke being brushed, outlined while the button is down."""
+        w, h = self.size()
+        r = self._stroke["size"] * self.scale
+        cx, cy = x * w * self.scale, y * h * self.scale
+        self.canvas.create_oval(cx - r, cy - r, cx + r, cy + r, outline="#ff8080" if self._stroke["kind"] == "rub" else "#ffe060")
+
+    def add_stroke(self, stroke: dict, wait: bool = False) -> None:
+        self.foliage.append(stroke)
+        self.refoliage(wait)
+
+    def undo_stroke(self, wait: bool = False) -> None:
+        if self.foliage:
+            self.foliage.pop()
+            self.refoliage(wait)
+
+    def clear_foliage(self) -> None:
+        from tkinter import messagebox
+        if self.foliage and messagebox.askyesno("Fallout Map Maker", "Take away all the dead foliage brushed on this map?"):
+            self.foliage = []
+            self.refoliage()
+
+    def refoliage(self, wait: bool = False) -> None:
+        """The map finished again with the foliage as it is now: a second or two, and the ground is not painted again."""
+        if self.ground is None:
+            self.redraw()
+            if self.foliage and self.src is not None:
+                self.say("Brushed. Paint the map to see the foliage.")
+            return
+        if self._refol is not None:                           # one at a time: the last stroke is not lost
+            self._refol_again = True
+            return
+        ground, s, foliage = self.ground, self.settings(), [dict(st) for st in self.foliage]
+        self._refol = "running"
+        self.say("Painting the foliage...")
+
+        def work():
+            try:
+                self._refol = ("ok", finish_map(ground, s, foliage, self.game))
+            except Exception as e:                            # shown to the user, not lost in a thread
+                self._refol = ("error", f"{type(e).__name__}: {e}")
+
+        if wait:
+            work()
+            self.refoliage_done()
+            return
+        threading.Thread(target=work, daemon=True).start()
+        self.root.after(100, self.refoliage_poll)
+
+    def refoliage_poll(self) -> None:
+        if self._refol == "running":
+            self.root.after(100, self.refoliage_poll)
+        else:
+            self.refoliage_done()
+
+    def refoliage_done(self) -> None:
+        kind, value = self._refol
+        self._refol = None
+        if kind == "ok":
+            self.rgb, self.idx = value
+            n = len(self.foliage)
+            self.say(f"{n} stroke{'s' if n != 1 else ''} of dead foliage." if n else "No dead foliage on the map.")
+            self.redraw()
+        else:
+            self.say("The foliage could not be painted: " + value)
+        if self._refol_again:
+            self._refol_again = False
+            self.refoliage()
+
     # ------------------------------------------------------------ painting
     def paint(self, wait: bool = False) -> None:
         from tkinter import messagebox
@@ -644,13 +844,16 @@ class App:
             messagebox.showinfo("Fallout Map Maker", "Open a picture of a map first.")
             return
         s, places, src = self.settings(), [dict(p) for p in self.places], self.src
+        foliage = [dict(st) for st in self.foliage]
+        self._painted_foliage = foliage
         self.busy = True
         self.paint_button.state(["disabled"])
         self.say("Painting... about 20 seconds for a large map" + (", a minute more for the draws." if s["draws"] else "."))
 
         def work():
             try:
-                self._done = ("ok", render(src, s, places, self.game))
+                ground = paint_ground(src, s, places, self.game)
+                self._done = ("ok", (ground, finish_map(ground, s, foliage, self.game)))
             except Exception as e:                            # shown to the user, not lost in a thread
                 self._done = ("error", f"{type(e).__name__}: {e}")
 
@@ -673,10 +876,13 @@ class App:
         self.busy = False
         self.paint_button.state(["!disabled"])
         if kind == "ok":
-            (self.rgb, self.idx), self.stale = value, False
+            self.ground, (self.rgb, self.idx) = value
+            self.stale = False
             self.v_show.set("map")
-            self.say("Painted. Save the picture or the game's tiles (tab 3), or change something and paint again.")
+            self.say("Painted. Save the picture or the game's tiles (tab 4), or change something and paint again.")
             self.redraw()
+            if self.foliage != self._painted_foliage:          # brushed while it painted
+                self.refoliage()
         else:
             self.say("Painting failed: " + value)
 
@@ -715,12 +921,14 @@ class App:
                      f"{self.idx.shape[1] // TILE_W} tiles across.")
 
     def project(self) -> dict:
-        return dict(picture=self.src_path, settings=self.settings(), places=[dict(p) for p in self.places])
+        return dict(picture=self.src_path, settings=self.settings(), places=[dict(p) for p in self.places],
+                    foliage=clean_strokes(self.foliage))
 
     def load_project(self, data: dict) -> None:
         self.load_picture(data["picture"])
         self.apply_settings(data.get("settings", {}))
         self.places = [dict(p) for p in data.get("places", []) if p.get("kind") in KINDS]
+        self.foliage = clean_strokes(data.get("foliage", []))
         self.changed()
         self.redraw()
 
@@ -746,7 +954,7 @@ class App:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Turn a picture of a map into a Fallout-style world map.")
     ap.add_argument("--picture", help="paint this picture with no window")
-    ap.add_argument("--project", help="a project file (its picture, settings and places), with no window")
+    ap.add_argument("--project", help="a project file (its picture, settings, places and foliage), with no window")
     ap.add_argument("--out", help="where the painted picture goes (with --picture or --project)")
     ap.add_argument("--tiles", help="a folder for the game's tiles (needs Fallout 2's colours)")
     ap.add_argument("--circles", action="store_true", help="draw the project's circles on the picture")
@@ -758,17 +966,18 @@ def main() -> int:
     if args.picture or args.project:
         f = {} if args.no_games else found_folders()
         game = Game(args.fallout2 or f.get("fallout2"), args.sonora or f.get("sonora"), built_in=not args.drawn)
-        s, places = dict(DEFAULTS), []
+        s, places, foliage = dict(DEFAULTS), [], []
         picture = args.picture
         if args.project:
             data = json.loads(Path(args.project).read_text(encoding="utf-8"))
             s.update(data.get("settings", {}))
             places = data.get("places", [])
+            foliage = data.get("foliage", [])
             picture = picture or data["picture"]
         src = Image.open(picture).convert("RGB")
         if not args.project:
             s["across"], s["down"] = tiles_for(src, s["across"])
-        rgb, idx = render(src, s, places, game)
+        rgb, idx = render(src, s, places, game, foliage)
         if args.out:
             Image.fromarray(with_circles(rgb, places, game) if args.circles else rgb).save(args.out)
             print(f"wrote {args.out} ({rgb.shape[1]} x {rgb.shape[0]})")
