@@ -60,7 +60,7 @@ struct Harness {
 
 // These cases characterize how InputHandler routes a left click for each active
 // tool mode. They are the safety net for collapsing the per-mode bool flags into
-// the single EditorMode enum: the same callbacks must fire afterwards.
+// the single EditorMode enum: the same callbacks must fire afterwards
 
 TEST_CASE("InputHandler routes a click to the player-position callback and exits the mode", "[input]") {
     Harness h;
