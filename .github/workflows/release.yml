@@ -93,7 +93,7 @@ jobs:
           - platform: windows
             os: windows-latest
           - platform: macos
-            os: macos-latest
+            os: macos-15
           - platform: linux
             os: ubuntu-latest
 
