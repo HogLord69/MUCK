@@ -205,6 +205,7 @@ def grid_lines(im: np.ndarray) -> np.ndarray:
 FOLIAGE = {"woods": "Thick woods", "trees": "Dead trees", "scrub": "Dry scrub", "grass": "Dead grass",
            "burnt": "Burnt woods", "orchard": "Dead orchard", "rub": "Rub out"}
 LEAVES = {True: np.array([46.0, 60, 36]), False: np.array([70.0, 68, 66])}     # thick woods: living green, or dead and grey
+COVER = ("woods", "grass", "burnt")                  # kinds that cover the ground; the others stand on it
 # a tree's dab, two pixels or so: its first cell is the one the light catches
 DAB_SHAPES = [[(0, 0), (0, 1), (1, 0), (1, 1)], [(0, 0), (0, 1), (1, 0)], [(0, 0), (1, 0), (1, 1)],
               [(0, 1), (1, 0), (1, 1)], [(0, 0), (0, 1), (1, 0), (1, 1), (2, 1)], [(0, 0), (1, 0), (1, 1), (2, 1)],
@@ -227,39 +228,94 @@ def _stroke_box(st: dict, h: int, w: int):
     return pts, r, (x0, y0, x1, y1)
 
 
-def foliage_masks(strokes, h: int, w: int, grain: np.ndarray, base: dict | None = None) -> dict:
-    """Where each kind of foliage was brushed, 0..1 (its stroke's thickness, ragged at the edge), the strokes taken in
-    order: a rub-out takes away what was brushed before it. A stroke is {"kind", "size": its radius in pixels,
-    "thick": 0..1, "points": [[x, y], ...] in fractions of the map's width and height}. `grain` (noise the size of the
-    map) makes the edges ragged; `base` is foliage there before any stroke (the woods read from a picture)."""
+def foliage_masks(strokes, h: int, w: int, grain, base: dict | None = None) -> tuple[dict, dict, np.ndarray]:
+    """The strokes taken in order: what of each kind of foliage shows, 0..1 (its stroke's thickness, ragged at the edge),
+    the same with nothing covered, and which orchard stroke's rows stand where. A stroke is {"kind", "size": its radius
+    in pixels, "thick": 0..1, "points": [[x, y], ...] in fractions of the map's width and height} and
+
+      "over"   true: it takes the place of the foliage there; false or left out: it mixes with it
+      "only"   for a rub-out, the one kind it takes away ("" or left out: every kind)
+      "all"    for a rub-out, the whole map and not a stroke
+
+    What a stroke takes the place of is covered and not lost: rub out only the dead grass brushed over a wood, and the
+    wood is there again. `grain` (two noises the size of the map, a fine one and a broad one) makes the edges ragged;
+    `base` is foliage there before any stroke (the woods read from a picture)."""
     from PIL import ImageDraw
-    masks = {k: np.array(v, float, copy=True) for k, v in (base or {}).items() if v is not None}
-    for st in strokes:
-        if st.get("kind") not in FOLIAGE or not st.get("points"):
+    masks = {k: np.array(v, np.float32, copy=True) for k, v in (base or {}).items() if v is not None}
+    cover: dict[tuple[str, str], np.ndarray] = {}             # (a kind, the kind over it): how much of it is covered
+    rows = np.full((h, w), -1, np.int32)
+    for number, st in enumerate(strokes):
+        kind, only = st.get("kind"), st.get("only") or ""
+        if kind not in FOLIAGE:
             continue
-        pts, r, (x0, y0, x1, y1) = _stroke_box(st, h, w)
-        if x1 <= x0 or y1 <= y0:
-            continue
-        shape = Image.new("L", (x1 - x0, y1 - y0), 0)
-        d = ImageDraw.Draw(shape)
-        local = [(x - x0, y - y0) for x, y in pts]
-        if len(local) > 1:
-            d.line(local, fill=255, width=max(1, int(round(2 * r))), joint="curve")
-        for x, y in local:
-            d.ellipse([x - r, y - r, x + r, y + r], fill=255)
-        inside = np.asarray(shape) > 0
-        soft = np.clip(ndi.distance_transform_edt(inside) / max(3.0, 0.45 * r), 0, 1)
-        m = smoothstep(0.2, 0.75, soft + 0.45 * (grain[y0:y1, x0:x1] - 0.5))
-        box = (slice(y0, y1), slice(x0, x1))
-        if st["kind"] == "rub":
+        if kind == "rub" and st.get("all"):
+            box, m = (slice(0, h), slice(0, w)), np.float32(1)
+        else:
+            if not st.get("points"):
+                continue
+            pts, r, (x0, y0, x1, y1) = _stroke_box(st, h, w)
+            if x1 <= x0 or y1 <= y0:
+                continue
+            shape = Image.new("L", (x1 - x0, y1 - y0), 0)
+            d = ImageDraw.Draw(shape)
+            local = [(x - x0, y - y0) for x, y in pts]
+            if len(local) > 1:
+                d.line(local, fill=255, width=max(1, int(round(2 * r))), joint="curve")
+            for x, y in local:
+                d.ellipse([x - r, y - r, x + r, y + r], fill=255)
+            inside = np.asarray(shape) > 0
+            box = (slice(y0, y1), slice(x0, x1))
+            soft = np.clip(ndi.distance_transform_edt(inside) / max(3.0, 0.45 * r), 0, 2)
+            ragged = 0.45 * (grain[0][box] - 0.5)
+            if kind != "rub":                                 # a rub-out is cleaner, so it does what it is told
+                ragged += min(1.0, r / 20) * (1.5 * grain[1][box] - 0.9)
+            ragged *= np.clip(1.5 * soft, 0, 1) * np.clip(2.4 - 1.5 * soft, 0, 1)                # its edge, not its middle
+            m = smoothstep(0.2, 0.75, soft + ragged).astype(np.float32)
+        if kind == "rub":
             for k in masks:
-                masks[k][box] *= 1 - m
+                if only in ("", k):
+                    masks[k][box] *= 1 - m
+            for (_, upper), c in cover.items():               # and what it covered shows again
+                if only in ("", upper):
+                    c[box] *= 1 - m
             continue
         thick = float(np.clip(st.get("thick", 0.7), 0.0, 1.0))
-        if st["kind"] not in masks:
-            masks[st["kind"]] = np.zeros((h, w))
-        masks[st["kind"]][box] = np.maximum(masks[st["kind"]][box], m * thick)
-    return masks
+        if kind not in masks:
+            masks[kind] = np.zeros((h, w), np.float32)
+        mine = masks[kind][box]
+        for (under, _), c in cover.items():                   # what is brushed now is on top
+            if under == kind:
+                c[box] *= 1 - m
+        if st.get("over"):
+            masks[kind][box] = mine * (1 - m) + m * thick
+            for k in masks:
+                if k != kind:
+                    c = cover.setdefault((k, kind), np.zeros((h, w), np.float32))
+                    c[box] = np.maximum(c[box], m)
+        else:
+            masks[kind][box] = np.maximum(mine, m * thick)
+        if kind == "orchard":
+            rows[box] = np.where((m > 0.5) | ((rows[box] < 0) & (m > 0)), number, rows[box])
+    seen = {k: v.copy() for k, v in masks.items()}
+    for (under, _), c in cover.items():
+        seen[under] *= 1 - c
+    return seen, masks, rows
+
+
+def _patches(seen: dict, masks: dict, noise) -> None:
+    """Where two kinds of cover meet or were mixed, patches of one and of the other, as clearings lie in a wood, and not
+    one colour washed over the other: each pixel goes to one of them, the more of a kind there is the oftener to it."""
+    here = [k for k in COVER if k in seen]
+    if len(here) < 2:
+        return
+    both = sum((seen[k] > 0.01).astype(np.uint8) for k in here) > 1
+    if not both.any():
+        return
+    there = np.minimum(sum(seen[k] for k in here), np.maximum.reduce([masks[k] for k in here]))[both]
+    pull = [seen[k][both] ** 2 * np.exp(21.0 * noise(k)[both]) for k in here]
+    whole = sum(pull) + 1e-12
+    for k, v in zip(here, pull):
+        seen[k][both] = there * v / whole
 
 
 BLEACHED = np.array([118.0, 112, 102])                 # dead wood, grey in the sun
@@ -280,9 +336,9 @@ def _dabs(img, ground, where, rng, density, *, dark, grey, light, shadow, shapes
     ys, xs = np.nonzero(rng.random((H, W)) < p)
     ok = (ys < H - 3) & (xs < W - 3)
     ys, xs = ys[ok], xs[ok]
-    which = rng.integers(len(shapes), size=len(ys))
-    lit = rng.random(len(ys)) < 0.5
-    tone = 1 + jitter * rng.standard_normal(len(ys))
+    which = rng.integers(len(shapes), size=(H, W))[ys, xs]    # drawn for every place, so a dab stays as it is when
+    lit = rng.random((H, W))[ys, xs] < 0.5                    # foliage somewhere else is brushed or rubbed out
+    tone = 1 + jitter * rng.standard_normal((H, W))[ys, xs]
     for k, shape in enumerate(shapes):                        # the shadows first, so no dab is darkened by its own
         sel = which == k
         for dy, dx in shape:
@@ -309,10 +365,10 @@ def paint_foliage(img: np.ndarray, strokes, *, seed: int = 11, hills: np.ndarray
                   forest: np.ndarray | None = None, green: bool = True) -> np.ndarray:
     """Dead foliage brushed onto a painted map (float RGB, before the grid and the game's colours); a new picture.
 
-    strokes  as foliage_masks takes them: thick woods (a canopy of crowns packed close, living green or, without
-             `green`, dead and grey), dead trees (groves of dark dabs, pale grey on dark ground), dry scrub (a fine olive-brown stipple),
-             dead grass (a straw tone combed by the wind), burnt woods (charred snags on ash-dark ground), a dead
-             orchard (rows along the stroke), and rubbing out
+    strokes  as foliage_masks takes them, the last on top: thick woods (a canopy of crowns packed close, living green
+             or, without `green`, dead and grey), dead trees (groves of dark dabs, pale grey on dark ground), dry scrub
+             (a fine olive-brown stipple), dead grass (a straw tone combed by the wind), burnt woods (charred snags on ash-dark ground), a dead
+             orchard (rows along the stroke), and rubbing out, one kind or all of them
     hills, water, acc, towns  the ground it is painted on, as paint_map takes them: nothing grows on water or in a
              town, and with `gather` trees and scrub keep to the draws and the foot of the hills, thinning on the tops
     forest   thick woods there before any stroke, 0..1 (read from a picture's green): brushing adds to it, rubbing out
@@ -322,10 +378,15 @@ def paint_foliage(img: np.ndarray, strokes, *, seed: int = 11, hills: np.ndarray
     if not strokes and forest is None:
         return out
     H, W = out.shape[:2]
-    rng = np.random.default_rng(int(seed) + 7919)
-    masks = foliage_masks(strokes, H, W, _noise(rng, (H, W), 4), base=dict(woods=forest))
+
+    def chance(kind, use=0):
+        return np.random.default_rng([int(seed) + 7919, list(FOLIAGE).index(kind), use])
+
+    grain = _noise(chance("rub"), (H, W), 4), _noise(chance("rub", 1), (H, W), 10)
+    masks, whole, rows = foliage_masks(strokes, H, W, grain, base=dict(woods=forest))
     if not masks:
         return out
+    _patches(masks, whole, lambda kind: _noise(chance(kind, 1), (H, W), 5))
     keep = np.ones((H, W))
     if water is not None:
         keep *= 1 - np.clip(ndi.gaussian_filter(np.asarray(water, float), 1.5) * 1.6, 0, 1)
@@ -350,6 +411,7 @@ def paint_foliage(img: np.ndarray, strokes, *, seed: int = 11, hills: np.ndarray
         m = masks["woods"] * keep
         leaf = LEAVES[bool(green)]
         light_of = out.mean(-1, keepdims=True) / 128.0                        # the hills' light and shade, kept
+        rng = chance("woods")
         stands = 0.8 + 0.4 * _noise(rng, (H, W), 5)[..., None]                # stands of trees and darker gaps
         canopy = leaf * (0.3 + 1.25 * light_of) * stands
         a = (0.85 * m)[..., None]
@@ -357,7 +419,7 @@ def paint_foliage(img: np.ndarray, strokes, *, seed: int = 11, hills: np.ndarray
         _dabs(out, out.copy(), m, rng, 0.3, dark=0.84, grey=0.0, light=1.28, shadow=0.76, shapes=DAB_SHAPES, clump=2,
               lo=0.25, jitter=0.08)
     if "grass" in masks:                                      # under everything else
-        comb = ndi.gaussian_filter(rng.random((H, W)), (0.7, 3.5))
+        comb = ndi.gaussian_filter(chance("grass").random((H, W)), (0.7, 3.5))
         comb = (comb - comb.min()) / (comb.max() - comb.min() + 1e-9)
         a = (np.clip(0.8 * masks["grass"] * keep * (0.4 + 0.9 * comb), 0, 0.9))[..., None]
         out = out * (1 - a) + (out * 0.4 + np.array([192.0, 172, 112]) * 0.6) * a
@@ -366,17 +428,18 @@ def paint_foliage(img: np.ndarray, strokes, *, seed: int = 11, hills: np.ndarray
         out = out * (1 - a) + out.mean(-1, keepdims=True) * 0.62 * a
     ground = out.copy()
     if "scrub" in masks:
-        _dabs(out, ground, masks["scrub"] * keep * lean, rng, 0.42, dark=0.66, grey=0.2, light=1.0, shadow=0.9,
+        _dabs(out, ground, masks["scrub"] * keep * lean, chance("scrub"), 0.42, dark=0.66, grey=0.2, light=1.0, shadow=0.9,
               shapes=SPECK_SHAPES, clump=2.5, lo=0.3, tint=(84, 76, 48), jitter=0.12)
     if "trees" in masks:
-        _dabs(out, ground, masks["trees"] * keep * lean, rng, 0.22, dark=0.5, grey=0.6, light=1.55, shadow=0.82,
+        _dabs(out, ground, masks["trees"] * keep * lean, chance("trees"), 0.22, dark=0.5, grey=0.6, light=1.55, shadow=0.82,
               shapes=DAB_SHAPES, clump=4, lo=0.36, bleach=True)
     if "burnt" in masks:
-        _dabs(out, ground, masks["burnt"] * keep, rng, 0.14, dark=0.34, grey=1.0, light=2.0, shadow=0.8,
+        _dabs(out, ground, masks["burnt"] * keep, chance("burnt"), 0.14, dark=0.34, grey=1.0, light=2.0, shadow=0.8,
               shapes=DAB_SHAPES, clump=4, lo=0.3)
     if "orchard" in masks:                                    # rows along each stroke, a tree every four pixels
         where = masks["orchard"] * keep
-        for st in strokes:
+        missing = chance("orchard").random((H, W))
+        for number, st in enumerate(strokes):
             if st.get("kind") != "orchard" or not st.get("points"):
                 continue
             pts, r, (x0, y0, x1, y1) = _stroke_box(st, H, W)
@@ -390,7 +453,8 @@ def paint_foliage(img: np.ndarray, strokes, *, seed: int = 11, hills: np.ndarray
             ys = np.round(cy + 4 * (i * s + j * c)).astype(int).ravel()
             ok = (xs >= x0) & (xs < min(x1, W - 3)) & (ys >= y0) & (ys < min(y1, H - 3))
             xs, ys = xs[ok], ys[ok]
-            ok = rng.random(len(xs)) < 0.9 * np.clip(where[ys, xs] / 0.7, 0, 1)        # thinner than 0.7: trees missing
+            there = 0.9 * np.clip(where[ys, xs] / 0.7, 0, 1)                           # thinner than 0.7: trees missing
+            ok = (rows[ys, xs] == number) & (missing[ys, xs] < there)
             xs, ys = xs[ok], ys[ok]
             g = ground[ys, xs]
             wood = (g * 0.5 + g.mean(-1, keepdims=True) * 0.5)

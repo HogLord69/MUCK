@@ -17,8 +17,9 @@ some places than others, murky shallows) and towns spread into the wasteland (a 
 roads running out); a checkbox and a slider turn them down. Towns, craters, burns, meteor pits and the game's place circles are set by clicking.
 Green in the picture can be read as forest, painted as thick woods, living green or dead and grey.
 Foliage is brushed on (tab 3): thick woods, dead trees, dry scrub, dead grass, burnt woods and dead orchards, the trees and scrub
-keeping to the draws and the foot of the hills, none on water or in a town; the painted ground is kept, so a stroke
-shows a second or two after it is made, and the strokes are saved in the project.
+keeping to the draws and the foot of the hills, none on water or in a town. A stroke takes the place of the foliage it
+is brushed over, or mixes with it; rubbing out takes every kind away or only one, and what that one covered shows again.
+The painted ground is kept, so a stroke shows a second or two after it is made, and the strokes are saved in the project.
 
 With no game on the computer it paints everything itself and saves a full-colour picture. Two folders, each
 optional, add the real thing (the window asks for them; they are remembered in ~/.fallout_map_maker.json):
@@ -69,6 +70,7 @@ DEFAULTS = dict(across=4, down=3, hills_from=HILLS_FROM[0], hills_cover=0.40, hi
                 water=True, water_sens=0.5, pale_lift=0.0, tones=0.85, seed=11, grid=True, sonora=True,
                 draws=False, dark_coast=True, sprawl=1.0, gather=True, forest=False, forest_sens=0.5, woods_green=True)
 BRUSH = dict(size=24, thick=0.7)          # a foliage brush's radius in the map's pixels, and how thick it lays foliage
+EVERYTHING = "Everything"                 # what a rub-out takes away, or one kind's name
 
 
 # ---------------------------------------------------------------- the user's own game files
@@ -244,14 +246,24 @@ def render(src: Image.Image, s: dict, places: list[dict], game: Game, foliage=()
 
 
 def clean_strokes(strokes) -> list[dict]:
-    """The foliage strokes of a project that can be painted; anything else is left out."""
+    """The foliage strokes of a project that can be painted; anything else is left out. One saved before strokes could
+    take the place of what is there ("over") mixes with it, as it did."""
     out = []
     for st in strokes or []:
         try:
-            pts = [[float(x), float(y)] for x, y in st["points"]]
-            if st["kind"] in S.FOLIAGE and pts:
-                out.append(dict(kind=st["kind"], size=float(st.get("size", 20)), thick=float(st.get("thick", 0.7)), points=pts))
-        except (KeyError, TypeError, ValueError):
+            pts = [[float(x), float(y)] for x, y in st.get("points", [])]
+            if st["kind"] not in S.FOLIAGE or (st.get("only") or "rub") not in S.FOLIAGE:
+                continue
+            one = dict(kind=st["kind"], size=float(st.get("size", 20)), thick=float(st.get("thick", 0.7)), points=pts)
+            if st["kind"] == "rub":
+                one["only"] = st.get("only") or ""
+                if st.get("all"):
+                    one["all"] = True
+            else:
+                one["over"] = bool(st.get("over", False))
+            if pts or one.get("all"):
+                out.append(one)
+        except (AttributeError, KeyError, TypeError, ValueError):
             continue
     return out
 
@@ -484,7 +496,20 @@ class App:
         ttk.Label(leaves, text="Pick one, then brush the map", font=bold).pack(anchor="w")
         self.v_brush = tk.StringVar(value="trees")
         for kind, text in S.FOLIAGE.items():
-            ttk.Radiobutton(leaves, text=text, variable=self.v_brush, value=kind).pack(anchor="w")
+            if kind != "rub":
+                ttk.Radiobutton(leaves, text=text, variable=self.v_brush, value=kind).pack(anchor="w")
+        row = ttk.Frame(leaves)
+        row.pack(fill="x")
+        ttk.Radiobutton(row, text=S.FOLIAGE["rub"], variable=self.v_brush, value="rub").pack(side="left")
+        self.v_only = tk.StringVar(value=EVERYTHING)
+        cb = ttk.Combobox(row, values=[EVERYTHING] + [v for k, v in S.FOLIAGE.items() if k != "rub"],
+                          textvariable=self.v_only, state="readonly", width=14)
+        cb.pack(side="left", padx=5)
+        cb.bind("<<ComboboxSelected>>", lambda e: self.pick_only())
+        ttk.Label(leaves, text="Over foliage already there, the brush").pack(anchor="w", pady=(6, 0))
+        self.v_over = tk.BooleanVar(value=True)
+        ttk.Radiobutton(leaves, text="takes its place", variable=self.v_over, value=True).pack(anchor="w")
+        ttk.Radiobutton(leaves, text="mixes with it (trees standing in grass)", variable=self.v_over, value=False).pack(anchor="w")
         ttk.Label(leaves, text="Brush size").pack(anchor="w", pady=(6, 0))
         self.v_bsize = tk.DoubleVar(value=BRUSH["size"])
         ttk.Scale(leaves, from_=4, to=120, variable=self.v_bsize).pack(fill="x")
@@ -498,7 +523,8 @@ class App:
         ttk.Checkbutton(leaves, text="Trees and scrub keep to the draws\nand the foot of the hills", variable=self.v_gather,
                         command=self.refoliage).pack(anchor="w", pady=3)
         button(leaves, "Undo the last stroke", self.undo_stroke)
-        button(leaves, "Take all the foliage away", self.clear_foliage)
+        self.clear_button = button(leaves, "", self.clear_foliage)
+        self.pick_only(brush=False)
         ttk.Label(leaves, text="Once the map is painted, a stroke shows as soon\nas you let go. Strokes are kept in the project.",
                   justify="left").pack(anchor="w", pady=6)
 
@@ -694,6 +720,8 @@ class App:
             self.canvas.create_text(x, y + r + 8, text=label, fill=colours[p["kind"]], font=("Segoe UI", 8))
         if not on_map or self.ground is None:                 # foliage brushed that the painted map does not show yet
             for st in self.foliage:
+                if not st["points"]:
+                    continue
                 pts = [(x * im.width, y * im.height) for x, y in st["points"]]
                 r = st["size"] * self.scale
                 colour = "#ff8080" if st["kind"] == "rub" else "#ffe060"
@@ -749,6 +777,10 @@ class App:
         if 0 <= x <= 1 and 0 <= y <= 1:
             self._stroke = dict(kind=self.v_brush.get(), size=round(float(self.v_bsize.get()), 1),
                                 thick=round(float(self.v_thick.get()), 2), points=[[x, y]])
+            if self._stroke["kind"] == "rub":
+                self._stroke["only"] = self.only()
+            else:
+                self._stroke["over"] = bool(self.v_over.get())
             self.mark_stroke(x, y)
 
     def drag(self, event) -> None:
@@ -782,8 +814,23 @@ class App:
             self.foliage.pop()
             self.refoliage(wait)
 
-    def clear_foliage(self) -> None:
+    def only(self) -> str:
+        """The one kind the rub-out takes away, "" for every kind."""
+        return next((k for k, v in S.FOLIAGE.items() if v == self.v_only.get()), "")
+
+    def pick_only(self, brush: bool = True) -> None:
+        """What is rubbed out was picked: the brush rubs out, and the button below says what it takes off the map."""
+        if brush:
+            self.v_brush.set("rub")
+        only = self.only()
+        self.clear_button.configure(text=f"Take all the {S.FOLIAGE[only].lower() if only else 'foliage'} away")
+
+    def clear_foliage(self, wait: bool = False) -> None:
         from tkinter import messagebox
+        only = self.only()
+        if only:                                              # a rub-out of the whole map: undone as a stroke is
+            self.add_stroke(dict(kind="rub", only=only, all=True, points=[]), wait)
+            return
         if self.foliage and messagebox.askyesno("Fallout Map Maker", "Take away all the dead foliage brushed on this map?"):
             self.foliage = []
             self.refoliage()
