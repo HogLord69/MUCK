@@ -15,13 +15,7 @@ using geck::InputHandler;
 
 namespace {
 
-bool keyboardStateUnavailable() {
-#if defined(Q_OS_LINUX)
-    return qEnvironmentVariableIsEmpty("DISPLAY") && qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY");
-#else
-    return false;
-#endif
-}
+
 
 class HeadlessRenderTarget final : public sf::RenderTarget {
 public:
@@ -146,9 +140,6 @@ TEST_CASE("InputHandler forwards mouse events to the active registered-tool bran
 }
 
 TEST_CASE("InputHandler falls back when a registered-tool mouse press is not consumed", "[input][tools]") {
-    if (keyboardStateUnavailable()) {
-        SKIP("This path queries live keyboard state, which SFML cannot do on headless Linux");
-    }
     Harness h;
     InputHandler::Callbacks cb;
     cb.onToolMousePressed = [](sf::Vector2f, sf::Mouse::Button) {
@@ -182,9 +173,6 @@ TEST_CASE("InputHandler cancels the active registered-tool branch on unconsumed 
 }
 
 TEST_CASE("InputHandler enters tile-placing action on click in tile mode", "[input]") {
-    if (keyboardStateUnavailable()) {
-        SKIP("This path queries live keyboard state, which SFML cannot do on headless Linux");
-    }
     Harness h;
     h.handler.setCallbacks(InputHandler::Callbacks{});
     h.handler.setTilePlacementMode(true, /*tileIndex*/ 5);
@@ -195,9 +183,6 @@ TEST_CASE("InputHandler enters tile-placing action on click in tile mode", "[inp
 }
 
 TEST_CASE("InputHandler begins drag-selection on a plain click in select mode", "[input]") {
-    if (keyboardStateUnavailable()) {
-        SKIP("This path queries live keyboard state, which SFML cannot do on headless Linux");
-    }
     Harness h;
     h.handler.setCallbacks(InputHandler::Callbacks{});
     // Default mode is Select with SelectionMode::ALL.
@@ -210,9 +195,6 @@ TEST_CASE("InputHandler begins drag-selection on a plain click in select mode", 
 // The "Draw edge" polyline state machine: clicks append vertices, moves fire a live preview, right-click
 // with >=2 vertices finalizes.
 TEST_CASE("InputHandler builds an exit-grid edge line and finalizes it on right-click", "[input][line]") {
-    if (keyboardStateUnavailable()) {
-        SKIP("This path queries live keyboard state, which SFML cannot do on headless Linux");
-    }
     Harness h;
     std::vector<sf::Vector2f> finalized;
     int previewCalls = 0;
@@ -244,9 +226,6 @@ TEST_CASE("InputHandler builds an exit-grid edge line and finalizes it on right-
 }
 
 TEST_CASE("InputHandler cancels an exit-grid edge line on right-click with too few vertices", "[input][line]") {
-    if (keyboardStateUnavailable()) {
-        SKIP("This path queries live keyboard state, which SFML cannot do on headless Linux");
-    }
     Harness h;
     bool finalized = false;
     bool cancelled = false;
@@ -275,9 +254,6 @@ void pressKeyDirect(InputHandler& handler, sf::Keyboard::Key key) {
 } // namespace
 
 TEST_CASE("InputHandler's flip key toggles the Draw-edge side and re-fires the preview", "[input][line][flip]") {
-    if (keyboardStateUnavailable()) {
-        SKIP("This path queries live keyboard state, which SFML cannot do on headless Linux");
-    }
     InputHandler handler;
     int previewCalls = 0;
     bool lastPreviewFlip = false;
@@ -303,6 +279,42 @@ TEST_CASE("InputHandler's flip key toggles the Draw-edge side and re-fires the p
     CHECK_FALSE(handler.isMarkExitsFlipped());
     CHECK(previewCalls == 2);
     CHECK(lastPreviewFlip == false);
+}
+
+TEST_CASE("InputHandler uses host-supplied modifier state for selection", "[input]") {
+    Harness h;
+    h.handler.setSelectionMode(geck::SelectionMode::HEXES);
+
+    InputHandler::SelectionModifier used = InputHandler::SelectionModifier::NONE;
+
+    InputHandler::Callbacks callbacks;
+    callbacks.onSelectionClick = [&used](sf::Vector2f, InputHandler::SelectionModifier modifier) {
+        used = modifier;
+    };
+    h.handler.setCallbacks(callbacks);
+
+    h.handler.setModifierState({ .shift = true });
+    h.leftClick(100, 100);
+    CHECK(used == InputHandler::SelectionModifier::ADD_OR_REMOVE);
+
+    h.handler.setModifierState({ .control = true });
+    h.leftClick(120, 100);
+    CHECK(used == InputHandler::SelectionModifier::TOGGLE);
+
+    h.handler.setModifierState({ .alt = true });
+    h.leftClick(140, 100);
+    CHECK(used == InputHandler::SelectionModifier::ADD);
+}
+
+TEST_CASE("InputHandler captures Shift for roof tile placement", "[input]") {
+    Harness h;
+
+    h.handler.setModifierState({ .shift = true });
+    h.handler.setTilePlacementMode(true, 5);
+
+    h.leftClick(100, 100);
+
+    CHECK(h.handler.isTilePlacementRoof());
 }
 
 TEST_CASE("InputHandler forwards keys to the active registered-tool branch before global handlers", "[input][tools]") {
@@ -332,9 +344,6 @@ TEST_CASE("InputHandler forwards keys to the active registered-tool branch befor
 // GUI-only — see the pure snapToExitGridAngle tests for the geometry. Here we pin the no-op path: with
 // Shift up the re-fired preview cursor is the raw cursor.
 TEST_CASE("InputHandler's Draw-edge preview leaves the cursor unsnapped when Shift is up", "[input][line][snap]") {
-    if (keyboardStateUnavailable()) {
-        SKIP("This path queries live keyboard state, which SFML cannot do on headless Linux");
-    }
     InputHandler handler;
     sf::Vector2f lastCursor{ -1.f, -1.f };
     InputHandler::Callbacks cb;
@@ -351,9 +360,6 @@ TEST_CASE("InputHandler's Draw-edge preview leaves the cursor unsnapped when Shi
 }
 
 TEST_CASE("InputHandler's flip key does nothing outside Draw-edge mode, and resets on mode change", "[input][line][flip]") {
-    if (keyboardStateUnavailable()) {
-        SKIP("This path queries live keyboard state, which SFML cannot do on headless Linux");
-    }
     InputHandler handler;
     int previewCalls = 0;
     InputHandler::Callbacks cb;

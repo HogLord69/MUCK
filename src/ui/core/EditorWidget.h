@@ -305,6 +305,7 @@ public:
     bool isTilePlacementMode() const;
 
     // SFML rendering interface (called by SFMLWidget)
+    void setModifierState(bool shift, bool control, bool alt);
     void handleEvent(const sf::Event& event);
     void update(const float dt);
     void render(sf::RenderTarget& target, float dt);
