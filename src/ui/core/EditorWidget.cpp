@@ -162,11 +162,11 @@ namespace {
         VoidCallback _rotate;
     };
 
-    ToolModifiers currentToolModifiers() {
+    ToolModifiers currentToolModifiers(const InputHandler::ModifierState& modifiers) {
         return {
-            .shift = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RShift),
-            .control = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LControl) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RControl),
-            .alt = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LAlt) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RAlt),
+            .shift = modifiers.shift,
+            .control = modifiers.control,
+            .alt = modifiers.alt,
         };
     }
 
@@ -1079,6 +1079,12 @@ bool EditorWidget::isDoubleClick(sf::Vector2f worldPos) {
 }
 
 // SFML event handling interface (called by SFMLWidget)
+void EditorWidget::setModifierState(bool shift, bool control, bool alt) {
+    if (_inputHandler) {
+        _inputHandler->setModifierState({ .shift = shift, .control = control, .alt = alt });
+    }
+}
+
 void EditorWidget::handleEvent(const sf::Event& event) {
     if (const auto* resized = event.getIf<sf::Event::Resized>()) {
         _controller.viewport().updateViewForWindowSize(sf::Vector2u(resized->size.x, resized->size.y));
@@ -1444,7 +1450,7 @@ ToolMouseEvent EditorWidget::buildToolMouseEvent(sf::Vector2f worldPos, std::opt
     if (const auto tileIndex = screenToTileIndex(worldPos.x, worldPos.y, false); tileIndex.has_value()) {
         event.tileIndex = *tileIndex;
     }
-    event.modifiers = currentToolModifiers();
+    event.modifiers = currentToolModifiers(_inputHandler->modifierState());
     return event;
 }
 
@@ -1487,7 +1493,7 @@ bool EditorWidget::dispatchToolKeyPressed(const sf::Event::KeyPressed& event) {
     }
     const bool consumed = tool->onKeyPressed(ToolKeyEvent{
         .code = event.code,
-        .modifiers = currentToolModifiers(),
+        .modifiers = currentToolModifiers(_inputHandler->modifierState()),
     });
     if (consumed) {
         // A consumed key may change what the tool ghosts; rebuild the preview so it cannot render stale.
@@ -1588,7 +1594,7 @@ void EditorWidget::bindSelectionCallbacks(InputHandler::Callbacks& callbacks) {
 
 void EditorWidget::bindInteractionCallbacks(InputHandler::Callbacks& callbacks) {
     callbacks.onTilePlacement = [this](sf::Vector2f worldPos) {
-        bool isRoof = _inputHandler->isInTilePlacementMode() && sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift);
+        bool isRoof = _inputHandler->isInTilePlacementMode() && _inputHandler->isTilePlacementRoof();
         _tilePlacementManager->handleTilePlacement(worldPos, isRoof);
         clearDragSelectionPreview(); // Clear yellow selection tint after placement
     };

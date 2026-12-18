@@ -482,10 +482,7 @@ InputHandler::SelectionModifier InputHandler::selectionModifierFor(bool control,
 }
 
 InputHandler::SelectionModifier InputHandler::getSelectionModifier() const {
-    using sf::Keyboard::isKeyPressed;
-    using Key = sf::Keyboard::Key;
-    return selectionModifierFor(isKeyPressed(Key::LControl) || isKeyPressed(Key::RControl),
-        isKeyPressed(Key::LAlt) || isKeyPressed(Key::RAlt), isShiftPressed());
+    return selectionModifierFor(_modifierState.control, _modifierState.alt, _modifierState.shift);
 }
 
 sf::Vector2f InputHandler::pixelToWorld(sf::Vector2i pixelPos,
@@ -495,7 +492,7 @@ sf::Vector2f InputHandler::pixelToWorld(sf::Vector2i pixelPos,
 }
 
 bool InputHandler::isShiftPressed() const {
-    return sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RShift);
+    return _modifierState.shift;
 }
 
 sf::Vector2f InputHandler::maybeSnapMarkExitsCursor(sf::Vector2f cursor) const {
