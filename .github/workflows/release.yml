@@ -387,7 +387,7 @@ jobs:
           while IFS= read -r -d '' BINARY; do
             if file "$BINARY" | grep -q "Mach-O"; then
               echo "Checking: $BINARY"
-              lipo -verify_arch x86_64 arm64 "$BINARY"
+              lipo "$BINARY" -verify_arch x86_64 arm64
             fi
           done < <(find "$DIST_DIR/$APP_DIR" -type f -print0)
 
