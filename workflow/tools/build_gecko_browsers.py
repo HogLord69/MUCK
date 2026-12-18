@@ -151,16 +151,15 @@ def write_edit_profile() -> Path:
 
 def gecko_running() -> bool:
     try:
-        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq gecko.exe"],
-                             capture_output=True, text=True).stdout
-        return "gecko.exe" in out.lower()
+        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout.lower()
+        return '"muck.exe"' in out or '"gecko.exe"' in out       # gecko.exe: an install from before 2026-12-17
     except OSError:
         return False
 
 
 def edit(launch: bool) -> int:
     if gecko_running():
-        say("gecko is already running. Close it first: two copies fight over one settings file.")
+        say("M.U.C.K. is already running. Close it first: two copies fight over one settings file.")
         return 1
     sp = write_edit_profile()
     say(f"gecko profile -> your mod's working copy ({sp})")
@@ -168,7 +167,7 @@ def edit(launch: bool) -> int:
         return 0
     exe = config.gecko_exe()
     if not exe or not Path(exe).is_file():
-        say("gecko.exe not found. Download a release, or build it, then run:  python setup.py")
+        say("MUCK.exe not found. Download a release, or build it, then run:  python setup.py")
         return 1
     subprocess.Popen([str(exe)], cwd=str(Path(exe).parent))
     say("gecko started.")
@@ -237,7 +236,7 @@ def main() -> int:
     info = {"gecko": str(exe) if exe else "", "base": str(config.base_dir())}
     (OUT / "launch.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
     if not exe or not Path(exe).is_file():
-        say(f"  note: gecko.exe not found ({exe}); launchers are written anyway - run "
+        say(f"  note: MUCK.exe not found ({exe}); launchers are written anyway - run "
             f"`python setup.py` once it is installed")
     rebuild_fallback_art()
 

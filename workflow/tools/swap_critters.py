@@ -42,7 +42,7 @@ def main() -> int:
     a = ap.parse_args()
     if not a.dry_run:
         running = subprocess.run(["tasklist"], capture_output=True, text=True).stdout.lower()
-        if "gecko" in running or "fallout2" in running:
+        if "gecko" in running or "muck.exe" in running or "fallout2" in running:
             sys.exit("close gecko and the game first")
     src = {int(p, 16) for p in a.src.split(",")}
     dst = int(a.dst, 16)

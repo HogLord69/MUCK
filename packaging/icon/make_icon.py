@@ -3,7 +3,7 @@ in a dark frame.
 
     python packaging/icon/make_icon.py [--sheet PREVIEW.png]
 
-Writes resources/gecko.ico (Explorer, the taskbar and the title bar; built into gecko.exe by resources/gecko.rc),
+Writes resources/gecko.ico (Explorer, the taskbar and the title bar; built into MUCK.exe by resources/gecko.rc),
 resources/icon.png and icon-full-size.png (1024 pixels: the About box, Linux) and resources/gecko.icns (macOS).
 From 48 pixels up the icon shows him to the waist with his thumb up; below that his head alone, with thicker
 lines, since a whole figure at 16 pixels is a smudge. Every size is drawn on its own, never one picture scaled.

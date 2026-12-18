@@ -30,7 +30,7 @@ struct ModToolResult {
  * registry, the deploy chain) all live on the Python side; this starts it and reads the answer.
  *
  * The mod folder and the Python to run it come from Preferences > Mod Tools; with no Python named
- * there, the one that comes with gecko (python/ beside gecko.exe in the release zip).
+ * there, the one that comes with gecko (python/ beside MUCK.exe in the release zip).
  */
 class ModToolsRunner : public QObject {
     Q_OBJECT
@@ -52,12 +52,12 @@ public:
     static std::filesystem::path scriptFor(const std::filesystem::path& root);
     /// Whether @p root holds the script, i.e. the Tools menu can work.
     static bool isModToolsRoot(const std::filesystem::path& root);
-    /// The map workflow folder beside gecko.exe (the release zip's layout), else the nearest folder
-    /// above gecko.exe that holds the script, or empty: a mod that builds gecko inside its own project
+    /// The map workflow folder beside MUCK.exe (the release zip's layout), else the nearest folder
+    /// above MUCK.exe that holds the script, or empty: a mod that builds gecko inside its own project
     /// needs no setting there.
     static std::filesystem::path detectRootAboveApplication();
     /// The mod folder the Tools menu uses: @p configured (Preferences > Mod Tools) when it holds
-    /// the script, else the one found above gecko.exe, else empty.
+    /// the script, else the one found above MUCK.exe, else empty.
     static std::filesystem::path resolveRoot(const std::filesystem::path& configured);
 
     /// The map workflow's working copy of the game: config.json's "base" (a relative one is under @p root)

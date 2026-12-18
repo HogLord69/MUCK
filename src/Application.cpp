@@ -246,7 +246,7 @@ namespace {
 
 void Application::checkDataConfiguration() {
     auto& settings = *_settings;
-    // The full download has every game beside gecko.exe: nothing to ask.
+    // The full download has every game beside MUCK.exe: nothing to ask.
     if (!_cliDataPathOverride && bundled_setup::apply(settings, std::filesystem::path(QCoreApplication::applicationDirPath().toStdU16String()))) {
         settings.save();
     }
@@ -373,7 +373,7 @@ void Application::loadDataPaths() {
                 "In Preferences (it opens next, or File > Preferences), press Add Path..., then "
                 "Add Folder..., and choose your Fallout 2 folder, the one with master.dat in it. "
                 "Filling in the Game Location below the data paths works too.\n\n"
-                "Starting gecko.exe with --data \"<your Fallout 2 folder>\" also works.");
+                "Starting MUCK.exe with --data \"<your Fallout 2 folder>\" also works.");
             return;
         }
     }

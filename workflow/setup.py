@@ -12,7 +12,7 @@ that is copied (Fallout 2, to make base/) is checked afterwards to be byte-for-b
 
 Flags for scripts / no questions:
     --fallout2 PATH        your Fallout 2 install (the folder with master.dat; RPU in mods/)
-    --gecko PATH           gecko.exe
+    --gecko PATH           MUCK.exe
     --base PATH            an existing working copy to use instead of building one
     --game KEY=PATH        another game, repeatable. Keys: fo1 sonora nevada olympus
                            resurrection sotj yesterday nevada_extended
@@ -170,16 +170,18 @@ def find_game(key: str, all_dirs: list[Path]) -> Path | None:
 
 def find_gecko() -> Path | None:
     repo = config.REPO
-    cands = [repo / "gecko.exe", repo / "build" / "gecko.exe", repo / "build" / "Release" / "gecko.exe",
-             repo.parent / "gecko" / "gecko.exe"]
+    names = ("MUCK.exe", "gecko.exe")               # gecko.exe: the program's name before 2026-12-17
+    cands = [d / n for d in (repo, repo / "build", repo / "build" / "Release", repo.parent / "MUCK", repo.parent / "gecko")
+             for n in names]
     for sub in ("Downloads", "Desktop"):
         d = Path.home() / sub
         if d.is_dir():
-            cands += list(d.glob("gecko*/gecko.exe")) + list(d.glob("gecko*/*/gecko.exe"))
+            cands += [c for f, n in (("MUCK*", "MUCK.exe"), ("gecko*", "gecko.exe"))
+                      for c in list(d.glob(f"{f}/{n}")) + list(d.glob(f"{f}/*/{n}"))]
     for c in cands:
         if c.is_file():
             return c
-    w = shutil.which("gecko")
+    w = shutil.which("MUCK") or shutil.which("gecko")
     return Path(w) if w else None
 
 
@@ -342,16 +344,16 @@ def main() -> int:
     cfg["game_labels"] = {k: v for k, v in labels.items() if k in cfg["games"]}
 
     # --- gecko
-    say("\n3. gecko (the map editor)")
+    say("\n3. M.U.C.K. (the map editor)")
     g = Path(args.gecko) if args.gecko else config.gecko_exe()
     if not g or not Path(g).is_file():
         g = find_gecko()
-    gs = ask("  gecko.exe", str(g) if g else "", yes or bool(args.gecko))
+    gs = ask("  MUCK.exe", str(g) if g else "", yes or bool(args.gecko))
     if gs and Path(gs).is_file():
         cfg["gecko"] = gs
-        say(f"  gecko: {gs}")
+        say(f"  M.U.C.K.: {gs}")
     else:
-        say(f"  gecko.exe not found. Download the zip, unzip it anywhere: {RELEASES}\n"
+        say(f"  MUCK.exe not found. Download the zip, unzip it anywhere: {RELEASES}\n"
             f"  then run  python setup.py  again (or put its path in config.json).")
 
     if args.base:

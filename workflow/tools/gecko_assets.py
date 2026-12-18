@@ -16,7 +16,7 @@ picture, mirrored and resized copies, names and examine text, and Apply New Art
     python tools/gecko_assets.py building-create  PICTURE --height PX [--line ...] --prefix NAME --stamp STAMP
     python tools/gecko_assets.py tiles-preview PICTURE --block N [--roof] [--repeat-edges] ... --out PREVIEW.png
     python tools/gecko_assets.py tiles-create  PICTURE --block N [--roof] [...] --prefix NAME [--stamp STAMP]
-    python tools/gecko_assets.py apply --wait-pid N --gecko GECKO.EXE [--map MAP] [--dry-run]
+    python tools/gecko_assets.py apply --wait-pid N --gecko MUCK.EXE [--map MAP] [--dry-run]
     python tools/gecko_assets.py sources                 (the games gecko's object palette can show)
     python tools/gecko_assets.py source NAME [--new]     (one game's data paths, as gecko mounts them;
                                                           --new: and the pieces Fallout 2 doesn't have)
@@ -1250,7 +1250,7 @@ CRITTER_BLENDER = os.environ.get("BLENDER", r"C:\Program Files\Blender Foundatio
 
 
 def critter_home() -> Path:
-    """Where the critter pipeline is: gecko's own kit (a critter_kit folder beside gecko.exe, made by
+    """Where the critter pipeline is: gecko's own kit (a critter_kit folder beside MUCK.exe, made by
     tools/critter_kit.py, with its own Blender and everything a build reads) when there is one, else this folder."""
     spots = [ROOT.parent / "critter_kit", ROOT / "reference" / "gecko" / "build" / "critter_kit"]
     if os.environ.get("GECKO_DIR"):
@@ -1281,7 +1281,7 @@ def critter_env() -> dict:
 def critter_problem() -> str | None:
     home = critter_home()
     if not critter_maker().exists() or not (home / "art" / "hog_rigging_src" / "scripts").is_dir():
-        return ("Make Critter needs the 3D critter kit (a critter_kit folder beside gecko.exe), "
+        return ("Make Critter needs the 3D critter kit (a critter_kit folder beside MUCK.exe), "
                 "which this gecko doesn't have.")
     if not (home / "blender" / "blender.exe").exists() and not Path(CRITTER_BLENDER).exists():
         return f"Make Critter needs Blender 4.4, which isn't in the critter kit or at {CRITTER_BLENDER}."
@@ -1405,7 +1405,7 @@ def run_head(args: list[str], answer: str) -> dict:
     if problem:
         raise Refused(problem.replace("Make Critter", "Make Talking Head"))
     if not head_maker().exists():
-        raise Refused("Make Talking Head needs a newer 3D kit (critter_kit beside gecko.exe): this one has no "
+        raise Refused("Make Talking Head needs a newer 3D kit (critter_kit beside MUCK.exe): this one has no "
                       "talking heads.")
     r = subprocess.run([sys.executable, "-I", str(head_maker())] + args, capture_output=True, text=True,
                        encoding="utf-8", errors="replace", cwd=critter_home(), env=critter_env())
@@ -1986,7 +1986,7 @@ def geckos_running() -> int:
         out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout.lower()
     except OSError:
         return 0
-    return out.count('"gecko.exe"')
+    return out.count('"muck.exe"') + out.count('"gecko.exe"')     # gecko.exe: an install from before 2026-12-17
 
 
 class Tee:

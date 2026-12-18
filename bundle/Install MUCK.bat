@@ -27,7 +27,8 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 # where the release's parts are; a folder instead of the address is for trying this out (MUCK_FROM)
 $from = if ($env:MUCK_FROM) { $env:MUCK_FROM } else { 'https://github.com/HogLord69/MUCK/releases/latest/download' }
 $here = $env:MUCK_HERE.TrimEnd('\')
-$root = if (Test-Path -LiteralPath "$here\gecko.exe") { $here } else { Join-Path $here 'MUCK' }
+# run from inside an install it updates that one (gecko.exe is the program in an install from before 2026-12-17)
+$root = if ((Test-Path -LiteralPath "$here\MUCK.exe") -or (Test-Path -LiteralPath "$here\gecko.exe")) { $here } else { Join-Path $here 'MUCK' }
 $state = Join-Path $root 'installed'            # which parts are here, and the files of each
 $temp = Join-Path $root '_download'
 
@@ -54,8 +55,9 @@ function Get-Size([double]$bytes) { if ($bytes -ge 1GB) { '{0:N1} GB' -f ($bytes
 try {
     Write-Host 'M.U.C.K., the Modernized Universal Creation Kit' -ForegroundColor Green
     Write-Host "Folder: $root"
-    $exe = Join-Path $root 'gecko.exe'
-    while (Get-Process gecko -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) {
+    $exe = Join-Path $root 'MUCK.exe'
+    $old = Join-Path $root 'gecko.exe'              # the program's name before 2026-12-17; an update takes it away
+    while (Get-Process MUCK, gecko -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -or $_.Path -eq $old }) {
         if ($env:MUCK_QUIET) { throw 'M.U.C.K. is open. Close it first.' }
         Read-Host 'M.U.C.K. is open. Close it, then press Enter'
     }
@@ -124,8 +126,18 @@ try {
 
     Write-Host ''
     Write-Host 'M.U.C.K. is ready.' -ForegroundColor Green
+    $desktop = if ($env:MUCK_DESKTOP) { $env:MUCK_DESKTOP } else { [Environment]::GetFolderPath('Desktop') }
+    $link = Join-Path $desktop 'M.U.C.K.lnk'
+    if (Test-Path -LiteralPath $link) {
+        # the shortcut an install from before 2026-12-17 made opens gecko.exe, which is gone
+        $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+        if ($shortcut.TargetPath -eq $old) {
+            $shortcut.TargetPath = $exe
+            $shortcut.Save()
+            Write-Host 'The shortcut on the desktop opens MUCK.exe now.'
+        }
+    }
     if (-not $env:MUCK_QUIET) {
-        $link = Join-Path ([Environment]::GetFolderPath('Desktop')) 'M.U.C.K.lnk'
         if (-not (Test-Path -LiteralPath $link)) {
             $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
             $shortcut.TargetPath = $exe

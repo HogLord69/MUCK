@@ -10,7 +10,7 @@ Everything machine-specific lives in one file, workflow/config.json, which
                                             Read-only: it is only ever COPIED, to make base/.
       "base":     "",                       the working copy the tools read and deploy into.
                                             Empty = workflow/base
-      "gecko":    "C:/Tools/gecko/gecko.exe",
+      "gecko":    "C:/Tools/MUCK/MUCK.exe",
       "stamps":   "",                       stamp library. Empty = <repo>/resources/stamps
       "extra_stamps": [],                   more stamp folders (a second library)
       "own_worldmap": false,                true for a total conversion with its own world
@@ -94,10 +94,14 @@ def gecko_exe() -> Path | None:
     p = _path(load().get("gecko"))
     if p and p.is_file():
         return p
-    # the release zip has gecko.exe beside workflow/; a source build has it in build/
-    for cand in (REPO / "gecko.exe", REPO / "build" / "gecko.exe", REPO / "build" / "Release" / "gecko.exe"):
-        if cand.is_file():
-            return cand
+    # a config written when the program was gecko.exe, before 2026-12-17
+    if p and p.name.lower() == "gecko.exe" and p.with_name("MUCK.exe").is_file():
+        return p.with_name("MUCK.exe")
+    # the release zip has MUCK.exe beside workflow/; a source build has it in build/
+    for folder in (REPO, REPO / "build", REPO / "build" / "Release"):
+        for name in ("MUCK.exe", "gecko.exe"):
+            if (folder / name).is_file():
+                return folder / name
     return p
 
 
@@ -112,7 +116,7 @@ def own_worldmap() -> bool:
 
 def gecko_cli() -> Path:
     """gecko-cli.exe, the headless half of gecko (render, generate, reachability).
-    It ships in the same folder as gecko.exe."""
+    It ships in the same folder as MUCK.exe."""
     exe = gecko_exe()
     return Path(exe).with_name("gecko-cli.exe") if exe else REPO / "build" / "gecko-cli.exe"
 

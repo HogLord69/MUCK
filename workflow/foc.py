@@ -90,14 +90,14 @@ def doctor() -> int:
 
     exe = config.gecko_exe()
     if exe and Path(exe).is_file():
-        ok(f"gecko: {exe}")
+        ok(f"M.U.C.K.: {exe}")
         if config.gecko_cli().is_file():
-            ok("gecko-cli: next to gecko.exe")
+            ok("gecko-cli: next to MUCK.exe")
         else:
-            fail("gecko-cli.exe is not next to gecko.exe (render, exits and edges need it)",
+            fail("gecko-cli.exe is not next to MUCK.exe (render, exits and edges need it)",
                  "use the release zip, which ships both")
     else:
-        fail("gecko.exe not found", "download https://github.com/HogLord69/MUCK/releases/latest, "
+        fail("MUCK.exe not found", "download https://github.com/HogLord69/MUCK/releases/latest, "
              "unzip, then python setup.py")
 
     fo2 = config.fallout2_dir()

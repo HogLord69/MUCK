@@ -298,8 +298,10 @@ if(WIN32)
     add_executable(${PROJECT_NAME} WIN32 main.cpp)
     # Add Windows resource file for icon
     target_sources(${PROJECT_NAME} PRIVATE ${CMAKE_SOURCE_DIR}/resources/gecko.rc)
-    # The build does not look inside gecko.rc for the icon it names: without this a new gecko.ico never reaches gecko.exe.
+    # The build does not look inside gecko.rc for the icon it names: without this a new gecko.ico never reaches MUCK.exe.
     set_source_files_properties(${CMAKE_SOURCE_DIR}/resources/gecko.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/resources/gecko.ico)
+    # The program is MUCK.exe. The target keeps gecko's name, and with it the settings, logs and lock file stay where they were.
+    set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME "MUCK")
 elseif(APPLE)
     # Add icon to bundle
     set(MACOSX_BUNDLE_ICON_FILE gecko.icns)
