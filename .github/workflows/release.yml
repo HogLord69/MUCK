@@ -211,7 +211,7 @@ jobs:
               -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sfml-install"
           fi
 
-          cmake --build build --config Release --parallel
+          cmake --build build --config Release --parallel 2
           cmake --install build --config Release
 
       - name: Configure Windows
@@ -252,7 +252,7 @@ jobs:
             -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/sfml-install"
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel 2
 
       # Windows packaging - retain the original installer / ZIP fallback.
       - name: Package Windows
