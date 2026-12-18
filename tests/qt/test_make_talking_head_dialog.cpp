@@ -41,10 +41,22 @@ void writeText(const std::filesystem::path& path, const std::string& text) {
 }
 
 // A stand-in for the mod's tools/gecko_assets.py: answers the head commands, and notes each one's arguments.
-const char* FAKE_TOOLS = R"PY(import json, os, sys
+const char* FAKE_TOOLS = R"PY(import json, os, sys, tempfile
+
 kit = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-with open(os.path.join(kit, "calls.txt"), "a", encoding="utf-8") as f:
-    f.write(json.dumps(sys.argv[1:]) + "\n")
+
+calls_dir = os.path.join(kit, "calls")
+os.makedirs(calls_dir, exist_ok=True)
+
+fd, calls_path = tempfile.mkstemp(
+    prefix="call-",
+    suffix=".json",
+    dir=calls_dir
+)
+
+with os.fdopen(fd, "w", encoding="utf-8") as f:
+    json.dump(sys.argv[1:], f)
+
 cmd = sys.argv[1]
 work = os.path.join(kit, "work")
 still = {"png": os.path.join(kit, "still.png"), "px": 300.0, "x0": 300.0, "y0": 0.0, "top": 0.03, "chin": 0.66,
@@ -330,9 +342,20 @@ TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and m
         60000));
     CHECK_FALSE(make->isEnabled());
 
-    QFile calls(QDir(tmp.path()).filePath("calls.txt"));
-    REQUIRE(calls.open(QIODevice::ReadOnly));
-    const QString log = QString::fromUtf8(calls.readAll());
+    QDir callsDir(QDir(tmp.path()).filePath("calls"));
+    REQUIRE(callsDir.exists());
+
+    const QStringList callFiles =
+        callsDir.entryList({ "*.json" }, QDir::Files, QDir::Name);
+
+    QString log;
+
+    for (const QString& fileName : callFiles) {
+        QFile call(callsDir.filePath(fileName));
+        REQUIRE(call.open(QIODevice::ReadOnly));
+        log += QString::fromUtf8(call.readAll());
+        log += '\n';
+    }
     CHECK(log.count("\"head-test\"") == 7);
     CHECK(log.count("\"head-gestures\"") == 1);
     CHECK(log.count("\"head-move\"") == 2);
