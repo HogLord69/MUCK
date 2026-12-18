@@ -4,7 +4,7 @@
 #include "ui/widgets/SFMLWidget.h"
 #include "ui/input/InputHandler.h"
 // The stamp library + MapScriptApi are used by both the (scripting-only) Console and the always-on
-// area fill, so these are included unconditionally — only runScript itself stays #ifdef'd.
+// area fill, so these are included unconditionally — only runScript itself stays #ifdef'd
 #include "Application.h"
 #include "pattern/PatternLibrary.h"
 #include "pattern/PatternSerializer.h"
