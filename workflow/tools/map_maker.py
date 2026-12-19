@@ -32,7 +32,7 @@ optional, add the real thing (the window asks for them; they are remembered in ~
 
   Fallout 2          the game's own 256 colours (so the picture is exactly what the game can show, and the game's
                      worldmap tiles can be written: WRLDMP00.FRM onward, 350x300 each), its place circles and its
-                     lettering
+                     lettering, drawn as the game draws them (or as Fallout 1's map has them)
   Fallout: Sonora    Sonora's own art set into the map (its ruined towns, its crater, its surface grain, its sea
                      with pale green shallows) and the land's colours taken to Sonora's, so the map looks like
                      Sonora's. That art is Sonora's authors': it is read from your own copy and never shipped here,
@@ -44,6 +44,7 @@ Inside the mod's project both are found by themselves (base/ and the Sonora inst
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import sys
 import threading
@@ -70,18 +71,18 @@ HILLS_FROM = ("Rougher and darker", "Rougher", "Darker", "Lighter")
 TOWN_SIZES = {"A few buildings": 5, "Small town": 11, "Town": 20, "Large town": 30, "City": 60}
 CIRCLE_SIZES = ("Small", "Medium", "Large")
 CIRCLE_RADIUS = {"Small": 6, "Medium": 12, "Large": 24}
-GREEN = np.array([0.0, 255.0, 0.0])
+CIRCLE_LOOKS = {"fallout2": "Fallout 2's", "fallout1": "Fallout 1's"}
 KINDS = ("town", "crater", "burn", "pit", "circle")
 DEFAULTS = dict(across=4, down=3, hills_from=HILLS_FROM[0], hills_cover=0.40, hills_soft=0.15, follow=0.6,
                 water=True, water_sens=0.5, pale_lift=0.0, tones=0.85, seed=11, grid=True, sonora=True,
                 draws=False, dark_coast=True, sprawl=1.0, gather=True, forest=False, forest_sens=0.5, woods_green=True,
-                fill=False, fill_much=0.5, look="", look_much=1.0)
-QUICK = ("gather", "woods_green", "fill", "fill_much", "look", "look_much")   # settings that need no new ground
+                fill=False, fill_much=0.5, look="", look_much=1.0, circles="fallout2")
+QUICK = ("gather", "woods_green", "fill", "fill_much", "look", "look_much", "circles")        # settings that need no new ground
 # a brush's radius in the map's pixels, how thick it lays foliage, how strongly colour, how high it raises hills; a line's
 # width, and how whole a road still is
 BRUSH = dict(size=24, thick=0.7, strong=0.7, high=0.8, width=4, whole=0.7)
 BRUSH_SIZES, LINE_WIDTHS = (4, 120), (1, 16)
-ZOOMS = (0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.5, 2, 3, 4, 6, 8)
+ZOOMS = (0.25, 0.33, 0.5, 0.67, 0.8, 1, 2, 3, 4, 6, 8)      # whole steps from 1 on, so every pixel is as big as the next
 EVERYTHING = "Everything"                 # what a rub-out takes away, or one kind's name
 COLOURS = {"tint": "Colour", **S.GROUNDS}
 # everything set and brushed by hand, as the project keeps it, and the kinds of stroke each list holds
@@ -110,22 +111,23 @@ def found_folders() -> dict:
 
 
 class Game:
-    """What the user's own installs give: Fallout 2's colours, circles and lettering; Sonora's world map."""
+    """What the user's own installs give, or what is built in: Fallout 2's colours, circles and lettering; Sonora's world
+    map."""
 
     def __init__(self, fallout2: str | None = None, sonora: str | None = None, built_in: bool = True):
         self.fallout2 = self.sonora = ""
-        self.pal = self.circles = self.font = None
+        self.pal = self.colours = self.circles = self.font = None
         self._sonora_folder = None
         self._sonora_src = None
         self._sonora_picture = None
         self.built_in_colours = self.built_in_sonora = False
         if built_in:
             try:
-                self.pal = np.array(json.loads((BUILT_IN / "fallout2_palette.json").read_text(encoding="utf-8")), np.uint8)
-                assert self.pal.shape == (256, 3)
+                files = json.loads((BUILT_IN / "fallout2_worldmap.json").read_text(encoding="utf-8"))
+                self.take_fallout2(lambda name: base64.b64decode(files[name.lower()]))
                 self.built_in_colours = True
-            except (OSError, ValueError, AssertionError):
-                self.pal = None
+            except (OSError, ValueError, KeyError):
+                self.pal = self.colours = None
             if (BUILT_IN / "sonora_worldmap.png").is_file():
                 self._sonora_picture = BUILT_IN / "sonora_worldmap.png"
                 self.sonora, self.built_in_sonora = "built in", True
@@ -137,20 +139,21 @@ class Game:
     def set_fallout2(self, path: str) -> str:
         """Take a Fallout 2 folder; says what went wrong, or nothing."""
         try:
-            g = G.GameFolder(path)
-            pal = S.palette_rgb(g.read("color.pal"))
+            self.take_fallout2(G.GameFolder(path).read)
         except (OSError, KeyError, ValueError) as e:
             return f"No Fallout 2 in that folder ({e})."
-        self.pal, self.circles, self.font = pal, None, None
         self.fallout2 = str(path)
-        try:                                  # the circles and the lettering: nice to have
-            lst = [ln.split(";")[0].split(",")[0].strip() for ln in g.read("art\\intrface\\intrface.lst").decode("cp1252").splitlines()]
-            lst = [n for n in lst if n]
-            self.circles = {n: G.frm_first_frame(g.read("art\\intrface\\" + lst[336 + i])) for i, n in enumerate(CIRCLE_SIZES)}
-            self.font = G.Font(g.read("font1.aaf"))
-        except (OSError, KeyError, ValueError, IndexError):
-            self.circles = self.font = None
         return ""
+
+    def take_fallout2(self, read) -> None:
+        """Its colours, and its circles and lettering; from a game that has no such art, those there were before."""
+        blob = read("color.pal")
+        self.pal, self.colours = S.palette_rgb(blob), G.Colours(blob)
+        try:
+            circles = {n: G.frm_first_frame(read(f"art\\intrface\\wrldspr{i}.frm"))[2] for i, n in enumerate(CIRCLE_SIZES)}
+            self.font, self.circles = G.Font(read("font1.aaf")), circles
+        except (OSError, KeyError, ValueError, IndexError):
+            pass
 
     def set_sonora(self, path: str) -> str:
         try:
@@ -345,31 +348,72 @@ def paint_ground(src: Image.Image, s: dict, places: list[dict], game: Game, shap
                 hollow=hollow, shaping=shaping)
 
 
-def with_circles(rgb: np.ndarray, places: list[dict], game: Game) -> np.ndarray:
-    """The picture with the places' circles and names: the game's own circle art and lettering when Fallout 2 is
-    there, drawn ones when it is not."""
+def nearest_colours(rgb: np.ndarray, pal: np.ndarray) -> np.ndarray:
+    """Each pixel's nearest of the game's colours 1..228, with no dithering: a map in them already comes back as it is."""
+    flat, back = np.unique(rgb.reshape(-1, 3), axis=0, return_inverse=True)
+    far = ((flat[:, None].astype(int) - pal[None, 1:229].astype(int)) ** 2).sum(-1)
+    return (1 + far.argmin(1)).astype(np.uint8)[back.reshape(-1)].reshape(rgb.shape[:2])
+
+
+def fallout1_circle(img: np.ndarray, size: int) -> np.ndarray:
+    """Fallout 1's circle on a square of the picture (float RGB), `size` wide and in its middle. Fallout 1 has no circle
+    of its own to lay on the map: they are painted on its worldmap.frm, 48 wide, a thin dark green ring round a faint
+    tint. These are measured off the twelve of them, from the ground on both sides of the ring."""
+    n = img.shape[0]
+    yy, xx = np.mgrid[0:n, 0:n] - (n - 1) / 2.0
+    r, d = size / 2.0 - 1.5, np.hypot(xx, yy)
+    tint, ring = 0.25 * np.clip(r - d + 0.5, 0, 1), 0.85 * np.clip(1.25 - np.abs(d - r), 0, 1)
+    img = S.mix(img, np.broadcast_to(np.array([52.0, 156, 16]), img.shape), tint)
+    return S.mix(img, np.broadcast_to(np.array([8.0, 156, 10]), img.shape), ring)
+
+
+def write_name(out: np.ndarray, name: str, middle: int, top: int, game: Game, look: str) -> None:
+    """A place's name written on a picture (changed in place) as the game writes it, its middle and its top there."""
+    c, x, width = game.colours, middle - game.font.width(name) // 2, game.font.width(name)
+    x0, x1 = max(x, 0), min(x + width + 1, out.shape[1])
+    y0, y1 = max(top, 0), min(top + game.font.max_h + 1, out.shape[0])
+    if x1 <= x0 or y1 <= y0:
+        return
+    here = out[y0:y1, x0:x1]
+    idx = nearest_colours(here, game.pal)
+    was = idx.copy()
+    if look == "fallout1":                                    # its shadow
+        game.font.draw(idx, name, x - x0 + 1, top - y0 + 1, c.mixed(c.table[0]))
+    game.font.draw(idx, name, x - x0, top - y0, c.mixed(c.table[G.GREEN]))
+    here[idx != was] = game.pal[idx[idx != was]]
+
+
+def with_circles(rgb: np.ndarray, places: list[dict], game: Game, look: str = "fallout2", names: bool = True) -> np.ndarray:
+    """The picture with the places' circles and names, drawn as the game draws them: in its own colours, with its own
+    circles and lettering. Fallout 2's name is a pixel under its circle, with no shadow (fallout2.exe, 0x4C3FA8).
+    `look` "fallout1": the circles painted on Fallout 1's map, and its lettering, which has a shadow. With nothing of
+    Fallout 2's at hand at all, plain ones."""
     marks = [p for p in places if p["kind"] == "circle"]
     if not marks:
         return rgb
     H, W = rgb.shape[:2]
     if game.circles is not None and game.font is not None:
-        img = rgb.astype(float)
-        pal = game.pal.astype(float)
+        out = np.array(rgb, np.uint8, copy=True)
         for p in marks:
-            cw, ch, px = game.circles[p.get("size", "Large")]
+            art = game.circles[p.get("size", "Large")]
+            ch, cw = art.shape
             x, y = int(round(p["x"] * W)) - cw // 2, int(round(p["y"] * H)) - ch // 2
-            for gy in range(ch):
-                for gx in range(cw):
-                    v = px[gy, gx]
-                    if v and 0 <= y + gy < H and 0 <= x + gx < W:
-                        f = min(1.0, pal[v].mean() / 255.0)
-                        img[y + gy, x + gx] = img[y + gy, x + gx] * (1 - f) + GREEN * f
-            name = p.get("name", "")
-            if name:
-                tw = game.font.width(name)
-                game.font.draw(img, name, x + cw // 2 - tw // 2 + 1, y + ch + 3 + 1, (0, 0, 0))
-                game.font.draw(img, name, x + cw // 2 - tw // 2, y + ch + 3, GREEN)
-        return np.clip(img, 0, 255).astype(np.uint8)
+            x0, x1, y0, y1 = max(x, 0), min(x + cw, W), max(y, 0), min(y + ch, H)
+            if x1 > x0 and y1 > y0:
+                here = out[y0:y1, x0:x1]
+                if look == "fallout1":                        # the ground is dithered already, so each pixel by itself
+                    whole = np.pad(here, ((y0 - y, y + ch - y1), (x0 - x, x + cw - x1), (0, 0)), mode="edge").astype(float)
+                    drawn = np.clip(fallout1_circle(whole, cw), 0, 255).astype(np.uint8)[y0 - y:y1 - y, x0 - x:x1 - x]
+                    inside = (np.hypot(*(np.mgrid[0:ch, 0:cw] - (cw - 1) / 2.0)) <= cw / 2.0)[y0 - y:y1 - y, x0 - x:x1 - x]
+                    here[inside] = game.pal[nearest_colours(drawn, game.pal)][inside]
+                else:
+                    idx = nearest_colours(here, game.pal)
+                    was = idx.copy()
+                    game.colours.circle(idx, art, x - x0, y - y0)
+                    here[idx != was] = game.pal[idx[idx != was]]
+            if names and p.get("name"):
+                write_name(out, p["name"], x + cw // 2, y + ch + 1, game, look)
+        return out
     im = Image.fromarray(rgb).convert("RGBA")
     over = Image.new("RGBA", im.size, (0, 0, 0, 0))
     dr = ImageDraw.Draw(over)
@@ -439,6 +483,7 @@ class App:
         self._done = None
         self._photo = None
         self._view = None                         # what the canvas shows, whole, and what it was made from
+        self.small = False                        # it is shown smaller than it is
         self._view_of: tuple = ()
         self._view_part: tuple = ()
         self._view_job = None
@@ -585,6 +630,13 @@ class App:
         ttk.Label(row, text="and is named").pack(side="left")
         self.v_name = tk.StringVar(value="")
         ttk.Entry(row, textvariable=self.v_name, width=18).pack(side="left", padx=3)
+        row = ttk.Frame(spots)
+        row.pack(fill="x", pady=2)
+        ttk.Label(row, text="Circles are").pack(side="left")
+        self.v_circles = tk.StringVar(value=CIRCLE_LOOKS[DEFAULTS["circles"]])
+        cb = ttk.Combobox(row, values=list(CIRCLE_LOOKS.values()), textvariable=self.v_circles, state="readonly", width=12)
+        cb.pack(side="left", padx=3)
+        cb.bind("<<ComboboxSelected>>", lambda e: self.redraw())
         self.v_sprawl = slider(spots, "How far towns spread into the wasteland", 0.0, 1.5, DEFAULTS["sprawl"])
         ttk.Label(spots, text="Towns, craters, burns and pits show after\nyou paint the map again.", justify="left").pack(anchor="w", pady=6)
 
@@ -655,7 +707,7 @@ class App:
                   justify="left").pack(anchor="w")
         ttk.Separator(files).pack(fill="x", pady=5)
         ttk.Label(files, text="Your own games (optional)", font=bold).pack(anchor="w")
-        ttk.Label(files, text="Nothing here is needed. Fallout 2 adds the game's own place circles and lettering.",
+        ttk.Label(files, text="The Map Maker finds what it needs by itself. Set these only to use another copy.",
                   wraplength=250, justify="left").pack(anchor="w")
         button(files, "Fallout 2 folder...", self.pick_fallout2)
         self.f2_label = ttk.Label(files, text="", wraplength=250, justify="left")
@@ -718,10 +770,11 @@ class App:
             self.f2_label.configure(text="Not set: pictures are saved in full colour, circles are drawn, and the "
                                          "game's tiles cannot be written.")
         elif g.circles is None:
-            self.f2_label.configure(text="Not set. The game's colours are built in, so its tiles can be written; "
-                                         "circles and names are drawn.")
+            self.f2_label.configure(text="Found the game's colours, but not its circles and lettering: those are drawn.")
+        elif not g.fallout2:
+            self.f2_label.configure(text="Not set, and not needed: the game's colours, circles and lettering are built in.")
         else:
-            self.f2_label.configure(text="Found: the game's own circles and lettering.")
+            self.f2_label.configure(text="Found: the game's own colours, circles and lettering.")
         if g.built_in_sonora:
             self.sonora_label.configure(text="Built in: art from " + SONORA_CREDIT + ", used with their leave. "
                                              "Credit them when you share a map made with it.")
@@ -770,7 +823,8 @@ class App:
                     gather=bool(self.v_gather.get()), forest=bool(self.v_forest.get()),
                     forest_sens=float(self.v_fsens.get()), woods_green=bool(self.v_woods_green.get()),
                     fill=bool(self.v_fill.get()), fill_much=float(self.v_fill_much.get()),
-                    look=next(k for k, v in S.LOOKS.items() if v[0] == self.v_look.get()), look_much=float(self.v_look_much.get()))
+                    look=next(k for k, v in S.LOOKS.items() if v[0] == self.v_look.get()), look_much=float(self.v_look_much.get()),
+                    circles=self.circle_look())
 
     def apply_settings(self, s: dict) -> None:
         s = {**DEFAULTS, **s}
@@ -783,7 +837,11 @@ class App:
                          (self.v_fill, "fill"), (self.v_fill_much, "fill_much"), (self.v_look_much, "look_much")):
             var.set(s[key])
         self.v_look.set(S.LOOKS.get(s["look"], S.LOOKS[""])[0])
+        self.v_circles.set(CIRCLE_LOOKS.get(s["circles"], CIRCLE_LOOKS[DEFAULTS["circles"]]))
         self.v_sonora.set(bool(s["sonora"]) and bool(self.game.sonora))
+
+    def circle_look(self) -> str:
+        return next(k for k, v in CIRCLE_LOOKS.items() if v == self.v_circles.get())
 
     def size(self) -> tuple[int, int]:
         return int(self.v_across.get()) * TILE_W, int(self.v_down.get()) * TILE_H
@@ -879,20 +937,23 @@ class App:
         self._saved = self.project()
         self.say("Set the ground and the places, then Paint the map.")
 
+    def on_map(self) -> bool:
+        return self.v_show.get() == "map" and self.rgb is not None
+
     def shown(self) -> Image.Image | None:
-        """What the canvas shows, at the map's own size; made again only when something in it changed."""
-        if self.v_show.get() == "map" and self.rgb is not None:
-            of = self.rgb, self.game.circles, [p for p in self.places if p["kind"] == "circle"]
-        else:
-            of = self.src, None, self.size()
+        """What the canvas shows, at the map's own size; made again only when something in it changed. The names are left
+        out while it is shown smaller than that: show_view writes them then, at their own size, to be read."""
+        on_map = self.on_map()
+        self.small = (self.zoom or self.fitted()) < 1 and self.game.font is not None
+        of = (self.rgb if on_map else self.src, self.game.circles,
+              (self.size(), self.circle_look(), self.small, [p for p in self.places if p["kind"] == "circle"]))
         if self._view_of and of[0] is self._view_of[0] and of[1] is self._view_of[1] and of[2] == self._view_of[2]:
             return self._view
         self._view_of = of
         if of[0] is None:
             return None
-        if of[0] is self.rgb:
-            return Image.fromarray(with_circles(self.rgb, self.places, self.game))
-        return fit(self.src, *self.size())
+        rgb = self.rgb if on_map else np.asarray(fit(self.src, *self.size()))
+        return Image.fromarray(with_circles(rgb, self.places, self.game, self.circle_look(), names=not self.small))
 
     def canvas_size(self) -> tuple[int, int]:
         return max(self.canvas.winfo_width(), 50), max(self.canvas.winfo_height(), 50)
@@ -900,7 +961,8 @@ class App:
     def fitted(self) -> float:
         """The scale that shows the whole map."""
         cw, ch = self.canvas_size()
-        return min(cw / self._view.width, ch / self._view.height, 1.0)
+        w, h = self.rgb.shape[1::-1] if self.on_map() else self.size()
+        return min(cw / w, ch / h, 1.0)
 
     def redraw(self) -> None:
         self.canvas.delete("all")
@@ -913,16 +975,13 @@ class App:
         self.canvas.configure(scrollregion=(0, 0, max(int(iw), 1), max(int(ih), 1)))
         self.show_view()
         self.zoom_label.configure(text=f"{100 * self.scale:.0f}%")
-        on_map = self.v_show.get() == "map" and self.rgb is not None
-        colours = {"town": "#e8e0d0", "crater": "#ff6a30", "burn": "#ffa040", "pit": "#c0a0ff", "circle": "#40ff40"}
-        for p in self.places:                                 # marks for what the painted map does not show yet
-            if on_map and (p["kind"] == "circle" or not self.stale):
-                continue
+        on_map = self.on_map()
+        colours = {"town": "#e8e0d0", "crater": "#ff6a30", "burn": "#ffa040", "pit": "#c0a0ff"}
+        for p in in_the_ground(self.places) if self.stale or not on_map else []:        # what the map does not show yet
             x, y = p["x"] * iw, p["y"] * ih
-            r = 6 if p["kind"] != "circle" else CIRCLE_RADIUS[p.get("size", "Large")] * self.scale
-            self.canvas.create_oval(x - r, y - r, x + r, y + r, outline=colours[p["kind"]], width=2)
-            label = p.get("name") or (p["kind"] if p["kind"] != "town" else next(k for k, v in TOWN_SIZES.items() if v == p["size"]))
-            self.canvas.create_text(x, y + r + 8, text=label, fill=colours[p["kind"]], font=("Segoe UI", 8))
+            self.canvas.create_oval(x - 6, y - 6, x + 6, y + 6, outline=colours[p["kind"]], width=2)
+            label = p["kind"] if p["kind"] != "town" else next(k for k, v in TOWN_SIZES.items() if v == p["size"])
+            self.canvas.create_text(x, y + 14, text=label, fill=colours[p["kind"]], font=("Segoe UI", 8))
         seen = self.ground["shaping"] if on_map and self.ground is not None else []
         unseen = [("shaping", st) for st in self.shaping if st not in seen]
         if not on_map or self.ground is None:
@@ -946,10 +1005,18 @@ class App:
             return
         self._view_part = (a, b, c, d, s)
         part = im.crop((a, b, c, d))
+        marks = [p for p in self.places if p["kind"] == "circle" and p.get("name")] if self.small else []
         size = max(int(round(part.width * s)), 1), max(int(round(part.height * s)), 1)
         if size != part.size:
             part = part.resize(size, Image.NEAREST if s > 1 else Image.BILINEAR)
-        self._photo = ImageTk.PhotoImage(part)
+        if marks:
+            part = np.array(part)
+            for p in marks:
+                under = p["y"] * im.height + self.game.circles[p.get("size", "Large")].shape[0] / 2.0
+                write_name(part, p["name"], int(round((p["x"] * im.width - a) * s)), int(round((under - b) * s)) + 1,
+                           self.game, self.circle_look())
+            part = Image.fromarray(part)
+        self._photo_is, self._photo = part, ImageTk.PhotoImage(part)
         if self._image is None:
             self._image = self.canvas.create_image(a * s, b * s, anchor="nw", image=self._photo)
             self.canvas.tag_lower(self._image)
@@ -1344,7 +1411,7 @@ class App:
             return
         path = filedialog.asksaveasfilename(title="Save the picture", defaultextension=".png", filetypes=[("PNG picture", "*.png")])
         if path:
-            Image.fromarray(with_circles(self.rgb, self.places, self.game) if circles else self.rgb).save(path)
+            Image.fromarray(with_circles(self.rgb, self.places, self.game, self.circle_look()) if circles else self.rgb).save(path)
             self.say(f"Saved {path}")
 
     def save_tiles(self) -> None:
@@ -1451,7 +1518,7 @@ def main() -> int:
             s["across"], s["down"] = tiles_for(src, s["across"])
         rgb, idx = render(src, s, places, game, **brushed)
         if args.out:
-            Image.fromarray(with_circles(rgb, places, game) if args.circles else rgb).save(args.out)
+            Image.fromarray(with_circles(rgb, places, game, s["circles"]) if args.circles else rgb).save(args.out)
             print(f"wrote {args.out} ({rgb.shape[1]} x {rgb.shape[0]})")
         if args.tiles:
             if idx is None:
