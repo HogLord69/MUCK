@@ -25,7 +25,7 @@ namespace geck {
 
 namespace {
 
-    /** Trim ASCII whitespace, so marker lines match regardless of indentation or a trailing CR. */
+    /** Trim ASCII whitespace, so marker lines match regardless of indentation or a trailing CR */
     std::string_view trimmed(std::string_view line) {
         const auto first = line.find_first_not_of(" \t\r\n");
         if (first == std::string_view::npos) {
