@@ -254,12 +254,10 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel 2
 
-      # Windows packaging - retain the original installer / ZIP fallback.
+      # Windows packaging - include CMake-staged resources.
       - name: Package Windows
         if: matrix.platform == 'windows'
         shell: pwsh
-        env:
-          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
         run: |
           $ErrorActionPreference = "Stop"
 
@@ -272,7 +270,15 @@ jobs:
             throw "Could not find gecko.exe anywhere under build/"
           }
 
+          $exeDir = Split-Path $exe -Parent
+          $resourceDir = Join-Path $exeDir "resources"
+
+          if (-not (Test-Path $resourceDir -PathType Container)) {
+            throw "CMake-staged resources not found beside executable: $resourceDir"
+          }
+
           Copy-Item $exe "dist/"
+          Copy-Item $resourceDir "dist/resources" -Recurse
 
           $windeployqt = Join-Path $env:QT_ROOT_DIR "bin/windeployqt.exe"
           if (-not (Test-Path $windeployqt)) {
@@ -290,17 +296,13 @@ jobs:
           }
 
           if (Get-Command "makensis" -ErrorAction SilentlyContinue) {
-            $versionParts = $env:RELEASE_VERSION.Split('.')
-            if ($versionParts.Count -ne 3) {
-              throw "Invalid release version: $env:RELEASE_VERSION"
-            }
             @"
           !define APPNAME "GECK Mapper"
           !define COMPANYNAME "JanSimek"
           !define DESCRIPTION "Fallout 2 Map Editor"
-          !define VERSIONMAJOR $($versionParts[0])
-          !define VERSIONMINOR $($versionParts[1])
-          !define VERSIONBUILD $($versionParts[2])
+          !define VERSIONMAJOR 1
+          !define VERSIONMINOR 0
+          !define VERSIONBUILD 0
 
           RequestExecutionLevel admin
           InstallDir `$PROGRAMFILES64\GECKMapper
