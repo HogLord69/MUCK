@@ -95,7 +95,7 @@ void InputHandler::handleMousePressed(const sf::Event::MouseButtonPressed& event
                 finalizeExitGridLine();
             } else {
                 // Append the (Shift-snapped) vertex. The first STARTS a fresh edge; every vertex from
-                // the 2nd on CLOSES a segment, which the host freezes at the current flip.
+                // the 2nd on CLOSES a segment, which the host freezes at the current flip
                 const sf::Vector2f vertex = maybeSnapMarkExitsCursor(worldPos);
                 if (_lineVertices.empty()) {
                     if (_callbacks.onMarkExitsLineReset) {
