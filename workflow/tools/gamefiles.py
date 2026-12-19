@@ -106,8 +106,46 @@ class GameFolder:
         raise KeyError(f"{name} is not in {self.path}")
 
 
+GREEN = 992                                   # the world map's green, 0 31 0 in five bits a colour (colorTable[992])
+
+
+class Colours:
+    """color.pal as the game draws with it: its 256 colours, and its table from any colour, five bits each of red, green
+    and blue, to the one of them it uses for it. Whatever is see-through, a place's circle or the soft edge of a letter,
+    the game mixes through that table, so its green is the palette's own and not the one a sum would give. What is done
+    here is what fallout2.exe does (0x4C7B44, 0x48BF88, 0x442288), checked against a transcription of it."""
+
+    def __init__(self, blob: bytes):
+        import numpy as np
+        c = np.frombuffer(blob, np.uint8, 768).reshape(256, 3).astype(int)
+        self.five = np.where((c > 0x3F).any(1, keepdims=True), 0, c) >> 1
+        self.table = np.frombuffer(blob, np.uint8, 0x8000, 768)
+        self.grey = (self.five @ np.array([3, 6, 1]) // 10) >> 2              # how strongly a circle's pixel covers, 0..7
+        self.grey[0] = 0
+
+    def nearest(self, five):
+        return self.table[(five[..., 0] << 10) | (five[..., 1] << 5) | five[..., 2]]
+
+    def mixed(self, colour: int):
+        """[level 0..7][the colour there]: `colour` laid over it, level sevenths of the way."""
+        import numpy as np
+        level = np.arange(1, 8)[:, None, None]
+        over = (self.five[colour] * level + self.five[None] * (7 - level)) // 7
+        return np.vstack([np.arange(256, dtype=np.uint8)[None], self.nearest(over)])
+
+    def circle(self, idx, art, x: int, y: int) -> None:
+        """A place's circle (WRLDSPR0 to 2) laid on a picture in the game's colours, its top left at (x, y)."""
+        H, W = idx.shape
+        x0, y0, x1, y1 = max(x, 0), max(y, 0), min(x + art.shape[1], W), min(y + art.shape[0], H)
+        if x1 <= x0 or y1 <= y0:
+            return
+        there, a = idx[y0:y1, x0:x1], art[y0 - y:y1 - y, x0 - x:x1 - x]
+        new = self.nearest(self.five[self.mixed(self.table[GREEN])[self.grey[a], there]])
+        there[a != 0] = new[a != 0]
+
+
 class Font:
-    """One of the game's .aaf fonts, to draw the world map's place names."""
+    """One of the game's .aaf fonts. The world map's place names are in font1.aaf, the same file in Fallout 1 and 2."""
 
     def __init__(self, blob: bytes):
         if blob[:4] != b"AAFF":
@@ -116,28 +154,24 @@ class Font:
         self.glyphs = [struct.unpack_from(">HHI", blob, 12 + i * 8) for i in range(256)]
         self.data = blob[2060:]
 
-    def width(self, s: str) -> int:
-        return sum(self.glyphs[ord(c) & 0xFF][0] + self.letter_sp for c in s)
+    def _step(self, c: int) -> int:
+        return (self.word_sp if c == 32 else self.glyphs[c][0]) + self.letter_sp
 
-    def draw(self, img, s: str, x: int, y: int, colour) -> None:
-        """Blend text into an HxWx3 float image; a glyph byte is a blend level 0..7."""
-        import numpy as np
-        pen = x
-        H, W, _ = img.shape
-        colour = np.asarray(colour, float)
-        for ch in s:
-            w, h, off = self.glyphs[ord(ch) & 0xFF]
-            top = y + (self.max_h - h)        # glyphs sit on the bottom line
+    def width(self, s: str) -> int:
+        return sum(self._step(c) for c in s.encode("cp1252", "replace"))
+
+    def draw(self, idx, s: str, x: int, y: int, mixed) -> None:
+        """The text on a picture in the game's colours; `mixed` is Colours.mixed of its colour. A glyph's byte is how
+        far it covers, 0..7, and glyphs sit on the bottom line."""
+        H, W = idx.shape
+        for c in s.encode("cp1252", "replace"):
+            w, h, off = self.glyphs[c]
             for gy in range(h):
-                ty = top + gy
-                if not 0 <= ty < H:
-                    continue
+                ty = y + self.max_h - h + gy
                 for gx, a in enumerate(self.data[off + gy * w: off + (gy + 1) * w]):
-                    tx = pen + gx
-                    if a and 0 <= tx < W:
-                        f = min(1.0, a / 7.0)
-                        img[ty, tx] = img[ty, tx] * (1 - f) + colour * f
-            pen += w + self.letter_sp
+                    if a and 0 <= ty < H and 0 <= x + gx < W:
+                        idx[ty, x + gx] = mixed[min(a, 7)][idx[ty, x + gx]]
+            x += self._step(c)
 
 
 def frm_first_frame(blob: bytes):
