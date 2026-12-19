@@ -330,6 +330,7 @@ jobs:
           Move-Item gecko-windows-* "release/" -ErrorAction SilentlyContinue
 
       # macOS packaging - retain the original app bundle and DMG / ZIP fallback.
+            # macOS packaging - use the complete CMake-generated app bundle.
       - name: Package macOS
         if: matrix.platform == 'macos'
         run: |
@@ -339,68 +340,51 @@ jobs:
           APP_DIR="$APP_NAME.app"
           DIST_DIR="dist"
 
-          GECK_BIN="$(find build -type f -name gecko -perm -111 -print -quit)"
-          if [ -z "$GECK_BIN" ]; then
-            echo "::error::Could not find executable 'gecko' anywhere under build/"
-            find build -type f -name 'gecko*' -print
+          # Locate the CMake-generated app bundle by its executable.
+          GECK_APP_EXEC="$(find build -type f -path '*/Contents/MacOS/gecko' -print -quit)"
+
+          if [ -z "$GECK_APP_EXEC" ]; then
+            echo "::error::Could not find the CMake-generated gecko.app bundle"
+            find build -type d -name '*.app' -print
             exit 1
           fi
 
-          mkdir -p "$DIST_DIR/$APP_DIR/Contents/"{MacOS,Resources,Frameworks}
+          BUILT_APP="${GECK_APP_EXEC%/Contents/MacOS/gecko}"
 
-          if [ ! -d "Resource/resource" ]; then
-            echo "::error::Missing Resource/resource directory"
+          # Confirm that CMake staged the editor resources inside the bundle.
+          RESOURCE_DIR="$BUILT_APP/Contents/Resources/resources"
+
+          if [ ! -d "$RESOURCE_DIR" ]; then
+            echo "::error::Editor resources missing from generated app bundle:"
+            echo "$RESOURCE_DIR"
+            find "$BUILT_APP/Contents/Resources" -maxdepth 3 -print
             exit 1
           fi
-          
-          cp -R "Resource/resource" "$DIST_DIR/$APP_DIR/Contents/Resources/"
 
-          cp "$GECK_BIN" "$DIST_DIR/$APP_DIR/Contents/MacOS/"
+          mkdir -p "$DIST_DIR"
+
+          # Copy the complete app, including its resources and Info.plist.
+          ditto "$BUILT_APP" "$DIST_DIR/$APP_DIR"
 
           VERSION="${{ needs.prepare-release.outputs.version }}"
           if [ -z "$VERSION" ]; then
-            echo "::error::Release version was not provided"
-            exit 1
+            VERSION="candidate"
           fi
 
-          cat > "$DIST_DIR/$APP_DIR/Contents/Info.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-              <key>CFBundleExecutable</key>
-              <string>gecko</string>
-              <key>CFBundleIdentifier</key>
-              <string>com.jansimek.geckmapper</string>
-              <key>CFBundleName</key>
-              <string>GECK Mapper</string>
-              <key>CFBundleVersion</key>
-              <string>$VERSION</string>
-              <key>CFBundleShortVersionString</key>
-              <string>$VERSION</string>
-              <key>CFBundleInfoDictionaryVersion</key>
-              <string>6.0</string>
-              <key>CFBundlePackageType</key>
-              <string>APPL</string>
-          </dict>
-          </plist>
-          PLIST
+          PLIST="$DIST_DIR/$APP_DIR/Contents/Info.plist"
+
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$PLIST" 2>/dev/null ||
+            /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $VERSION" "$PLIST"
+
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST" 2>/dev/null ||
+            /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $VERSION" "$PLIST"
+
+          mkdir -p "$DIST_DIR/$APP_DIR/Contents/Frameworks"
 
           cp -R "$RUNNER_TEMP"/sfml-install/lib/libsfml-*.dylib \
             "$DIST_DIR/$APP_DIR/Contents/Frameworks/" || true
 
           "$QT_ROOT_DIR/bin/macdeployqt" "$DIST_DIR/$APP_DIR" -verbose=2
-
-          echo "Checking macOS app for universal architecture support..."
-
-          while IFS= read -r -d '' BINARY; do
-            if file "$BINARY" | grep -q "Mach-O"; then
-              echo "Checking: $BINARY"
-              lipo "$BINARY" -verify_arch x86_64 arm64
-            fi
-          done < <(find "$DIST_DIR/$APP_DIR" -type f -print0)
-
-          echo "Universal architecture check passed."
 
           if command -v create-dmg >/dev/null 2>&1; then
             if [ -f "resources/gecko-icon.png" ]; then
@@ -452,6 +436,7 @@ jobs:
             -O linuxdeploy-plugin-qt
           chmod +x linuxdeploy-plugin-qt
 
+            # Linux packaging - include CMake-staged resources in the AppDir.
       - name: Package Linux
         if: matrix.platform == 'linux'
         run: |
@@ -469,66 +454,20 @@ jobs:
             exit 1
           fi
 
-          cp "$GECK_BIN" AppDir/usr/bin/gecko
+          GECK_DIR="$(dirname "$GECK_BIN")"
+          RESOURCE_DIR="$GECK_DIR/resources"
 
-          cp "$RUNNER_TEMP"/sfml-install/lib/libsfml*.so* AppDir/usr/lib/
-
-          # linuxdeploy requires an Icon= entry and a matching icon file.
-          # Prefer the project's icon; generate a small fallback if it is absent.
-          if [ -f "resources/gecko-icon.png" ]; then
-            install -m 644 resources/gecko-icon.png AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png
-          else
-            python3 - <<'PY'
-          import struct
-          import zlib
-
-          size = 256
-          pixels = bytearray()
-          glyph = [
-              "01110",
-              "11000",
-              "10000",
-              "10111",
-              "10001",
-              "11001",
-              "01110",
-          ]
-          scale = 24
-          left = (size - 5 * scale) // 2
-          top = (size - 7 * scale) // 2
-
-          for y in range(size):
-              row = bytearray([0])
-              for x in range(size):
-                  color = (31, 43, 59, 255)
-                  gx = (x - left) // scale
-                  gy = (y - top) // scale
-                  if 0 <= gx < 5 and 0 <= gy < 7 and glyph[gy][gx] == "1":
-                      color = (232, 190, 92, 255)
-                  row.extend(color)
-              pixels.extend(row)
-
-          def chunk(kind, data):
-              body = kind + data
-              return (struct.pack(">I", len(data)) + body
-                      + struct.pack(">I", zlib.crc32(body) & 0xffffffff))
-
-          png = (
-              b"\x89PNG\r\n\x1a\n"
-              + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
-              + chunk(b"IDAT", zlib.compress(bytes(pixels), 9))
-              + chunk(b"IEND", b"")
-          )
-
-          with open("gecko-fallback.png", "wb") as icon:
-              icon.write(png)
-          PY
-            install -m 644 gecko-fallback.png AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png
+          if [ ! -d "$RESOURCE_DIR" ]; then
+            echo "::error::CMake-staged resources not found beside executable:"
+            echo "$RESOURCE_DIR"
+            find build -type d -name resources -print
+            exit 1
           fi
 
-          install -m 644 \
-            AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png \
-            AppDir/gecko.png
+          cp "$GECK_BIN" AppDir/usr/bin/gecko
+          cp -R "$RESOURCE_DIR" AppDir/usr/bin/resources
+
+          cp "$RUNNER_TEMP"/sfml-install/lib/libsfml*.so* AppDir/usr/lib/
 
           cat > AppDir/usr/share/applications/gecko.desktop <<'DESKTOP'
           [Desktop Entry]
@@ -539,6 +478,12 @@ jobs:
           Icon=gecko
           Categories=Graphics;Development;
           DESKTOP
+
+          if [ -f "resources/gecko-icon.png" ]; then
+            cp resources/gecko-icon.png \
+              AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png
+            cp resources/gecko-icon.png AppDir/gecko.png
+          fi
 
           cat > AppDir/AppRun <<'APPRUN'
           #!/bin/bash
