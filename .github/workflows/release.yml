@@ -329,8 +329,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path "release" | Out-Null
           Move-Item gecko-windows-* "release/" -ErrorAction SilentlyContinue
 
+      
       # macOS packaging - retain the original app bundle and DMG / ZIP fallback.
-            # macOS packaging - use the complete CMake-generated app bundle.
       - name: Package macOS
         if: matrix.platform == 'macos'
         run: |
@@ -340,51 +340,74 @@ jobs:
           APP_DIR="$APP_NAME.app"
           DIST_DIR="dist"
 
-          # Locate the CMake-generated app bundle by its executable.
-          GECK_APP_EXEC="$(find build -type f -path '*/Contents/MacOS/gecko' -print -quit)"
-
-          if [ -z "$GECK_APP_EXEC" ]; then
-            echo "::error::Could not find the CMake-generated gecko.app bundle"
-            find build -type d -name '*.app' -print
+          GECK_BIN="$(find build -type f -name gecko -perm -111 -print -quit)"
+          if [ -z "$GECK_BIN" ]; then
+            echo "::error::Could not find executable 'gecko' anywhere under build/"
+            find build -type f -name 'gecko*' -print
             exit 1
           fi
 
-          BUILT_APP="${GECK_APP_EXEC%/Contents/MacOS/gecko}"
+          mkdir -p "$DIST_DIR/$APP_DIR/Contents/"{MacOS,Resources,Frameworks}
 
-          # Confirm that CMake staged the editor resources inside the bundle.
-          RESOURCE_DIR="$BUILT_APP/Contents/Resources/resources"
+          # Copy editor resources into the app bundle.
+          cmake -E copy_directory \
+            resources \
+            "$DIST_DIR/$APP_DIR/Contents/Resources/resources"
 
-          if [ ! -d "$RESOURCE_DIR" ]; then
-            echo "::error::Editor resources missing from generated app bundle:"
-            echo "$RESOURCE_DIR"
-            find "$BUILT_APP/Contents/Resources" -maxdepth 3 -print
-            exit 1
-          fi
+          cmake -E copy_directory \
+            scripts \
+            "$DIST_DIR/$APP_DIR/Contents/Resources/resources/scripts"
 
-          mkdir -p "$DIST_DIR"
+          cmake -E copy \
+            resources/icon.png \
+            "$DIST_DIR/$APP_DIR/Contents/Resources/icon.png"
 
-          # Copy the complete app, including its resources and Info.plist.
-          ditto "$BUILT_APP" "$DIST_DIR/$APP_DIR"
+          cp "$GECK_BIN" "$DIST_DIR/$APP_DIR/Contents/MacOS/"
 
           VERSION="${{ needs.prepare-release.outputs.version }}"
           if [ -z "$VERSION" ]; then
-            VERSION="candidate"
+            echo "::error::Release version was not provided"
+            exit 1
           fi
 
-          PLIST="$DIST_DIR/$APP_DIR/Contents/Info.plist"
-
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$PLIST" 2>/dev/null ||
-            /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $VERSION" "$PLIST"
-
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST" 2>/dev/null ||
-            /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $VERSION" "$PLIST"
-
-          mkdir -p "$DIST_DIR/$APP_DIR/Contents/Frameworks"
+          cat > "$DIST_DIR/$APP_DIR/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleExecutable</key>
+              <string>gecko</string>
+              <key>CFBundleIdentifier</key>
+              <string>com.jansimek.geckmapper</string>
+              <key>CFBundleName</key>
+              <string>GECK Mapper</string>
+              <key>CFBundleVersion</key>
+              <string>$VERSION</string>
+              <key>CFBundleShortVersionString</key>
+              <string>$VERSION</string>
+              <key>CFBundleInfoDictionaryVersion</key>
+              <string>6.0</string>
+              <key>CFBundlePackageType</key>
+              <string>APPL</string>
+          </dict>
+          </plist>
+          PLIST
 
           cp -R "$RUNNER_TEMP"/sfml-install/lib/libsfml-*.dylib \
             "$DIST_DIR/$APP_DIR/Contents/Frameworks/" || true
 
           "$QT_ROOT_DIR/bin/macdeployqt" "$DIST_DIR/$APP_DIR" -verbose=2
+
+          echo "Checking macOS app for universal architecture support..."
+
+          while IFS= read -r -d '' BINARY; do
+            if file "$BINARY" | grep -q "Mach-O"; then
+              echo "Checking: $BINARY"
+              lipo -verify_arch x86_64 arm64 "$BINARY"
+            fi
+          done < <(find "$DIST_DIR/$APP_DIR" -type f -print0)
+
+          echo "Universal architecture check passed."
 
           if command -v create-dmg >/dev/null 2>&1; then
             if [ -f "resources/gecko-icon.png" ]; then
