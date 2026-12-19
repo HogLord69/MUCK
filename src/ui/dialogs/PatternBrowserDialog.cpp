@@ -239,7 +239,7 @@ std::optional<PatternBrowserDialog::StampGame> PatternBrowserDialog::bundledGame
     // this game's data these stamps would show, and stamp, the wrong pieces.
     return StampGame{ QString(), top, false,
         "the map workflow, which converts them, isn't set up here (it needs Python 3.10 or newer: run "
-        "python setup.py in the workflow folder beside gecko.exe)" };
+        "python setup.py in the workflow folder beside MUCK.exe)" };
 }
 
 PatternBrowserDialog::~PatternBrowserDialog() = default;

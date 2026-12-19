@@ -44,7 +44,7 @@ int main(int argc, char** argv) {
     // must register it explicitly to keep toolbar and menu icons available.
     Q_INIT_RESOURCE(icons);
 
-    // Single-instance guard: two gecko.exe processes racing for the one shared settings.json
+    // Single-instance guard: two MUCK.exe processes racing for the one shared settings.json
     // (a plain read/write with no locking of its own - see Settings::load/save) is a confirmed
     // way to get intermittent, hard-to-reproduce data-path corruption - a stray/orphaned second
     // instance (a "closed" window whose process never actually exited) silently competing with a

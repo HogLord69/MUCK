@@ -45,14 +45,14 @@ first time it is opened.
 
 With the program alone (`MUCK-windows-x64.zip`, or this repo if you build gecko yourself):
 
-1. Run `gecko.exe` and give it your Fallout 2 folder when Preferences asks. The first time
+1. Run `MUCK.exe` and give it your Fallout 2 folder when Preferences asks. The first time
    a tool needs it, gecko offers to make the **working copy**: a copy of your Fallout 2 (with
    the Restoration Project, where it is installed) in `workflow\base` (about 1.2 GB). Your
    real install is only read, and the copy step re-counts it afterwards and stops if anything
    changed. Once it's made, gecko offers to read the game from it.
-2. For other games to borrow from, double-click `Set up other games.bat` beside `gecko.exe`.
+2. For other games to borrow from, double-click `Set up other games.bat` beside `MUCK.exe`.
    It finds your games (press Enter to accept what it finds, or type a folder) and asks
-   where `gecko.exe` is. It adds games to the full download too.
+   where `MUCK.exe` is. It adds games to the full download too.
 
 Your answers go into `workflow\config.json`. It's a short text file: open it to change a
 path, or run setup again.

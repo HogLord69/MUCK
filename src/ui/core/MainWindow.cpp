@@ -195,7 +195,7 @@ MainWindow::MainWindow(std::shared_ptr<resource::GameResources> resources, std::
         const std::u8string shown = modTools.u8string();
         spdlog::info("Mod tools: {}", modTools.empty() ? std::string("not set up (Tools menu explains)")
                                                       : std::string(reinterpret_cast<const char*>(shown.data()), shown.size())
-                    + (ModToolsRunner::isModToolsRoot(configured) ? " (Preferences)" : " (found above gecko.exe)"));
+                    + (ModToolsRunner::isModToolsRoot(configured) ? " (Preferences)" : " (found above MUCK.exe)"));
     }
     _scriptSourceService = std::make_unique<ScriptSourceService>(*_resourcesShared, _settings, *_externalEditorLauncher, this);
 

@@ -8,7 +8,7 @@ The name is Golbolco's: he came up with it, and he has advised on the tools M.U.
 
 M.U.C.K. was called the HogLord Build of Gecko until December 2026. Its repository moved with the name, from `HogLord69/gecko` to [HogLord69/MUCK](https://github.com/HogLord69/MUCK); the old address still leads here.
 
-It keeps gecko's own files and folders, so an update keeps your settings: the program is `gecko.exe`, and its settings and stamps live where gecko keeps them (`%LOCALAPPDATA%\gecko\gecko`).
+The program is `MUCK.exe`. It keeps gecko's own folders, so an update keeps your settings: its settings and stamps live where gecko keeps them (`%LOCALAPPDATA%\gecko\gecko`).
 
 ## Download
 
@@ -18,7 +18,7 @@ Download **[Install-MUCK.bat](https://github.com/HogLord69/MUCK/releases/latest/
 
 The games are there as assets for making maps, not to play: Fallout 1 and 2 are without their scripts, dialogue, sound, movies and programs. **Play** starts a map in your own Fallout 2, which M.U.C.K. finds by itself where Steam or GOG put it.
 
-By hand: every zip on the [releases page](https://github.com/HogLord69/MUCK/releases/latest) unpacks into the same `MUCK` folder; then open `gecko.exe`. `MUCK-windows-x64.zip` alone is the program without the games: on first launch it asks for your Fallout 2 folder (the one with `master.dat` in it).
+By hand: every zip on the [releases page](https://github.com/HogLord69/MUCK/releases/latest) unpacks into the same `MUCK` folder; then open `MUCK.exe`. `MUCK-windows-x64.zip` alone is the program without the games: on first launch it asks for your Fallout 2 folder (the one with `master.dat` in it).
 
 In **File > Preferences** list one game at a time. Each game numbers its art and objects in its own lists, so with two games listed the top one's lists win and the other's maps show the wrong pieces. To use another game's pieces, see the next section.
 
@@ -36,7 +36,7 @@ Drop one on the map and it is brought into your mod first, with new numbers, so 
 
 **File > Browse Maps** has the same Game list: pick a game to look through its maps, thumbnails and preview drawn with its own data. They are looked at, not opened, since their object numbers mean other pieces in your game; to work on one, start M.U.C.K. on that game with `python foc.py browse`.
 
-It works with the [map workflow](#the-map-workflow) that comes with M.U.C.K. The full download has eight games in the list from the start; for any other, or with the program alone, double-click `Set up other games.bat` beside `gecko.exe` and give it the folders of the games you have. It finds the best-known total conversions by itself, and takes any other Fallout-engine game or mod (Et Tu, say) by its folder. M.U.C.K. finds the `workflow` folder by itself when it sits beside `gecko.exe`, as it does in the release zip (or set it in **File > Preferences > Mod Tools**).
+It works with the [map workflow](#the-map-workflow) that comes with M.U.C.K. The full download has eight games in the list from the start; for any other, or with the program alone, double-click `Set up other games.bat` beside `MUCK.exe` and give it the folders of the games you have. It finds the best-known total conversions by itself, and takes any other Fallout-engine game or mod (Et Tu, say) by its folder. M.U.C.K. finds the `workflow` folder by itself when it sits beside `MUCK.exe`, as it does in the release zip (or set it in **File > Preferences > Mod Tools**).
 
 ### Stamps that come with it
 
@@ -50,7 +50,7 @@ A stamp holds its game's object numbers, not pictures, so a stamp cut from anoth
 
 ### New scenery from a picture
 
-The **Tools** menu makes new art for your mod with the [map workflow](#the-map-workflow)'s tools, which gecko finds beside `gecko.exe`.
+The **Tools** menu makes new art for your mod with the [map workflow](#the-map-workflow)'s tools, which gecko finds beside `MUCK.exe`.
 
 ![Add Scenery from Picture: a film projector render, previewed beside the player on the hex grid](docs/hoglord/add-scenery.png)
 
@@ -74,7 +74,7 @@ Every new tile takes one line of `tiles.lst`, and the game reads a tile's number
 
 **Tools > Make Critter from 3D Model** turns a 3D model of a person (.glb, .gltf, .fbx, .obj, .dae or .blend, rigged or not) into a critter with every animation: standing, walking, running, each weapon and the deaths. A model with a rig of its own keeps its own weights; one without is bound by where each point is, and its joints are found from its shape, arms hanging or held out. The left pane has two tabs. **Shape** draws the body in 3D as it is fitted to the skeleton: **drag it** to turn it, and move a slider to reshape it at once, **Shoulders**, **Width**, **Chest**, **Waist**, **Belly**, **Arms**, **Head** and **Skin** (its skin's tone); **Strong** sets Fallout 2's tribal man's build and **As the Model Is** puts every slider back. **Joints** shows the model from the front and the side with every joint as a dot: **drag a dot** to where the joint really is, and the body is fitted to the joints as you left them (a left joint's twin on the right follows as its mirror; **Back to the Guess** undoes it). **Test** makes the real sprites from the sliders and the joints, standing in the six facings and walking, beside Fallout 2's own of its kind, at the height you set, so you see it before Make Critter builds every animation. A critter keeps its model's own proportions: the rigging's skeleton is set at the model's own joints and no bone is made longer or shorter. **Shoulders** sets how far apart they stand (Fallout 2's own man is broad, and a slim model may want 110 to 125%), and **Width** makes the whole body wider from side to side, trunk, arms and legs, with the shoulders and hips moved apart to match, while its depth and its head stay as they are. Both hold in every animation, the deaths included. **Chest** widens the chest at the armpits, **Waist** narrows or widens the waist, **Belly** brings a belly back toward a straight line from chest to groin, **Arms** makes the arms thicker or thinner, and **Head** sets the head's size within what its kind may have. Open hands are closed into fists, held as the rigging's own critters hold theirs, and an arm thinner than a person's is filled out to a person's build (a slim model's arms come out longer on the rigging, and would come out thinner too). **Colours** pulls its colours toward Fallout 2's own sprites: each colour keeps its hue, its lightest parts are brought down to the lightest of Fallout 2's own people and its darker parts kept, so at 100% it is no lighter than they are at their lightest and a person in white still reads lighter than one in black; skin is drawn in Fallout 2's own flesh colours, lighter or darker as **Skin** sets it. **Make Critter** builds it in a window of its own (about half an hour), then Apply New Art puts it in the game and the critter palette.
 
-Everything it needs comes in the zip: the `critter_kit` folder beside `gecko.exe` holds the rigging, its moves and weapons, and a copy of [Blender](https://www.blender.org) that does the rendering, so nothing has to be installed. It reads Fallout 2's own sprites from the working copy of the game, to time and colour the new critter by, and the critter comes with the special deaths as well as the ordinary ones. A build takes a few gigabytes of memory, so it starts a render only when there is room and waits when there is not.
+Everything it needs comes in the zip: the `critter_kit` folder beside `MUCK.exe` holds the rigging, its moves and weapons, and a copy of [Blender](https://www.blender.org) that does the rendering, so nothing has to be installed. It reads Fallout 2's own sprites from the working copy of the game, to time and colour the new critter by, and the critter comes with the special deaths as well as the ordinary ones. A build takes a few gigabytes of memory, so it starts a render only when there is room and waits when there is not.
 
 ### Talking heads from a 3D model
 
@@ -88,7 +88,7 @@ Everything it needs comes in the zip: the `critter_kit` folder beside `gecko.exe
 
 ![Its skin turned to clay and its eyes green](docs/hoglord/talking-head-look.png)
 
-The kit beside `gecko.exe` carries everything it uses: Blender, Rhubarb Lip Sync and its models (MIT), the lip-sync step of Dwelt Vauller's [VOCK](https://github.com/dweltvauller/vock) (MIT), and TeamX's snd2acm, which makes the game's sound files (free for entertainment and evaluation, never for making money).
+The kit beside `MUCK.exe` carries everything it uses: Blender, Rhubarb Lip Sync and its models (MIT), the lip-sync step of Dwelt Vauller's [VOCK](https://github.com/dweltvauller/vock) (MIT), and TeamX's snd2acm, which makes the game's sound files (free for entertainment and evaluation, never for making money).
 
 ### Dialogue for any critter
 
@@ -102,7 +102,7 @@ Everything it needs comes with M.U.C.K.: the map workflow carries the dialogue c
 
 ![A relief picture of West Texas, and the Fallout world map the Map Maker painted from it](docs/hoglord/map-maker.png)
 
-**Tools > Make World Map from Picture** opens the Fallout Map Maker in a window of its own. Open any picture of a map (satellite and shaded-relief pictures work best): blue becomes water, a slider sets how much of the land is hills, and towns, craters, burns, meteor pits and the game's place circles with their names are set by clicking. **Paint the map** takes about 20 seconds for a large one. It saves the picture, and the game's own worldmap tiles (`WRLDMP00.FRM` onward, 350 by 300 each, in Fallout 2's 256 colours) into a folder you choose. It opens with the working copy of the game as its Fallout 2, for the game's circles and lettering, and paints before any game is set up: Fallout 2's colours and the world map of *Fallout: Sonora* that it takes its ruins, craters and grain from come with it.
+**Tools > Make World Map from Picture** opens the Fallout Map Maker in a window of its own. Open any picture of a map (satellite and shaded-relief pictures work best): blue becomes water, a slider sets how much of the land is hills, and towns, craters, burns, meteor pits and the game's place circles with their names are set by clicking. The circles and names are drawn pixel for pixel as Fallout 2 draws them on its world map, or as Fallout 1's map has them. **Green is forest** paints a picture's forests as thick woods, living green or dead and grey. **Paint the map** takes about 20 seconds for a large one, and then it is brushed: **Shape** raises hills, flattens them, lays water and drains it (the ground is painted again, some seconds), and draws broken highways, dirt tracks, rivers and dry riverbeds; **Foliage** brushes on thick woods, dead trees, dry scrub, dead grass, burnt woods and dead orchards, a stroke taking the place of the foliage there or mixing with it, or fills the map by itself: scrub in the draws, trees under the hills, grass on the plains; **Colour** tints what it is brushed over, makes the ground red earth, salt, dunes, cracked mud, ash or glowing ground, and gives the whole map a look, such as Fallout 1's or a nuclear winter's. Each tab's **Rub out** takes away everything or only one kind, such as the dead grass, and leaves the rest. Most strokes show a second or two after they are made. Ctrl+Z and Ctrl+Y undo and redo, the mouse wheel zooms, dragging with the right button moves the map, `[` and `]` change the brush, and a project keeps every stroke; closing the window asks first when something is not saved. It saves the picture, and the game's own worldmap tiles (`WRLDMP00.FRM` onward, 350 by 300 each, in Fallout 2's 256 colours) into a folder you choose. It opens with the working copy of the game as its Fallout 2, and paints before any game is set up: Fallout 2's colours, circles and lettering and the world map of *Fallout: Sonora* that it takes its ruins, craters and grain from come with it.
 
 ### Town list labels
 
@@ -244,7 +244,7 @@ For anyone whose engine could play them. A head made with gestures has `<head>na
 - **The game's sound files** for a voiced line are made with snd2acm by ABel of TeamX, free for entertainment and evaluation and never for making money, as its notes say.
 - **A conversation's script** is made with the script headers of the [Fallout 2 Restoration Project](https://github.com/BGforgeNet/Fallout2_Restoration_Project) (killap's, updated by BGforge, from Interplay's own) and of [sfall](https://github.com/sfall-team/sfall) (GPL-3.0), and compiled with sfall's script compiler, sslc (GPL-3.0; its source is in sfall's repository), which the release zip carries with its licence.
 - **A voiced line is played** with the speech decoder of Alexander Batalov's [Fallout 2 Community Edition](https://github.com/alexbatalov/fallout2-ce), under its Sustainable Use License, which the release zip carries with it.
-- **The 3D kit** beside `gecko.exe` (Make Critter and Make Talking Head) carries [Blender](https://www.blender.org) by the Blender Foundation (GPL; its source is at blender.org), which does the rendering, and Arseny Kapoulkine's [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), which reads packed .glb models.
+- **The 3D kit** beside `MUCK.exe` (Make Critter and Make Talking Head) carries [Blender](https://www.blender.org) by the Blender Foundation (GPL; its source is at blender.org), which does the rendering, and Arseny Kapoulkine's [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), which reads packed .glb models.
 - **The release zip** carries its own [Python](https://www.python.org), the Python Software Foundation's (PSF licence), to run the tools.
 - **Fallout** and **Fallout 2** are Black Isle Studios' and Interplay's. Their assets are in the full download for making maps with, and neither game can be played from them.
 - **The Restoration Project Unofficial** is killap's Fallout 2 Restoration Project, kept up by [BGforge](https://github.com/BGforgeNet/Fallout2_Restoration_Project).

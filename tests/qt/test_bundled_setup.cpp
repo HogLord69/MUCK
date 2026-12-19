@@ -15,7 +15,7 @@
 #include <fstream>
 #include <string>
 
-// The full download: gecko.exe, the map workflow and Fallout 2's assets in one folder, which sets itself up.
+// The full download: MUCK.exe, the map workflow and Fallout 2's assets in one folder, which sets itself up.
 
 namespace {
 
@@ -28,7 +28,7 @@ void write(const fs::path& file, const std::string& text) {
 
 /// A full download unpacked in @p folder, as bundle/make_bundle.py lays it out.
 fs::path makeDownload(const fs::path& folder, bool full = true) {
-    write(folder / "gecko.exe", "exe");
+    write(folder / "MUCK.exe", "exe");
     write(folder / "workflow" / "tools" / "gecko_assets.py", "# tools");
     write(folder / "workflow" / (full ? "config.full.json" : "config.json"),
         full ? R"({"bundle": true, "base": "base", "games": {"fo1": "../games/Fallout 1", "sonora": "../games/Fallout Sonora"}})" : R"({"base": "base"})");

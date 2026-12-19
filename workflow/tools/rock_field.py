@@ -103,7 +103,7 @@ def main() -> int:
         AUTH, DEPL = a.dir, a.dir / "_no_deployed_copy"
     if not a.dry_run and not a.authored_only and not a.dir:
         running = subprocess.run(["tasklist"], capture_output=True, text=True).stdout.lower()
-        if "gecko" in running or "fallout2" in running:
+        if "gecko" in running or "muck.exe" in running or "fallout2" in running:
             sys.exit("close gecko and the game first")
     gi = GameIndex(pristine=False)
     names = [n.lower() for n in parse_lst(gi.vfs.read(r"art\tiles\tiles.lst"))]

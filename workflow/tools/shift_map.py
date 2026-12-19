@@ -281,7 +281,7 @@ def main() -> int:
         sys.exit("--dx and --dy must be even")
     if args.write:
         running = subprocess.run(["tasklist"], capture_output=True, text=True).stdout.lower()
-        if "gecko" in running or "fallout2" in running:
+        if "gecko" in running or "muck.exe" in running or "fallout2" in running:
             sys.exit("close gecko and the game first")
     gi = GameIndex(pristine=False)
     tiles = parse_lst(gi.vfs.read("art\\tiles\\tiles.lst"))

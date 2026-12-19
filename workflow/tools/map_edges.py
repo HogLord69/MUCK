@@ -388,7 +388,7 @@ def main() -> int:
         AUTH, DEPL = args.dir, args.dir / "_no_deployed_copy"
     if not args.preview and not args.dir:
         running = subprocess.run(["tasklist"], capture_output=True, text=True).stdout.lower()
-        if "gecko" in running or "fallout2" in running:
+        if "gecko" in running or "muck.exe" in running or "fallout2" in running:
             sys.exit("close gecko and the game first")
     gi = GameIndex(pristine=False)
     from foclib import parse_lst

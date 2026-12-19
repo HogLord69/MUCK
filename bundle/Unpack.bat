@@ -11,5 +11,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "    if ($e.FullName.EndsWith('/')) { [void][IO.Directory]::CreateDirectory($to); continue };" ^
   "    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to));" ^
   "    [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $to, $true) } } finally { $a.Dispose() } };" ^
-  "Write-Host ''; Write-Host 'Done. Open the HogLord Gecko folder and run gecko.exe.'"
+  "Write-Host ''; Write-Host 'Done. Open the HogLord Gecko folder and run MUCK.exe.'"
 pause
