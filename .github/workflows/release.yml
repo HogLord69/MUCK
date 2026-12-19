@@ -346,6 +346,13 @@ jobs:
 
           mkdir -p "$DIST_DIR/$APP_DIR/Contents/"{MacOS,Resources,Frameworks}
 
+          if [ ! -d "Resource/resource" ]; then
+            echo "::error::Missing Resource/resource directory"
+            exit 1
+          fi
+          
+          cp -R "Resource/resource" "$DIST_DIR/$APP_DIR/Contents/Resources/"
+
           cp "$GECK_BIN" "$DIST_DIR/$APP_DIR/Contents/MacOS/"
 
           VERSION="${{ needs.prepare-release.outputs.version }}"
