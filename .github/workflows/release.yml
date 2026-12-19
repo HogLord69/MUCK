@@ -436,7 +436,8 @@ jobs:
             -O linuxdeploy-plugin-qt
           chmod +x linuxdeploy-plugin-qt
 
-            # Linux packaging - include CMake-staged resources in the AppDir.
+      
+      # Linux packaging - include CMake-staged resources and retain icon generation.
       - name: Package Linux
         if: matrix.platform == 'linux'
         run: |
@@ -469,6 +470,63 @@ jobs:
 
           cp "$RUNNER_TEMP"/sfml-install/lib/libsfml*.so* AppDir/usr/lib/
 
+          # linuxdeploy requires an Icon= entry and a matching icon file.
+          # Prefer the project's icon; generate a small fallback if it is absent.
+          if [ -f "resources/gecko-icon.png" ]; then
+            install -m 644 resources/gecko-icon.png AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png
+          else
+            python3 - <<'PY'
+          import struct
+          import zlib
+
+          size = 256
+          pixels = bytearray()
+          glyph = [
+              "01110",
+              "11000",
+              "10000",
+              "10111",
+              "10001",
+              "11001",
+              "01110",
+          ]
+          scale = 24
+          left = (size - 5 * scale) // 2
+          top = (size - 7 * scale) // 2
+
+          for y in range(size):
+              row = bytearray([0])
+              for x in range(size):
+                  color = (31, 43, 59, 255)
+                  gx = (x - left) // scale
+                  gy = (y - top) // scale
+                  if 0 <= gx < 5 and 0 <= gy < 7 and glyph[gy][gx] == "1":
+                      color = (232, 190, 92, 255)
+                  row.extend(color)
+              pixels.extend(row)
+
+          def chunk(kind, data):
+              body = kind + data
+              return (struct.pack(">I", len(data)) + body
+                      + struct.pack(">I", zlib.crc32(body) & 0xffffffff))
+
+          png = (
+              b"\x89PNG\r\n\x1a\n"
+              + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
+              + chunk(b"IDAT", zlib.compress(bytes(pixels), 9))
+              + chunk(b"IEND", b"")
+          )
+
+          with open("gecko-fallback.png", "wb") as icon:
+              icon.write(png)
+          PY
+            install -m 644 gecko-fallback.png AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png
+          fi
+
+          install -m 644 \
+            AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png \
+            AppDir/gecko.png
+
           cat > AppDir/usr/share/applications/gecko.desktop <<'DESKTOP'
           [Desktop Entry]
           Type=Application
@@ -478,12 +536,6 @@ jobs:
           Icon=gecko
           Categories=Graphics;Development;
           DESKTOP
-
-          if [ -f "resources/gecko-icon.png" ]; then
-            cp resources/gecko-icon.png \
-              AppDir/usr/share/icons/hicolor/256x256/apps/gecko.png
-            cp resources/gecko-icon.png AppDir/gecko.png
-          fi
 
           cat > AppDir/AppRun <<'APPRUN'
           #!/bin/bash
