@@ -1,11 +1,13 @@
 #include "SFMLWidget.h"
 #include "ui/core/EditorWidget.h"
+#include "viewport/ViewportController.h"
 #include "ui/dragdrop/MimeTypes.h"
 
 #include <QPaintEvent>
 #include <QResizeEvent>
 #include <QMouseEvent>
 #include <QWheelEvent>
+#include <QNativeGestureEvent>
 #include <QPainter>
 #include <QCoreApplication>
 #include <algorithm>
@@ -102,13 +104,61 @@ void SFMLWidget::mouseMoveEvent(QMouseEvent* event) {
 void SFMLWidget::wheelEvent(QWheelEvent* event) {
     if (event && _editorWidget) {
         updateModifierState(event->modifiers());
+
+        // macOS trackpads provide pixel deltas for two-finger scrolling. Move the
+        // map by that screen-space distance instead of treating it as a zoom wheel.
+        const QPoint pixelDelta = event->pixelDelta();
+        if (!pixelDelta.isNull() && width() > 0 && height() > 0) {
+            const sf::Vector2f viewSize = _editorWidget->viewport().getView().getSize();
+            const sf::Vector2f worldDelta{
+                -static_cast<float>(pixelDelta.x()) * viewSize.x / static_cast<float>(width()),
+                -static_cast<float>(pixelDelta.y()) * viewSize.y / static_cast<float>(height())
+            };
+            _editorWidget->viewport().panBy(worldDelta);
+            event->accept();
+            return;
+        }
+
+        // Conventional mouse wheels (which normally have no pixelDelta) retain
+        // the existing zoom behaviour.
         handleSFMLEvent(createWheelEvent(event));
+        event->accept();
+        return;
     }
 
     QWidget::wheelEvent(event);
 }
 
 bool SFMLWidget::event(QEvent* event) {
+    if (event->type() == QEvent::NativeGesture && _editorWidget) {
+        auto* gesture = static_cast<QNativeGestureEvent*>(event);
+        if (gesture->gestureType() == Qt::ZoomNativeGesture) {
+            const float factor = 1.0f + static_cast<float>(gesture->value());
+            if (factor > 0.0f && width() > 0 && height() > 0) {
+                auto& viewport = _editorWidget->viewport();
+                const QPointF position = gesture->position();
+                const sf::Vector2f oldSize = viewport.getView().getSize();
+                const sf::Vector2f oldCenter = viewport.getView().getCenter();
+                const float xRatio = static_cast<float>(position.x()) / static_cast<float>(width()) - 0.5f;
+                const float yRatio = static_cast<float>(position.y()) / static_cast<float>(height()) - 0.5f;
+                const sf::Vector2f anchor{
+                    oldCenter.x + xRatio * oldSize.x,
+                    oldCenter.y + yRatio * oldSize.y
+                };
+
+                viewport.setZoomLevel(viewport.getZoomLevel() * factor);
+
+                const sf::Vector2f newSize = viewport.getView().getSize();
+                viewport.getView().setCenter({
+                    anchor.x - xRatio * newSize.x,
+                    anchor.y - yRatio * newSize.y
+                });
+            }
+            event->accept();
+            return true;
+        }
+    }
+
     // Claim Ctrl+C/X/V while the map has focus so they arrive as key presses for the editor's
     // copy/cut/paste, rather than firing a window-wide shortcut (the Log panel's Copy is one).
     if (event->type() == QEvent::ShortcutOverride && _editorWidget) {
