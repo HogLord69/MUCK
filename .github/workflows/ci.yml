@@ -5,13 +5,13 @@ name: CI
 # matches one of these patterns (a mixed code+docs change still builds).
 on:
   push:
-    branches: [ main, master, develop ]
+    branches: [ master, develop ]
     paths-ignore:
       - '**.md'
       - 'docs/**'
       - 'LICENSE'
   pull_request:
-    branches: [ main, master, develop ]
+    branches: [ master, develop ]
     paths-ignore:
       - '**.md'
       - 'docs/**'
@@ -19,10 +19,10 @@ on:
   workflow_dispatch:
 
 # Cancel superseded runs for the same branch/PR so the queue doesn't pile up with stale
-# builds. main and master are excluded, so mainline validation always runs to completion.
+# builds.  and master are excluded, so line validation always runs to completion.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 env:
   CMAKE_VERSION: 3.31.4
@@ -257,7 +257,7 @@ jobs:
         cache: true
 
     # Caching MSVC needs a compiler launcher, which the Visual Studio generator can't
-    # use — so the main build below switches to Ninja, which needs cl.exe on PATH.
+    # use — so the master build below switches to Ninja, which needs cl.exe on PATH.
     - name: Setup MSVC environment
       uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
       with:
