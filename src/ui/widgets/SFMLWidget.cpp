@@ -106,7 +106,7 @@ void SFMLWidget::wheelEvent(QWheelEvent* event) {
         updateModifierState(event->modifiers());
 
         // macOS trackpads provide pixel deltas for two-finger scrolling. Move the
-        // map by that screen-space distance instead of treating it as a zoom wheel.
+        // map by that screen-space distance instead of treating it as a zoom wheel
         const QPoint pixelDelta = event->pixelDelta();
         if (!pixelDelta.isNull() && width() > 0 && height() > 0) {
             const sf::Vector2f viewSize = _editorWidget->viewport().getView().getSize();
