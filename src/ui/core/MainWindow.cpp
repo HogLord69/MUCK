@@ -2156,6 +2156,7 @@ void MainWindow::keyPressEvent(QKeyEvent* event) {
     if (_currentEditorWidget) {
         SFMLWidget* sfmlWidget = _currentEditorWidget->getSFMLWidget();
         if (sfmlWidget) {
+            sfmlWidget->updateModifierState(event->modifiers());
             sf::Event sfmlEvent{ sf::Event::KeyPressed{ sf::Keyboard::Key::Unknown } };
             convertQtEventToSFML(event, sfmlEvent, true);
             sfmlWidget->handleSFMLEvent(sfmlEvent);
@@ -2168,6 +2169,7 @@ void MainWindow::keyReleaseEvent(QKeyEvent* event) {
     if (_currentEditorWidget) {
         SFMLWidget* sfmlWidget = _currentEditorWidget->getSFMLWidget();
         if (sfmlWidget) {
+            sfmlWidget->updateModifierState(event->modifiers());
             sf::Event sfmlEvent{ sf::Event::KeyReleased{ sf::Keyboard::Key::Unknown } };
             convertQtEventToSFML(event, sfmlEvent, false);
             sfmlWidget->handleSFMLEvent(sfmlEvent);
@@ -2221,12 +2223,15 @@ void MainWindow::convertQtEventToSFML(QKeyEvent* qtEvent, sf::Event& sfmlEvent, 
     }
 
     if (pressed) {
-        sfmlEvent = sf::Event::KeyPressed{ key };
+        sf::Event::KeyPressed keyPressed{ key };
+        keyPressed.alt = qtEvent->modifiers().testFlag(Qt::AltModifier);
+        keyPressed.control = qtEvent->modifiers().testFlag(Qt::ControlModifier);
+        keyPressed.shift = qtEvent->modifiers().testFlag(Qt::ShiftModifier);
+        keyPressed.system = qtEvent->modifiers().testFlag(Qt::MetaModifier);
+        sfmlEvent = keyPressed;
     } else {
         sfmlEvent = sf::Event::KeyReleased{ key };
     }
-
-    // SFML 3 events don't carry modifier state; check modifiers via sf::Keyboard::isKeyPressed() when needed
 }
 
 void MainWindow::connectPanelSignals() {

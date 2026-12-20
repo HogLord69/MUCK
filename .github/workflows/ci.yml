@@ -1,3 +1,4 @@
+
 name: CI
 
 # Skip CI for docs/text-only changes: a run is suppressed only when EVERY changed file
@@ -18,7 +19,7 @@ on:
   workflow_dispatch:
 
 # Cancel superseded runs for the same branch/PR so the queue doesn't pile up with stale
-# builds. master is excluded, so a merge's mainline validation always runs to completion.
+# builds.  and master are excluded, so line validation always runs to completion.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
@@ -87,7 +88,8 @@ jobs:
           zlib1g-dev \
           libxinerama-dev \
           libxi-dev \
-          ninja-build
+          ninja-build \
+          xvfb
 
     - name: Setup ccache
       uses: hendrikmuhs/ccache-action@d62db5f07c26379fc4b4e0916f098a92573c3b03 # v1.2.23
@@ -134,19 +136,19 @@ jobs:
     - name: Run tests
       run: |
         export LD_LIBRARY_PATH=${{ runner.temp }}/sfml-install/lib:$LD_LIBRARY_PATH
-        ctest --test-dir build --output-on-failure --parallel --timeout 600
-
+        export QT_QPA_PLATFORM=offscreen
+        xvfb-run -a sh -c '
+          echo "DISPLAY=$DISPLAY" xdpyinfo -display "$DISPLAY" >/dev/null && echo "X11 display OK"
+          ctest --test-dir build --output-on-failure --timeout 600 > /tmp/ctest.log 2>&1
+          result=$?
+          tail -n 120 /tmp/ctest.log
+          exit $result
+        '
+        
   build-macos:
     name: macOS - ${{ matrix.build_type }}
     runs-on: macos-latest
     timeout-minutes: 300
-    # macOS is the slowest runner and the maintainer develops on macOS (local builds cover
-    # it), so run it on mainline pushes + manual dispatch rather than on every PR.
-    # Release-only: a cold-cache macOS Debug build exceeds the 6-hour job limit, and the
-    # cancelled job never saves its ccache, so every later run starts cold too (that spiral
-    # kept master red from 2026-07-05). Debug coverage stays on the Linux and Windows jobs;
-    # a completing Release run keeps the shared macOS ccache warm.
-    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -219,6 +221,7 @@ jobs:
     - name: Run tests
       run: |
         export DYLD_LIBRARY_PATH=${{ runner.temp }}/sfml-install/lib:$DYLD_LIBRARY_PATH
+        export QT_QPA_PLATFORM=offscreen
         ctest --test-dir build --output-on-failure --parallel --timeout 600
 
   build-windows:
@@ -254,7 +257,7 @@ jobs:
         cache: true
 
     # Caching MSVC needs a compiler launcher, which the Visual Studio generator can't
-    # use — so the main build below switches to Ninja, which needs cl.exe on PATH.
+    # use — so the master build below switches to Ninja, which needs cl.exe on PATH.
     - name: Setup MSVC environment
       uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
       with:
@@ -283,7 +286,7 @@ jobs:
           -DBUILD_SHARED_LIBS=ON ^
           -DSFML_BUILD_AUDIO=OFF ^
           -DSFML_BUILD_NETWORK=OFF ^
-          -DCMAKE_INSTALL_PREFIX=${{ runner.temp }}/sfml-install
+          -DCMAKE_INSTALL_PREFIX=${{ runner.temp }}\sfml-install
         cmake --build build --config Release
         cmake --install build --config Release
         cd ..
@@ -301,7 +304,7 @@ jobs:
           -DCMAKE_POLICY_DEFAULT_CMP0141=NEW ^
           -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded ^
           -DQt6_DIR=%Qt6_DIR% ^
-          -DCMAKE_PREFIX_PATH=${{ runner.temp }}/sfml-install
+          -DCMAKE_PREFIX_PATH=${{ runner.temp }}\sfml-install
 
     - name: Build
       run: cmake --build build --config ${{ matrix.build_type }} --parallel
@@ -310,4 +313,5 @@ jobs:
       shell: cmd
       run: |
         set PATH=${{ runner.temp }}\sfml-install\bin;%PATH%
+        set QT_QPA_PLATFORM=offscreen
         ctest --test-dir build --output-on-failure --parallel --timeout 600

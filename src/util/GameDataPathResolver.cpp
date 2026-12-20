@@ -211,15 +211,18 @@ namespace {
         return text;
     }
 
-    // A path as UTF-8 with forward slashes, lower case and no trailing slash. Case and separators
-    // differ between spellings of one folder ("E:/gecko\resources", "e:\gecko\resources/"), and
-    // path::string() would go through the ANSI code page and throw on a name it cannot hold.
+    // A path as UTF-8 with forward slashes, lower case and no trailing slash.
     std::string comparisonKey(const std::filesystem::path& path) {
-        const std::u8string utf8 = path.lexically_normal().generic_u8string();
-        std::string key = lowered(std::string(utf8.begin(), utf8.end()));
+        const std::u8string utf8 = path.generic_u8string();
+        std::string key(utf8.begin(), utf8.end());
+
+        std::replace(key.begin(), key.end(), '\\', '/');
+        key = lowered(key);
+
         while (key.size() > 1 && key.back() == '/') {
             key.pop_back();
         }
+
         return key;
     }
 

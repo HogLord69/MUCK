@@ -57,7 +57,7 @@ private:
     static std::filesystem::path normalizeVfsPath(const std::filesystem::path& path);
     static std::string globToRegexPattern(const std::string& pattern);
 
-    vfspp::VirtualFileSystemPtr _vfs;
+    vfspp::VirtualFileSystemPtr<vfspp::MultiThreadedPolicy> _vfs;
     mutable std::mutex _mutex;
 };
 

@@ -55,32 +55,32 @@ public:
     }
 
     [[nodiscard]] bool Initialize() override {
-        [[maybe_unused]] auto lock = vfspp::ThreadingPolicy::Lock(m_Mutex);
+        [[maybe_unused]] auto lock = vfspp::MultiThreadedPolicy::Lock(m_Mutex);
         return InitializeImpl();
     }
 
     void Shutdown() override {
-        [[maybe_unused]] auto lock = vfspp::ThreadingPolicy::Lock(m_Mutex);
+        [[maybe_unused]] auto lock = vfspp::MultiThreadedPolicy::Lock(m_Mutex);
         ShutdownImpl();
     }
 
     [[nodiscard]] bool IsInitialized() const override {
-        [[maybe_unused]] auto lock = vfspp::ThreadingPolicy::Lock(m_Mutex);
+        [[maybe_unused]] auto lock = vfspp::MultiThreadedPolicy::Lock(m_Mutex);
         return m_IsInitialized;
     }
 
     [[nodiscard]] const std::string& BasePath() const override {
-        [[maybe_unused]] auto lock = vfspp::ThreadingPolicy::Lock(m_Mutex);
+        [[maybe_unused]] auto lock = vfspp::MultiThreadedPolicy::Lock(m_Mutex);
         return m_BasePath;
     }
 
     [[nodiscard]] const std::string& VirtualPath() const override {
-        [[maybe_unused]] auto lock = vfspp::ThreadingPolicy::Lock(m_Mutex);
+        [[maybe_unused]] auto lock = vfspp::MultiThreadedPolicy::Lock(m_Mutex);
         return m_AliasPath;
     }
 
     [[nodiscard]] vfspp::IFileSystem::FilesList GetFilesList() const override {
-        [[maybe_unused]] auto lock = vfspp::ThreadingPolicy::Lock(m_Mutex);
+        [[maybe_unused]] auto lock = vfspp::MultiThreadedPolicy::Lock(m_Mutex);
         return GetFilesListImpl();
     }
 
@@ -89,7 +89,7 @@ public:
     }
 
     vfspp::IFilePtr OpenFile(const std::string& virtualPath, vfspp::IFile::FileMode mode) override {
-        [[maybe_unused]] auto lock = vfspp::ThreadingPolicy::Lock(m_Mutex);
+        [[maybe_unused]] auto lock = vfspp::MultiThreadedPolicy::Lock(m_Mutex);
         return OpenFileImpl(virtualPath, mode);
     }
 
@@ -116,7 +116,7 @@ public:
     }
 
     [[nodiscard]] bool IsFileExists(const std::string& virtualPath) const override {
-        [[maybe_unused]] auto lock = vfspp::ThreadingPolicy::Lock(m_Mutex);
+        [[maybe_unused]] auto lock = vfspp::MultiThreadedPolicy::Lock(m_Mutex);
         return m_Files.find(virtualPath) != m_Files.end();
     }
 

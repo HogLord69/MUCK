@@ -40,12 +40,12 @@ public:
     }
 
     [[nodiscard]] const vfspp::FileInfo& GetFileInfo() const override {
-        [[maybe_unused]] auto lock = vfspp::ThreadingPolicy::Lock(m_Mutex);
+        [[maybe_unused]] auto lock = vfspp::MultiThreadedPolicy::Lock(m_Mutex);
         return m_FileInfo;
     }
 
     [[nodiscard]] uint64_t Size() const override {
-        [[maybe_unused]] auto lock = vfspp::ThreadingPolicy::Lock(m_Mutex);
+        [[maybe_unused]] auto lock = vfspp::MultiThreadedPolicy::Lock(m_Mutex);
         return m_datEntry->getDecompressedSize();
     }
 
@@ -54,39 +54,39 @@ public:
     }
 
     [[nodiscard]] bool Open(FileMode mode) override {
-        [[maybe_unused]] auto lock = vfspp::ThreadingPolicy::Lock(m_Mutex);
+        [[maybe_unused]] auto lock = vfspp::MultiThreadedPolicy::Lock(m_Mutex);
         return OpenImpl(mode);
     }
 
     void Close() override {
-        [[maybe_unused]] auto lock = vfspp::ThreadingPolicy::Lock(m_Mutex);
+        [[maybe_unused]] auto lock = vfspp::MultiThreadedPolicy::Lock(m_Mutex);
         m_IsOpened = false;
         m_SeekPos = 0;
         m_Data.clear();
     }
 
     [[nodiscard]] bool IsOpened() const override {
-        [[maybe_unused]] auto lock = vfspp::ThreadingPolicy::Lock(m_Mutex);
+        [[maybe_unused]] auto lock = vfspp::MultiThreadedPolicy::Lock(m_Mutex);
         return m_IsOpened;
     }
 
     uint64_t Seek(uint64_t offset, Origin origin) override {
-        [[maybe_unused]] auto lock = vfspp::ThreadingPolicy::Lock(m_Mutex);
+        [[maybe_unused]] auto lock = vfspp::MultiThreadedPolicy::Lock(m_Mutex);
         return SeekImpl(offset, origin);
     }
 
     [[nodiscard]] uint64_t Tell() const override {
-        [[maybe_unused]] auto lock = vfspp::ThreadingPolicy::Lock(m_Mutex);
+        [[maybe_unused]] auto lock = vfspp::MultiThreadedPolicy::Lock(m_Mutex);
         return m_SeekPos;
     }
 
     uint64_t Read(std::span<uint8_t> buffer) override {
-        [[maybe_unused]] auto lock = vfspp::ThreadingPolicy::Lock(m_Mutex);
+        [[maybe_unused]] auto lock = vfspp::MultiThreadedPolicy::Lock(m_Mutex);
         return ReadImpl(buffer);
     }
 
     uint64_t Read(std::vector<uint8_t>& buffer, uint64_t size) override {
-        [[maybe_unused]] auto lock = vfspp::ThreadingPolicy::Lock(m_Mutex);
+        [[maybe_unused]] auto lock = vfspp::MultiThreadedPolicy::Lock(m_Mutex);
         buffer.resize(size);
         return ReadImpl(std::span<uint8_t>(buffer.data(), buffer.size()));
     }

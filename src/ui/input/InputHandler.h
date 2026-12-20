@@ -32,6 +32,14 @@ public:
         ADD_OR_REMOVE // Shift+Click - the item under the cursor goes in, or comes out; Shift+Drag adds
     };
 
+    // Modifier state is supplied by the Qt host from the input event. InputHandler must not query
+    // the operating system directly: SFML's global keyboard polling requires a live desktop display.
+    struct ModifierState {
+        bool shift = false;
+        bool control = false;
+        bool alt = false;
+    };
+
     /// The modifier a click or drag-select takes from the keys held (Ctrl before Alt before Shift).
     static SelectionModifier selectionModifierFor(bool control, bool alt, bool shift);
 
@@ -118,6 +126,10 @@ public:
 
     InputHandler() = default;
     ~InputHandler() = default;
+
+    void setModifierState(ModifierState state) { _modifierState = state; }
+    ModifierState modifierState() const { return _modifierState; }
+    bool isTilePlacementRoof() const { return _tilePlacementIsRoof; }
 
     /**
      * @brief Main event handler - processes SFML events
@@ -207,6 +219,7 @@ private:
 
     // State
     Callbacks _callbacks;
+    ModifierState _modifierState;
 
     EditorAction _currentAction = EditorAction::NONE;
     SelectionMode _selectionMode = SelectionMode::ALL;
