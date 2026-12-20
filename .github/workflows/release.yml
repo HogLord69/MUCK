@@ -297,9 +297,9 @@ jobs:
 
           if (Get-Command "makensis" -ErrorAction SilentlyContinue) {
             @"
-          !define APPNAME "GECK Mapper"
+          !define APPNAME "MUCK"
           !define COMPANYNAME "JanSimek"
-          !define DESCRIPTION "Fallout 2 Map Editor"
+          !define DESCRIPTION "Fallout Map Editor"
           !define VERSIONMAJOR 1
           !define VERSIONMINOR 0
           !define VERSIONBUILD 0
