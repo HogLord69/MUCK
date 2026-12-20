@@ -263,11 +263,11 @@ jobs:
 
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
 
-          $exe = Get-ChildItem -Path "build" -Filter "gecko.exe" -Recurse -File |
+          $exe = Get-ChildItem -Path "build" -Filter "muck.exe" -Recurse -File |
             Select-Object -First 1 -ExpandProperty FullName
 
           if (-not $exe) {
-            throw "Could not find gecko.exe anywhere under build/"
+            throw "Could not find muck.exe anywhere under build/"
           }
 
           $exeDir = Split-Path $exe -Parent
@@ -285,7 +285,7 @@ jobs:
             throw "Could not find windeployqt: $windeployqt"
           }
 
-          & $windeployqt --release --compiler-runtime "dist/gecko.exe"
+          & $windeployqt --release --compiler-runtime "dist/muck.exe"
           if ($LASTEXITCODE -ne 0) {
             throw "windeployqt failed"
           }
