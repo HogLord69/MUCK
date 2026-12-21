@@ -19,6 +19,7 @@
 #include "editor/Object.h"
 #include "scripting/EditArea.h"
 #include "format/lst/Lst.h"
+#include "format/map/ItemDefaults.h"
 #include "format/map/Map.h"
 #include "format/map/MapObject.h"
 #include "format/map/Tile.h"
@@ -620,6 +621,16 @@ bool MapScriptApi::placeObject(uint32_t proPid, uint32_t frmPid, int hex, uint32
     mapObject->y = 0;
     mapObject->pro_pid = proPid;
     mapObject->frm_pid = frmPid;
+    // A critter a script places takes its proto's hit points, as one dragged from the palette does.
+    if (((proPid >> 24) & 0xFF) == static_cast<uint32_t>(Pro::OBJECT_TYPE::CRITTER)) {
+        try {
+            if (const Pro* pro = resourcesRef().loadPro(proPid); pro != nullptr) {
+                applyCritterDefaults(*mapObject, *pro);
+            }
+        } catch (const std::exception&) {
+            // no proto to read: it is placed as before
+        }
+    }
 
     return registerObject(mapObject, hex, frmPid, direction);
 }

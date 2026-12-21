@@ -33,6 +33,25 @@ inline void applyItemDefaults(MapObject& object, const Pro& pro) {
     }
 }
 
+// A new critter's own data, from its proto, as the engine sets it when it
+// makes one (_proto_update_init: data.critter.hp = its maximum hit points,
+// the proto's base and bonus together). The engine never refills them when a
+// map loads (critter.cc critterGetHitPoints reads what the map file holds),
+// so a critter gecko placed with none stood and talked in the game, and
+// looking at it said "You see the remains of".
+inline void applyCritterDefaults(MapObject& object, const Pro& pro) {
+    if (pro.type() != Pro::OBJECT_TYPE::CRITTER) {
+        return;
+    }
+    object.current_hp = pro.critterData.maxHitPoints + pro.critterData.bonusHealthPoints;
+}
+
+// What a newly placed piece of any kind takes from its proto.
+inline void applyProtoDefaults(MapObject& object, const Pro& pro) {
+    applyItemDefaults(object, pro);
+    applyCritterDefaults(object, pro);
+}
+
 inline bool isAmmoProto(const Pro& pro) {
     return pro.type() == Pro::OBJECT_TYPE::ITEM && pro.itemType() == Pro::ITEM_TYPE::AMMO;
 }

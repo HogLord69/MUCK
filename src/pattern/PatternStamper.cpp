@@ -8,6 +8,7 @@
 #include "editor/HexGeometry.h"
 #include "editor/HexagonGrid.h"
 #include "editor/Object.h"
+#include "format/map/ItemDefaults.h"
 #include "format/map/Map.h"
 #include "format/map/MapObject.h"
 #include "pattern/FillPlan.h"
@@ -116,6 +117,17 @@ std::shared_ptr<MapObject> PatternStamper::makeMapObject(const ObjectPlacement& 
     mapObject->map_scripts_pid = -1;
     mapObject->script_id = -1;
     mapObject->amount = 1;
+    // A stamp keeps a critter's place and facing, not its own data: it takes its proto's hit points, as one
+    // dragged from the palette does. A proto that cannot be read leaves it as it was.
+    if (((placement.proPid >> 24) & 0xFF) == static_cast<uint32_t>(Pro::OBJECT_TYPE::CRITTER)) {
+        try {
+            if (const Pro* pro = _resources.loadPro(placement.proPid); pro != nullptr) {
+                applyCritterDefaults(*mapObject, *pro);
+            }
+        } catch (const std::exception& e) {
+            spdlog::warn("PatternStamper: no proto for critter 0x{:08X}, so it has no hit points: {}", placement.proPid, e.what());
+        }
+    }
     return mapObject;
 }
 

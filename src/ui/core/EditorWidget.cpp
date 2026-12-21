@@ -3705,7 +3705,7 @@ void EditorWidget::placeProtoAt(int hexPosition, int placementDirection, const P
 
     mapObject->pro_pid = pro.header.PID;
     mapObject->frm_pid = pro.header.FID;
-    applyItemDefaults(*mapObject, pro);
+    applyProtoDefaults(*mapObject, pro);
 
     mapObject->sx = 0;
     mapObject->sy = 0;
@@ -4387,7 +4387,7 @@ bool EditorWidget::placeProtoAtHex(int hexIndex, uint32_t proPid) {
     mapObject->frame_number = 0;
     mapObject->pro_pid = proPid;
     mapObject->frm_pid = static_cast<uint32_t>(pro->header.FID);
-    applyItemDefaults(*mapObject, *pro);
+    applyProtoDefaults(*mapObject, *pro);
     mapObject->x = 0;
     mapObject->y = 0;
     mapObject->sx = 0;

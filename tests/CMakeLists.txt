@@ -53,6 +53,7 @@ add_executable(general_tests
     general/test_object_order.cpp
     general/test_game_draw_order.cpp
     general/test_item_amount.cpp
+    general/test_critter_defaults.cpp
     general/test_black_edge.cpp
     general/test_reading_dat.cpp
     general/test_reading_map.cpp

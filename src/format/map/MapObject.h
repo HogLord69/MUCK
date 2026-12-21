@@ -49,7 +49,7 @@ struct MapObject {
     uint32_t ai_packet = 0;       // AI packet - is it different from .pro? well, it can be
     uint32_t group_id = 0;        // team - always 1? saves only?
     uint32_t who_hit_me = 0;      // who hit me - saves only
-    uint32_t current_hp = 0;      // hit points - saves only, otherwise = value from .pro
+    uint32_t current_hp = 0;      // hit points: the game reads them from the map as they are, so a new critter takes its proto's (ItemDefaults.h)
     uint32_t current_rad = 0;     // rad - always 0 - saves only
     uint32_t current_poison = 0;
 
