@@ -147,8 +147,8 @@ TEST_CASE("Make Critter reads a model, previews it and asks for a free sprite na
     REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
     CHECK(base->text() == "hmvalt");
     const QString work = QDir::toNativeSeparators(QDir(tmp.path()).filePath("work")); // as the tools say it
-    CHECK(joined(dialog.previewArguments()) == joined(QStringList{ work, "--height", "61", "--kind", "man", "--strength", "1" }));
-    CHECK(joined(dialog.makeArguments()) == joined(QStringList{ work, "hmvalt", "Vault Dweller", "--height", "61", "--kind", "man", "--strength", "1" }));
+    CHECK(joined(dialog.previewArguments()) == joined(QStringList{ work, "--height", "64", "--kind", "man", "--strength", "1" }));
+    CHECK(joined(dialog.makeArguments()) == joined(QStringList{ work, "hmvalt", "Vault Dweller", "--height", "64", "--kind", "man", "--strength", "1" }));
 
     // a new height or colour needs a new preview before Make
     height->setValue(65);
@@ -208,6 +208,9 @@ TEST_CASE("Make Critter reads a model, previews it and asks for a free sprite na
         auto* tall = fresh.findChild<QSpinBox*>("heightSpin");
         REQUIRE((kind && tall));
         CHECK(kind->count() == 4);
+        CHECK(tall->value() == 64);
+        kind->setCurrentIndex(kind->findData("woman"));
+        CHECK(tall->value() == 61);
         kind->setCurrentIndex(kind->findData("power"));
         CHECK(tall->value() == 72);
         kind->setCurrentIndex(kind->findData("mutant"));
@@ -351,7 +354,7 @@ TEST_CASE("Make Critter makes a creature on its own kind's skeleton", "[qt][crit
 
     // back to a person: read as one
     kind->setCurrentIndex(kind->findData("man"));
-    CHECK(height->value() == 61);
+    CHECK(height->value() == 64);
     CHECK(waist->isEnabled());
     REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
     CHECK(dots->joints().contains("Neck"));

@@ -209,9 +209,9 @@ void MakeCritterDialog::setupUI() {
     _heightSpin = new QSpinBox();
     _heightSpin->setObjectName("heightSpin");
     _heightSpin->setRange(PERSON_LO, PERSON_HI);
-    _heightSpin->setValue(61);
+    _heightSpin->setValue(64);
     _heightSpin->setSuffix(" px");
-    _heightSpin->setToolTip("How tall it stands in the game. Fallout 2's own: a man or woman about 61 pixels, power "
+    _heightSpin->setToolTip("How tall it stands in the game. Fallout 2's own: a man 64 pixels, a woman 61, power "
                             "armour 72, a super mutant 81. It follows what the critter is until you set it.");
     lookRow->addWidget(_heightSpin);
     lookRow->addWidget(new QLabel("Colours:"));
@@ -352,8 +352,8 @@ void MakeCritterDialog::kindChanged() {
     const int height = _heightSpin->value();
     _heightSpin->setRange(isCreature() ? CREATURE_LO : PERSON_LO, isCreature() ? CREATURE_HI : PERSON_HI);
     if (isCreature() || !_heightEdited || height != _heightSpin->value()) { // its kind's own: a rat is no deathclaw
-        static const QHash<QString, int> HEIGHT{ { "man", 61 }, { "woman", 61 }, { "power", 72 }, { "mutant", 81 } };
-        _heightSpin->setValue(isCreature() ? _creatures.value(kind) : HEIGHT.value(kind, 61));
+        static const QHash<QString, int> HEIGHT{ { "man", 64 }, { "woman", 61 }, { "power", 72 }, { "mutant", 81 } };
+        _heightSpin->setValue(isCreature() ? _creatures.value(kind) : HEIGHT.value(kind, 64));
         _heightEdited = false;
     }
     _settingHeight = false;
