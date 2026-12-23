@@ -55,6 +55,12 @@ namespace {
 
 } // namespace
 
+// Keep the default constructor call simple, and pass Where only when needed.
+DialogueEditorDialog::DialogueEditorDialog(ModToolsRunner* runner, const QString& script,
+    const QString& critterName, quint32 fid, QWidget* parent)
+    : DialogueEditorDialog(runner, script, critterName, fid, parent, Where{}) {
+}
+
 DialogueEditorDialog::DialogueEditorDialog(ModToolsRunner* runner, const QString& script, const QString& critterName,
     quint32 fid, QWidget* parent, const Where& where)
     : QDialog(parent)
@@ -350,8 +356,17 @@ void DialogueEditorDialog::showOpened(const ModToolResult& result) {
 }
 
 void DialogueEditorDialog::loadHead() {
-    _runner->run({ "dialogue-head", "--head", _headExpr, "--bg", _bgExpr },
-        [this](const ModToolResult& result) { showHead(result); });
+    const QString headExpr = _headExpr;
+    const QString bgExpr = _bgExpr;
+
+    _runner->run({ "dialogue-head", "--head", headExpr, "--bg", bgExpr },
+        [this, headExpr, bgExpr](const ModToolResult& result) {
+            if (_headExpr != headExpr || _bgExpr != bgExpr) {
+                return;
+            }
+
+            showHead(result);
+        });
 }
 
 void DialogueEditorDialog::sizeHead() {

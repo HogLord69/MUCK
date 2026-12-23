@@ -75,7 +75,9 @@ public:
     };
 
     DialogueEditorDialog(ModToolsRunner* runner, const QString& script, const QString& critterName, quint32 fid,
-        QWidget* parent = nullptr, const Where& where = {});
+        QWidget* parent = nullptr);
+    DialogueEditorDialog(ModToolsRunner* runner, const QString& script, const QString& critterName, quint32 fid,
+        QWidget* parent, const Where& where);
     ~DialogueEditorDialog() override;
 
     [[nodiscard]] bool isReady() const { return _ready; }

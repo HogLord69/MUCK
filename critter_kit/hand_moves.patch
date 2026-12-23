@@ -1,0 +1,218 @@
+diff --git a/art/critter_maker_src/scripts/hog_body.py b/art/critter_maker_src/scripts/hog_body.py
+index 78cb5c0..1013b3d 100644
+--- a/art/critter_maker_src/scripts/hog_body.py
++++ b/art/critter_maker_src/scripts/hog_body.py
+@@ -17,10 +17,13 @@ along x with everything that hangs from it (shifts()); nothing is turned or made
+ Skeleton() give the skeleton so shaped; standard_world() gives it as it is in the files, whatever the shape."""
+ import json
+ import os
++import sys
+ 
+ import numpy as np
+ 
+ HERE = os.path.dirname(os.path.abspath(__file__))
++sys.path.insert(0, os.path.join(HERE, "..", "..", "hog_rigging_src", "scripts"))
++import hand_deaths  # noqa: E402
+ ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
+ DIR = os.environ.get("HOG_BODY") or os.path.join(ROOT, "build", "hog_rig", "body")
+ DEATHS = ["BD", "BE", "BF", "BG", "BI", "BL", "BM"]
+@@ -198,4 +201,14 @@ def death(code, sex="m"):
+     nodes = meta["nodes"]
+     arr = z[code]
+     poses = [{n: arr[f, i] for i, n in enumerate(nodes)} for f in range(arr.shape[0])]
+-    return Death(code, poses, meta["codes"][code])
++    out = Death(code, poses, meta["codes"][code])
++    if hand_deaths.wanted(code, sex):               # the woman's, posed by hand: the kit's cuts and gore on them
++        s, n = skeleton(), len(poses)
++        name = {i: b["name"] for i, b in enumerate(s["blocks"]) if b["type"]}
++        parent = {name[int(i)]: name[p] for i, p in s["parents"].items() if int(i) in name and p in name}
++        stand = {b: np.array(m, float) for b, m in poses[0].items()}
++        out.poses = hand_deaths.poses(code, stand, standard_world(), {b: p for b, p in parent.items() if b in stand}, n)
++        down = hand_deaths.landed(code, n)
++        out.fx = [dict(fx, blood=0.02 + 0.98 * min(1.0, max(0, k - down) / max(1, n - 1 - down)))
++                  for k, fx in enumerate(out.fx)]
++    return out
+diff --git a/art/critter_maker_src/scripts/hog_build.py b/art/critter_maker_src/scripts/hog_build.py
+index c048802..acab487 100644
+--- a/art/critter_maker_src/scripts/hog_build.py
++++ b/art/critter_maker_src/scripts/hog_build.py
+@@ -41,7 +41,7 @@ WEAPONS = {"pistol": (f"{LOOK}/pistol/pistol10.obj", 1.0508), "smg": ("build/fo2
+            "hammer": (f"{LOOK}/hammer/sledge.obj", 0.8), "spear": (f"{LOOK}/spear/spear.obj", 1.0),
+            "flamer": (f"{LOOK}/flamer/flamethr.obj", 0.7547), "minigun": (f"{LOOK}/minigun/vminigun.obj", 1.0),
+            "rocket": ("build/hog_rig/models/launcher/launcher.obj", 1.355)}
+-FIT = ("pistol", "knife", "club", "hammer", "spear")       # sized and shaped against Fallout 2's (fo2_look.py fit)
++FIT = ("pistol", "knife", "club", "hammer", "spear", "flamer")       # sized and shaped against Fallout 2's (fo2_look.py fit)
+ ONE_HAND = ("pistol", "smg", "knife", "club")
+ TWO_HANDS = ("rifle", "hammer", "spear", "flamer", "minigun", "rocket")
+ 
+@@ -199,6 +199,7 @@ def build(name, body, base, target, sex="m", say=print, kind=None):
+     if sex == "f" and not os.path.exists(template):
+         py(os.path.join(RANGER, "template.py"), template)
+ 
++    py(os.path.join(S, "hog_codes.py"), anims)          # before his rigs: some weapons are fitted to the moves
+     # ---------------------------------------------------------------- his rigs
+     say(f"[{name}] his body on the Hog skeleton, and each weapon in his fists")
+     skinned = os.path.join(R, "skinned.npz")
+@@ -265,7 +266,6 @@ def build(name, body, base, target, sex="m", say=print, kind=None):
+     say("  " + py(os.path.join(S, "grip_check.py"), O, anims, 4).strip().splitlines()[-1])
+ 
+     # ---------------------------------------------------------------- how many pixels a unit
+-    py(os.path.join(S, "hog_codes.py"), anims)
+     size_dir = os.path.join(R, "size")
+     shutil.rmtree(size_dir, ignore_errors=True)
+     render_script = os.path.join(CLASSIC, "render_fo3d_frm.py")
+diff --git a/art/hog_rigging_src/scripts/fo2_look.py b/art/hog_rigging_src/scripts/fo2_look.py
+index 53efaf3..8f7ab23 100644
+--- a/art/hog_rigging_src/scripts/fo2_look.py
++++ b/art/hog_rigging_src/scripts/fo2_look.py
+@@ -30,6 +30,7 @@ from scipy.spatial import cKDTree
+ HERE = Path(__file__).resolve().parent
+ ROOT = HERE.parents[2]
+ sys.path.insert(0, str(HERE.parents[1] / "classic3d_src" / "scripts"))
++sys.path.insert(0, str(HERE))
+ PY = sys.executable
+ 
+ # kind: (the model, laid along this one (or None), recoloured how: "parts", "paint" or None)
+@@ -53,6 +54,8 @@ BOXES = {
+     "minigun": "LA/2/0/15/42/26/48",
+ }
+ GROW = {"knife": 1.35}
++# the hand-made moves' (hand_moves.py): the club's grip; how far the flamer hangs, and the spear stands up, of her height
++GRIP, HANG, STAND = 8.0, 0.125, 0.14
+ THICK = {"knife": 0.75, "club": 2.0, "hammer": 1.27, "spear": 1.8, "pistol": 1.15}
+ 
+ 
+@@ -161,6 +164,7 @@ def grow(path, f, moves):
+ 
+ 
+ def spear_to_ground(path, moves):
++    import hand_moves
+     R, r, wv, handle, holder = held(path)
+     a = moves["GA"]
+     lows = []
+@@ -176,6 +180,9 @@ def spear_to_ground(path, moves):
+     ax = np.linalg.svd(P - P.mean(0), full_matrices=False)[2][0]
+     down = (W[handle][:3, :3] @ ax)[1]
+     side = -1.0 if down > 0 else 1.0                        # the foot is the end that runs down
++    if hand_moves.wanted("GA"):                             # held lower down its shaft
++        R._measure()
++        P = P - ax * side * STAND * R._tall
+     q = (P - g) @ ax * side
+     foot_len = q.max()
+     foot = (W[handle] @ np.r_[g + ax * side * foot_len, 1.0])[:3]
+@@ -218,7 +225,74 @@ def club_to_palm(path, moves):
+     print(f"club: turned and {f:.2f} times as long, into his other palm at EA {t}")
+ 
+ 
++def club_by_grip(path, moves):
++    """The club as the hand-made moves carry it: turned end for end, so that her fist is round its short end, under the
++    side handle, the shaft through the middle of her fist and lying in her other hand as she stands (EA's first frame)"""
++    R, r, wv, handle, holder = held(path)
++    other = [int(x[2]) for x in R.arms if int(x[2]) != holder][0]
++    oc, hc = fist_centre(R, other), fist_centre(R, holder)
++    P = r["verts"][wv].astype(float)
++    long = np.linalg.svd(P - P.mean(0), full_matrices=False)[2][0]
++    W = R.worlds(moves["EA"], 0)
++    g = to_handle(W, handle, (W[holder] @ hc)[:3])
++    q = (P - g) @ long
++    if q.max() < -q.min():
++        long, q = -long, -q
++    span = np.ptp(q) * 0.03                                 # the shaft runs from the middle of one end to the other's
++    ends = [P[m] for m in (q < q.min() + span, q > q.max() - span)]
++    a, b = ((e.min(0) + e.max(0)) / 2 for e in ends)
++    length = np.linalg.norm(b - a)
++    ax = (b - a) / length
++    q = (P - a) @ ax
++    off = (P - a) - np.outer(q, ax)
++    side = np.linalg.norm(off, axis=1) > 0.12 * length      # the side handle
++    up = off[side].mean(0) / np.linalg.norm(off[side].mean(0))
++    if q[side].mean() > length / 2:
++        half = 2 * np.outer(up, up) - np.eye(3)             # half a turn about the side handle
++        q, off, r["normals"][wv] = length - q, off @ half, r["normals"][wv] @ half
++    palm = to_handle(W, handle, (W[other] @ oc)[:3]) - g
++    reach = np.linalg.norm(palm)
++    tilt = turn(ax, palm / reach)
++    lo, hi = q[side].min(), q[side].max()
++    along = np.interp(q, [0, lo, hi, length], [-GRIP / 2, GRIP / 2, GRIP / 2 + hi - lo, reach + 3.0])
++    r["verts"][wv] = g + (np.outer(along, ax) + off) @ tilt.T
++    r["normals"][wv] = r["normals"][wv] @ tilt.T
++    np.savez(path, **r)
++    print(f"club: gripped by its short end, {reach + 3.0 + GRIP / 2:.1f} long, into her other hand")
++
++
++def hammer_in_hands(path, moves):
++    """The hammer turned about her left fist so that its shaft goes through the right one too, as she stands (FA)"""
++    import hog_moves as M
++    import hog_pose as F
++    R, r, wv, handle, holder = held(path)
++    other = [int(x[2]) for x in R.arms if int(x[2]) != holder][0]
++    oc, hc = fist_centre(R, other), fist_centre(R, holder)
++    W = R.worlds(moves["FA"], 0)
++    g, right = (to_handle(W, handle, (W[b] @ c)[:3]) for b, c in ((holder, hc), (other, oc)))
++    as_laid = {n: M.right(m) for n, m in M.SK.worlds(F.moves()["Sledgehammer_Fidget"][1], 0.0).items()}
++    was = (np.linalg.inv(as_laid["L_Handle_1"]) @ as_laid["R_Hand"] @ oc)[:3] - g       # hog_arm.py HOLD: "hands"
++    Rm = turn(was / np.linalg.norm(was), (right - g) / np.linalg.norm(right - g))
++    r["verts"][wv] = g + (r["verts"][wv] - g) @ Rm.T
++    r["normals"][wv] = r["normals"][wv] @ Rm.T
++    np.savez(path, **r)
++    print(f"hammer: turned {np.degrees(np.arccos((np.trace(Rm) - 1) / 2)):.0f} degrees, through both her fists")
++
++
++def hang(path, moves):
++    """The flamer hung under her fist, as the hand-made moves carry it, not stood on it: down by HANG of her height"""
++    R, r, wv, handle, holder = held(path)
++    R._measure()
++    a = moves["KH"]
++    down = R.worlds(a, int(a["ticks"]) - 1)[handle][:3, :3].T @ [0.0, -1.0, 0.0]
++    down -= R._barrel * (down @ R._barrel)
++    r["verts"][wv] += down / np.linalg.norm(down) * HANG * R._tall
++    np.savez(path, **r)
++    print(f"flamer: hung {HANG * R._tall:.1f} under her fist")
++
++
+ def fit(rig, kind, anims):
++    import hand_moves
+     moves = {a["name"]: a for a in pickle.load(open(os.path.join(anims, "hog.pkl"), "rb"))}
+     if kind in GROW:
+         grow(rig, GROW[kind], moves)
+@@ -228,7 +302,11 @@ def fit(rig, kind, anims):
+     if kind == "spear":
+         spear_to_ground(rig, moves)
+     if kind == "club":
+-        club_to_palm(rig, moves)
++        (club_by_grip if hand_moves.wanted("EA") else club_to_palm)(rig, moves)
++    if kind == "hammer" and hand_moves.wanted("FA"):
++        hammer_in_hands(rig, moves)
++    if kind == "flamer" and hand_moves.wanted("KA"):
++        hang(rig, moves)
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/art/hog_rigging_src/scripts/hog_codes.py b/art/hog_rigging_src/scripts/hog_codes.py
+index c4118b1..d125f28 100644
+--- a/art/hog_rigging_src/scripts/hog_codes.py
++++ b/art/hog_rigging_src/scripts/hog_codes.py
+@@ -24,6 +24,7 @@ sys.path.insert(0, HERE)
+ import hog_moves as M  # noqa: E402
+ import hog_pose as F  # noqa: E402
+ import climb  # noqa: E402
++import hand_moves  # noqa: E402
+ 
+ CODES = {
+     # unarmed
+@@ -269,10 +270,12 @@ if __name__ == "__main__":
+         assert len(secs) == n, (code, len(secs), n)
+         if at is not None:
+             assert abs(secs[action] - at) < 1e-6, code
+-        moves.append(climb.make(n, code) if name == "climb" else M.sample(mv[name][1], secs, code))
+-        if hold(code, n):
++        by_hand = hand_moves.make(code, rig, n, action)                   # the woman's own, animated by hand
++        moves.append(by_hand[0] if by_hand else
++                     climb.make(n, code) if name == "climb" else M.sample(mv[name][1], secs, code))
++        if hold(code, n) and not by_hand:
+             moves[-1]["hold"] = hold(code, n)
+-        gone = unseen(code, n)
++        gone = by_hand[1] if by_hand else unseen(code, n)
+         for handle in ("R_Handle_1", "L_Handle_1") if gone else ():
+             tr = moves[-1]["tracks"].get(M.fo3d.murmur2(handle))
+             if tr is not None:

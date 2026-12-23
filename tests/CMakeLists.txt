@@ -226,6 +226,10 @@ else()
     # Use automatic test discovery for local development
     catch_discover_tests(general_tests)
     catch_discover_tests(performance_tests)
+
+    set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES
+        "${CMAKE_CURRENT_SOURCE_DIR}/skip_optional_tests.cmake"
+    )
 endif()
 
 add_test(NAME qt_tests COMMAND qt_tests)

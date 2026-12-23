@@ -7,6 +7,7 @@
 #include <QDropEvent>
 #include <QMimeData>
 #include <QKeyEvent>
+#include <QFocusEvent>
 #include <SFML/Window/Keyboard.hpp>
 #include <SFML/Graphics/RenderTexture.hpp>
 #include <SFML/Graphics/View.hpp>
@@ -29,6 +30,7 @@ public:
     sf::RenderTexture* getRenderTarget();
 
     void handleSFMLEvent(const sf::Event& event);
+    void updateModifierState(Qt::KeyboardModifiers modifiers);
 
 protected:
     bool event(QEvent* event) override;
@@ -40,6 +42,7 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void keyReleaseEvent(QKeyEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
 
     // Drag and drop support
     void dragEnterEvent(QDragEnterEvent* event) override;

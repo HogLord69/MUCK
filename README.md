@@ -1,6 +1,6 @@
 # M.U.C.K., the Modernized Universal Creation Kit
 
-![The welcome screen: Vault Boy with a hog's head, giving a thumbs up](docs/hoglord/welcome.png)
+![The welcome screen: Vault Boy with a hog's head, and a thumbs up](docs/hoglord/welcome.png)
 
 M.U.C.K. is a creation kit for Fallout 2: a map editor with the tools I use to make my Fallout 2 mod's maps, art, critters and world. It is its own project now, built on [gecko](https://github.com/JanSimek/gecko), Jan Simek's Fallout 2 map editor. This page covers what M.U.C.K. adds; for the editor it is built on (its controls, its tools, how it is built) see [gecko's own README](https://github.com/JanSimek/gecko#readme).
 
@@ -207,7 +207,7 @@ Both also run from the command line, e.g. `gecko-cli map generate --script scrip
 
 **Shift+click** adds what is under the cursor to the selection, and takes it out again if it is already selected; **Shift+drag** adds everything in the box. Ctrl+click and Ctrl+drag take things out; Alt+click and Alt+drag only add.
 
-### Plain Fallout 2 or the Restoration Project
+### Plain Fallout 2, Fallout 1 or the Restoration Project
 
 M.U.C.K. and its tools work on plain Fallout 2, and on Fallout 2 with the [Restoration Project Unofficial](https://github.com/BGforgeNet/Fallout2_Restoration_Project). What can't work without it is its art. A map that uses its floor and roof tiles opens on plain Fallout 2 with those squares empty, as the game itself leaves them, and keeps their numbers, so they draw again where the Restoration Project is installed. A map that holds its own items or scenery can't be opened without it at all: a map file only says how long such an object's record is through the object's proto. Some of Fallout 2's own art shows as red "UNUSED ART" boxes, which is what plain Fallout 2 ships in the places the Restoration Project restores. M.U.C.K. says so once when such a map opens, and the Pattern Library marks stamps made with its pieces in orange and asks before placing one.
 
@@ -245,6 +245,7 @@ For anyone whose engine could play them. A head made with gestures has `<head>na
 - **A conversation's script** is made with the script headers of the [Fallout 2 Restoration Project](https://github.com/BGforgeNet/Fallout2_Restoration_Project) (killap's, updated by BGforge, from Interplay's own) and of [sfall](https://github.com/sfall-team/sfall) (GPL-3.0), and compiled with sfall's script compiler, sslc (GPL-3.0; its source is in sfall's repository), which the release zip carries with its licence.
 - **A voiced line is played** with the speech decoder of Alexander Batalov's [Fallout 2 Community Edition](https://github.com/alexbatalov/fallout2-ce), under its Sustainable Use License, which the release zip carries with it.
 - **The 3D kit** beside `MUCK.exe` (Make Critter and Make Talking Head) carries [Blender](https://www.blender.org) by the Blender Foundation (GPL; its source is at blender.org), which does the rendering, and Arseny Kapoulkine's [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), which reads packed .glb models.
+- **The woman's moves** in Make Critter were animated by hand by GoatBoy, for his female NCR Ranger ([`critter_kit/README.md`](critter_kit/README.md)).
 - **The release zip** carries its own [Python](https://www.python.org), the Python Software Foundation's (PSF licence), to run the tools.
 - **Fallout** and **Fallout 2** are Black Isle Studios' and Interplay's. Their assets are in the full download for making maps with, and neither game can be played from them.
 - **The Restoration Project Unofficial** is killap's Fallout 2 Restoration Project, kept up by [BGforge](https://github.com/BGforgeNet/Fallout2_Restoration_Project).
