@@ -2659,6 +2659,8 @@ void EditorWidget::showObjectContextMenu(sf::Vector2f worldPos, sf::Vector2i scr
             if (type == 1) { // a critter: its conversation, on the game's own dialogue screen
                 connect(menu.addAction("&Dialogue..."), &QAction::triggered, this,
                     [this, mapObject]() { Q_EMIT dialogueRequested(mapObject); });
+                connect(menu.addAction("So&unds, Aimed Shot and Sprites..."), &QAction::triggered, this,
+                    [this, fid = mapObject->frm_pid]() { Q_EMIT critterArtRequested(fid); });
             }
         }
     }

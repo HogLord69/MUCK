@@ -90,7 +90,7 @@ private:
     [[nodiscard]] QPointF toWidget(const QVector3D& p, Pane pane) const;
     [[nodiscard]] bool nearest(const QPointF& at, QString* joint, Pane* pane) const;
     void moveTo(const QString& joint, Pane pane, const QPointF& at);
-    [[nodiscard]] static QString twinOf(const QString& joint);
+    [[nodiscard]] QString twinOf(const QString& joint) const; ///< the same joint on the other side, or empty
     [[nodiscard]] int paneAt(const QPointF& at) const; ///< 0 front, 1 side, -1 neither
     void pan(int pane, const QPointF& by);
 

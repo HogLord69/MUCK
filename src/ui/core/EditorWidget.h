@@ -462,6 +462,8 @@ signals:
     void modAssetActionRequested(int action, quint32 pid);
     /// Right-click a critter > Dialogue...: its conversation, edited on the game's dialogue screen.
     void dialogueRequested(std::shared_ptr<MapObject> critter);
+    /// Right-click a critter > Sounds, Aimed Shot and Sprites...: @p fid its art as it stands on the map.
+    void critterArtRequested(uint32_t fid);
 
 public slots:
     void onObjectFrmChanged(std::shared_ptr<Object> object, uint32_t newFrmPid);

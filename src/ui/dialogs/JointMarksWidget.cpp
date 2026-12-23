@@ -24,11 +24,13 @@ namespace {
     const QColor RIGHT_SIDE(70, 140, 240);
     const QColor MIDDLE(240, 200, 50);
 
-    QColor colourOf(const QString& joint) {
-        if (joint.startsWith("L ")) {
+    /// The side a joint is on, by its name ("L Forearm") or by what it is called ("left front knee": a creature's
+    /// bones are named in ways of their own).
+    QColor colourOf(const QString& joint, const QString& label) {
+        if (joint.startsWith("L ") || label.startsWith("left ")) {
             return LEFT_SIDE;
         }
-        return joint.startsWith("R ") ? RIGHT_SIDE : MIDDLE;
+        return joint.startsWith("R ") || label.startsWith("right ") ? RIGHT_SIDE : MIDDLE;
     }
 
 } // namespace
@@ -61,12 +63,19 @@ void JointMarksWidget::setJoints(const QHash<QString, QVector3D>& joints) {
     update();
 }
 
-QString JointMarksWidget::twinOf(const QString& joint) {
+QString JointMarksWidget::twinOf(const QString& joint) const {
     if (joint.startsWith("L ")) {
         return "R " + joint.mid(2);
     }
     if (joint.startsWith("R ")) {
         return "L " + joint.mid(2);
+    }
+    const QString label = _labels.value(joint);
+    if (label.startsWith("left ")) {
+        return _labels.key("right " + label.mid(5));
+    }
+    if (label.startsWith("right ")) {
+        return _labels.key("left " + label.mid(6));
     }
     return {};
 }
@@ -254,7 +263,7 @@ void JointMarksWidget::paintEvent(QPaintEvent*) {
         for (auto it = _joints.constBegin(); it != _joints.constEnd(); ++it) {
             const bool lit = it.key() == _dragging || it.key() == _hover;
             painter.setPen(QPen(lit ? QColor(255, 255, 255) : QColor(0, 0, 0), lit ? 2.0 : 1.0));
-            painter.setBrush(colourOf(it.key()));
+            painter.setBrush(colourOf(it.key(), _labels.value(it.key())));
             const double r = lit ? DOT_RADIUS + 1.5 : DOT_RADIUS;
             painter.drawEllipse(toWidget(it.value(), pane), r, r);
         }

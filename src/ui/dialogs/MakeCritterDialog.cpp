@@ -32,6 +32,7 @@
 #include <QScrollArea>
 #include <QSlider>
 #include <QSpinBox>
+#include <QStandardItemModel>
 #include <QTabWidget>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -49,6 +50,20 @@ namespace {
     constexpr int BODY_H = 330;
     constexpr int SHEET_W = 600;
     constexpr int NAME_DELAY_MS = 350;
+
+    // a creature is a rat or a deathclaw; a person is neither
+    constexpr int PERSON_LO = 40;
+    constexpr int PERSON_HI = 100;
+    constexpr int CREATURE_LO = 10;
+    constexpr int CREATURE_HI = 160;
+
+    const char* PERSON_NOTE = "Make Critter builds every animation (each weapon, the deaths) in a window of its own: "
+                              "about half an hour. When it says FINISHED, Tools > Apply New Art puts the critter in the "
+                              "game and in the critter palette.";
+    const char* CREATURE_NOTE = "Make Critter builds every animation this kind has (its walk, its attacks, its deaths) in "
+                                "a window of its own: about ten minutes. It gets the health, attacks and sounds of "
+                                "Fallout 2's creature nearest it. When it says FINISHED, Tools > Apply New Art puts it in "
+                                "the game and in the critter palette.";
 
     const QColor PANE_BACKGROUND(40, 36, 30);
 
@@ -88,7 +103,7 @@ void MakeCritterDialog::setupUI() {
     modelRow->addWidget(new QLabel("Model:"));
     _modelEdit = new QLineEdit();
     _modelEdit->setReadOnly(true);
-    _modelEdit->setPlaceholderText("A person standing, rigged or not: .glb, .gltf, .fbx, .obj, .dae or .blend");
+    _modelEdit->setPlaceholderText("A person or a creature standing, rigged or not: .glb, .gltf, .fbx, .obj, .dae or .blend");
     modelRow->addWidget(_modelEdit, 1);
     _chooseButton = new QPushButton("Choose...");
     connect(_chooseButton, &QPushButton::clicked, this, &MakeCritterDialog::chooseModel);
@@ -119,6 +134,11 @@ void MakeCritterDialog::setupUI() {
     _resetButton->setObjectName("resetJointsButton");
     _resetButton->setToolTip("Put every joint back where it was found");
     jointRow->addWidget(_resetButton);
+    _turnButton = new QPushButton("Turn It");
+    _turnButton->setObjectName("turnButton");
+    _turnButton->setToolTip("A creature that faces the wrong way: turned a quarter round, and its joints found again");
+    connect(_turnButton, &QPushButton::clicked, this, &MakeCritterDialog::turnModel);
+    jointRow->addWidget(_turnButton);
     _jointLabel = new QLabel();
     _jointLabel->setObjectName("jointLabel");
     jointRow->addWidget(_jointLabel, 1);
@@ -182,12 +202,13 @@ void MakeCritterDialog::setupUI() {
     _kindCombo->setToolTip("What it is. Its moves and timing are Fallout 2's own man's, woman's, power armour's or "
                            "super mutant's, and its head and shoulders are held to that kind's: a helmet may be "
                            "bigger than a head, a super mutant broader than a man. A super mutant has his own "
-                           "weapons only: the sledgehammer, SMG, rifle, flamer, minigun and launcher.");
+                           "weapons only: the sledgehammer, SMG, rifle, flamer, minigun and launcher. A creature "
+                           "has New Vegas's skeleton and moves for its kind: pick the one its body is most like.");
     lookRow->addWidget(_kindCombo);
     lookRow->addWidget(new QLabel("Height:"));
     _heightSpin = new QSpinBox();
     _heightSpin->setObjectName("heightSpin");
-    _heightSpin->setRange(40, 100);
+    _heightSpin->setRange(PERSON_LO, PERSON_HI);
     _heightSpin->setValue(61);
     _heightSpin->setSuffix(" px");
     _heightSpin->setToolTip("How tall it stands in the game. Fallout 2's own: a man or woman about 61 pixels, power "
@@ -205,6 +226,15 @@ void MakeCritterDialog::setupUI() {
                             "darker parts kept, and it is made about as colourful as they are. 100%: no lighter than "
                             "they are at their lightest. 0%: the render's own colours.");
     lookRow->addWidget(_colourSpin);
+    lookRow->addWidget(new QLabel("Weapons:"));
+    _weaponsCombo = new QComboBox();
+    _weaponsCombo->setObjectName("weaponsCombo");
+    _weaponsCombo->addItem("GoatBoy's", "goatboy");
+    _weaponsCombo->addItem("Fallout 2's look", "fallout2");
+    _weaponsCombo->setToolTip("The weapons in its hands. GoatBoy's: his SMG, knife, club, sledgehammer, spear, flamer, "
+                              "minigun and rocket launcher, with the Hog pistol and shotgun. Fallout 2's look: every one "
+                              "made after the weapons Fallout 2's own man holds. How it holds and fires them is the same.");
+    lookRow->addWidget(_weaponsCombo);
     _previewButton = new QPushButton("Test");
     _previewButton->setObjectName("previewButton");
     _previewButton->setToolTip("Make its sprites from the settings as they are, standing and walking beside Fallout 2's "
@@ -242,11 +272,10 @@ void MakeCritterDialog::setupUI() {
     _infoLabel->setStyleSheet(ui::theme::styles::statusInfo());
     main->addWidget(_infoLabel);
 
-    auto* note = new QLabel("Make Critter builds every animation (each weapon, the deaths) in a window of its own: "
-                            "about half an hour. When it says FINISHED, Tools > Apply New Art puts the critter in the "
-                            "game and in the critter palette.");
-    note->setWordWrap(true);
-    main->addWidget(note);
+    _noteLabel = new QLabel(PERSON_NOTE);
+    _noteLabel->setObjectName("noteLabel");
+    _noteLabel->setWordWrap(true);
+    main->addWidget(_noteLabel);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
     _makeButton = buttons->addButton("Make Critter", QDialogButtonBox::ActionRole);
@@ -255,20 +284,8 @@ void MakeCritterDialog::setupUI() {
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     main->addWidget(buttons);
 
-    connect(_kindCombo, &QComboBox::currentIndexChanged, this, [this]() {
-        if (!_baseEdited) {
-            _baseEdit->clear(); // a new suggestion: hm..., hf..., hp... or ma...
-        }
-        if (!_heightEdited) { // Fallout 2's own height for that kind
-            static const QHash<QString, int> HEIGHT{ { "man", 61 }, { "woman", 61 }, { "power", 72 }, { "mutant", 81 } };
-            _settingHeight = true;
-            _heightSpin->setValue(HEIGHT.value(_kindCombo->currentData().toString(), 61));
-            _settingHeight = false;
-        }
-        scheduleNameCheck();
-        settingsChanged();
-        requestShape(); // its head, shoulders and arms are held to its own kind's
-    });
+    _personOnly << _colourSpin << _weaponsCombo;
+    connect(_kindCombo, &QComboBox::currentIndexChanged, this, &MakeCritterDialog::kindChanged);
     connect(_heightSpin, &QSpinBox::valueChanged, this, [this]() {
         if (!_settingHeight) {
             _heightEdited = true;
@@ -289,6 +306,82 @@ void MakeCritterDialog::setupUI() {
     });
 
     resize(1260, 860);
+}
+
+void MakeCritterDialog::setCreatures(const QJsonArray& creatures) {
+    QString group;
+    for (const auto& entry : creatures) {
+        const QJsonObject c = entry.toObject();
+        const QString kind = c.value("kind").toString();
+        if (kind.isEmpty() || _creatures.contains(kind)) {
+            continue;
+        }
+        if (c.value("group").toString() != group) { // a heading, which can't be picked
+            group = c.value("group").toString();
+            _kindCombo->addItem(group);
+            if (auto* model = qobject_cast<QStandardItemModel*>(_kindCombo->model())) {
+                QStandardItem* heading = model->item(_kindCombo->count() - 1);
+                heading->setFlags(Qt::NoItemFlags);
+                QFont bold = heading->font();
+                bold.setBold(true);
+                heading->setFont(bold);
+            }
+        }
+        QString label = c.value("label").toString();
+        label[0] = label.at(0).toUpper();
+        _kindCombo->addItem("    " + label, kind);
+        _creatures.insert(kind, std::clamp(c.value("height").toInt(), CREATURE_LO, CREATURE_HI));
+    }
+    _kindCombo->setMaxVisibleItems(24);
+}
+
+bool MakeCritterDialog::isCreature() const {
+    return _creatures.contains(_kindCombo->currentData().toString());
+}
+
+QString MakeCritterDialog::kindToRead() const {
+    return isCreature() ? _kindCombo->currentData().toString() : QString();
+}
+
+void MakeCritterDialog::kindChanged() {
+    const QString kind = _kindCombo->currentData().toString();
+    if (!_baseEdited) {
+        _baseEdit->clear(); // a new suggestion: hm..., hf..., hp... or ma...
+    }
+    _settingHeight = true;
+    const int height = _heightSpin->value();
+    _heightSpin->setRange(isCreature() ? CREATURE_LO : PERSON_LO, isCreature() ? CREATURE_HI : PERSON_HI);
+    if (isCreature() || !_heightEdited || height != _heightSpin->value()) { // its kind's own: a rat is no deathclaw
+        static const QHash<QString, int> HEIGHT{ { "man", 61 }, { "woman", 61 }, { "power", 72 }, { "mutant", 81 } };
+        _heightSpin->setValue(isCreature() ? _creatures.value(kind) : HEIGHT.value(kind, 61));
+        _heightEdited = false;
+    }
+    _settingHeight = false;
+    for (QWidget* widget : std::as_const(_personOnly)) {
+        widget->setEnabled(!isCreature());
+    }
+    _noteLabel->setText(isCreature() ? CREATURE_NOTE : PERSON_NOTE);
+    scheduleNameCheck();
+    settingsChanged();
+    if (_modelPath.isEmpty()) {
+        return;
+    }
+    if (_readAs != kindToRead()) { // another skeleton: other joints. Once what is running is done (afterRun)
+        _turns = 0;
+        if (!_busy && !_shaping) {
+            readModel();
+        }
+        return;
+    }
+    requestShape(); // its head, shoulders and arms are held to its own kind's
+}
+
+void MakeCritterDialog::turnModel() {
+    if (_busy || _shaping || _modelPath.isEmpty() || !isCreature()) {
+        return;
+    }
+    _turns = (_turns + 1) % 4;
+    readModel();
 }
 
 const QList<MakeCritterDialog::ShapeSetting>& MakeCritterDialog::shapeSettings() {
@@ -360,6 +453,7 @@ QWidget* MakeCritterDialog::makeShapeTab() {
         grid->addWidget(value, row, col + 2);
         _shapeSliders.insert(name, slider);
         _shapeValues.insert(name, value);
+        _personOnly << label << slider << value;
         connect(slider, &QSlider::valueChanged, this, [this, name](int percent) {
             _shapeValues.value(name)->setText(QString("%1%").arg(percent));
             _body->setSetting(name, percent / 100.0);
@@ -398,6 +492,7 @@ QWidget* MakeCritterDialog::makeShapeTab() {
     _shapeLabel->setWordWrap(true);
     buttons->addWidget(strong);
     buttons->addWidget(asModel);
+    _personOnly << strong << asModel;
     buttons->addWidget(_shapeLabel, 1);
     layout->addLayout(buttons);
     auto* hint = new QLabel("<b>Drag the body</b> to turn it. Each slider reshapes it here at once, near enough to "
@@ -428,7 +523,7 @@ void MakeCritterDialog::setInfo(const QString& text, bool error) {
 }
 
 void MakeCritterDialog::chooseModel() {
-    const QString path = QtDialogs::openFile(this, "Choose a 3D Model of a Person",
+    const QString path = QtDialogs::openFile(this, "Choose a 3D Model of a Person or a Creature",
         "3D models (*.glb *.gltf *.fbx *.obj *.dae *.blend);;All Files (*.*)");
     if (!path.isEmpty()) {
         loadModel(path);
@@ -440,6 +535,18 @@ void MakeCritterDialog::loadModel(const QString& path) {
         return;
     }
     _modelPath = path;
+    _turns = 0;
+    // the file's name is offered as the critter's when it reads as one (an AI model's is a string of hex)
+    const QString stem = QFileInfo(path).completeBaseName().replace('_', ' ').simplified();
+    if (_nameEdit->text().isEmpty() && QRegularExpression("^[A-Za-z][A-Za-z '-]{1,29}$").match(stem).hasMatch()) {
+        _nameEdit->setText(stem);
+        scheduleNameCheck();
+    }
+    readModel();
+}
+
+void MakeCritterDialog::readModel() {
+    _readAs = kindToRead();
     _work.clear();
     _previewOk = false;
     _jointsMoved = false;
@@ -448,22 +555,24 @@ void MakeCritterDialog::loadModel(const QString& path) {
     _guess.clear();
     _joints->clear();
     _body->clear();
-    _modelEdit->setText(QDir::toNativeSeparators(path));
-    // the file's name is offered as the critter's when it reads as one (an AI model's is a string of hex)
-    const QString stem = QFileInfo(path).completeBaseName().replace('_', ' ').simplified();
-    if (_nameEdit->text().isEmpty() && QRegularExpression("^[A-Za-z][A-Za-z '-]{1,29}$").match(stem).hasMatch()) {
-        _nameEdit->setText(stem);
-        scheduleNameCheck();
-    }
+    _modelEdit->setText(QDir::toNativeSeparators(_modelPath));
     setBusy("Reading the model and finding its joints...");
-    _runner->run({ "critter-load", path }, [this](const ModToolResult& result) { showLoaded(result); });
+    QStringList args{ "critter-load", _modelPath };
+    if (!_readAs.isEmpty()) {
+        args << "--kind" << _readAs << "--turn" << QString::number(_turns);
+    }
+    _runner->run(args, [this](const ModToolResult& result) { showLoaded(result); });
 }
 
 void MakeCritterDialog::showLoaded(const ModToolResult& result) {
     _busy = false;
     if (!result.ok) {
         setInfo("Not read.\n" + result.error, true);
-        updateButtons();
+        afterRun();
+        return;
+    }
+    if (_readAs != kindToRead()) { // it is something else now: read it as that
+        afterRun();
         return;
     }
     _work = result.json.value("work").toString();
@@ -498,6 +607,16 @@ void MakeCritterDialog::showLoaded(const ModToolResult& result) {
     _joints->setLabels(labels);
     _joints->setModel(QImage(result.json.value("front").toString()), QImage(result.json.value("side").toString()), frame);
     _joints->setJoints(_guess);
+    if (isCreature()) {
+        const QString notes = joinLines(result.json.value("notes").toArray());
+        setInfo("Read, turned to face forward, and its joints found. If it faces the wrong way in the Joints tab, press "
+                "Turn It there; a dot in the wrong place can be dragged."
+                + (notes.isEmpty() ? QString() : "\n" + notes)
+                + "\nFitting the body, then making the Test sprites (about two minutes)...");
+        _previewQueued = true;
+        runShape();
+        return;
+    }
     QString text = result.json.value("rigged").toBool()
         ? QString("Read with its own rig: its own weights are kept.")
         : QString("Read with no rig of its own (%1): it is bound by where each point is.")
@@ -513,11 +632,14 @@ void MakeCritterDialog::showLoaded(const ModToolResult& result) {
 
 QStringList MakeCritterDialog::previewArguments() const {
     QStringList args{ _work, "--height", QString::number(_heightSpin->value()), "--kind",
-        _kindCombo->currentData().toString(), "--strength", QString::number(_colourSpin->value() / 100.0) };
+        _kindCombo->currentData().toString() };
+    if (!isCreature()) {
+        args << "--strength" << QString::number(_colourSpin->value() / 100.0);
+    }
     // the body's build is the Test's: Make Critter builds the body the last Test put on the rigging; 100% sends nothing
     for (const ShapeSetting& s : shapeSettings()) {
         const int percent = shapeValue(s.name);
-        if (percent != 100) {
+        if (percent != 100 && !isCreature()) {
             args << QString("--%1").arg(s.name) << QString::number(percent / 100.0);
         }
     }
@@ -553,7 +675,7 @@ void MakeCritterDialog::jointsMoved() {
 }
 
 void MakeCritterDialog::requestShape() {
-    if (_work.isEmpty()) {
+    if (_work.isEmpty() || _readAs != kindToRead()) {
         return;
     }
     if (_busy || _shaping) { // the tools write the same folder: once what is running is done
@@ -593,13 +715,20 @@ void MakeCritterDialog::showShape(const ModToolResult& result) {
         }
         const bool read = _body->load(result.json.value("bin").toString(), result.json.value("points").toInt(),
             result.json.value("triangles").toInt(), names);
-        _shapeLabel->setText(read ? QString() : QString("No Shape view: its file could not be read."));
+        _shapeLabel->setText(!read ? QString("No Shape view: its file could not be read.")
+                : isCreature()     ? QString("A creature keeps its model's own build.")
+                                   : QString());
     }
     afterRun();
 }
 
 void MakeCritterDialog::afterRun() {
-    // what waited for the run that has just ended: the body fitted again (the joints or the kind changed), then Test
+    // what waited for the run that has just ended: the model read again (it is another kind of thing), the body fitted
+    // again (the joints or the kind changed), then Test
+    if (!_busy && !_shaping && !_modelPath.isEmpty() && _readAs != kindToRead()) {
+        readModel();
+        return;
+    }
     if (!_busy && !_shaping && _shapeStale) {
         runShape();
         return;
@@ -732,11 +861,17 @@ void MakeCritterDialog::checkName() {
 
 QStringList MakeCritterDialog::makeArguments() const {
     QStringList args{ _work, _baseEdit->text(), _nameEdit->text().trimmed(), "--height",
-        QString::number(_heightSpin->value()), "--kind", _kindCombo->currentData().toString(), "--strength",
-        QString::number(_colourSpin->value() / 100.0) };
+        QString::number(_heightSpin->value()), "--kind", _kindCombo->currentData().toString() };
+    if (isCreature()) {
+        return args;
+    }
+    args << "--strength" << QString::number(_colourSpin->value() / 100.0);
     // the skin's tone is the colours': Make recolours every sprite as Test did (the body's build is the last Test's)
     if (shapeValue("tone") != 100) {
         args << "--tone" << QString::number(shapeValue("tone") / 100.0);
+    }
+    if (_weaponsCombo->currentIndex() > 0) {
+        args << "--weapons" << _weaponsCombo->currentData().toString();
     }
     return args;
 }
@@ -746,6 +881,8 @@ void MakeCritterDialog::updateButtons() {
     _previewButton->setEnabled(!_busy && !_previewQueued && !_work.isEmpty());
     _joints->setEnabled(!_work.isEmpty()); // also while a preview is being made: it takes a minute or two
     _resetButton->setEnabled(_jointsMoved && !_work.isEmpty());
+    _turnButton->setVisible(isCreature());
+    _turnButton->setEnabled(!_busy && !_shaping && !_work.isEmpty());
     const bool ready = !_busy && !_shaping && !_previewQueued && _previewOk && _nameOk;
     _makeButton->setEnabled(ready);
     QString why;
@@ -770,9 +907,9 @@ void MakeCritterDialog::make() {
     }
     ++_started;
     _infoLabel->setStyleSheet(ui::theme::styles::statusSuccess());
-    _infoLabel->setText(QString("Building %1 (%2) in its own window: about half an hour. When it says FINISHED, "
+    _infoLabel->setText(QString("Building %1 (%2) in its own window: about %3. When it says FINISHED, "
                                 "Tools > Apply New Art puts it in the game and the critter palette.")
-            .arg(_nameEdit->text().trimmed(), _baseEdit->text()));
+            .arg(_nameEdit->text().trimmed(), _baseEdit->text(), isCreature() ? "ten minutes" : "half an hour"));
     _nameEdit->clear();
     _baseEdit->clear();
     _baseEdited = false;

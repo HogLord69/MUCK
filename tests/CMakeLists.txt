@@ -137,6 +137,7 @@ add_executable(qt_tests
     qt/test_bundled_setup.cpp
     qt/test_erase_tiles.cpp
     qt/test_make_critter_dialog.cpp
+    qt/test_critter_art_dialog.cpp
     qt/test_make_talking_head_dialog.cpp
     qt/test_head_framing.cpp
     qt/test_head_gestures.cpp

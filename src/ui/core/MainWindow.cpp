@@ -43,6 +43,7 @@
 #include "ui/dialogs/CutBuildingDialog.h"
 #include "ui/dialogs/MakeTilesDialog.h"
 #include "ui/dialogs/TownLabelDialog.h"
+#include "ui/dialogs/CritterArtDialog.h"
 #include "ui/dialogs/MakeCritterDialog.h"
 #include "ui/dialogs/MakeTalkingHeadDialog.h"
 #include "ui/dialogs/DialogueEditorDialog.h"
@@ -818,7 +819,10 @@ void MainWindow::setupMenuBar() {
     addMenuAction(_toolsMenu, QString(), "Make &Tiles from Picture...", &MainWindow::showMakeTilesDialog,
         QKeySequence(), "Turn a top-down picture of a surface into new floor or roof tiles, and a stamp that lays a patch");
     addMenuAction(_toolsMenu, QString(), "Make &Critter from 3D Model...", &MainWindow::showMakeCritterDialog,
-        QKeySequence(), "Turn a 3D model of a person into a critter with every animation, on the mod's 3D rigging");
+        QKeySequence(), "Turn a 3D model of a person or a creature into a critter with every animation, on the mod's 3D rigging");
+    QAction* artAction = _toolsMenu->addAction("Critter So&unds, Aimed Shot and Sprites...");
+    artAction->setStatusTip("Give a critter its sounds and its aimed shot picture, and save its sprite as sprite sheets");
+    connect(artAction, &QAction::triggered, this, [this]() { showCritterArtDialog(0); });
     addMenuAction(_toolsMenu, QString(), "Make Talking &Head from 3D Model...", &MainWindow::showMakeTalkingHeadDialog,
         QKeySequence(), "Turn a 3D model of a head into a talking head with its moods and mouths, and give it voiced lines");
     addMenuAction(_toolsMenu, QString(), "Make &World Map from Picture...", &MainWindow::showMapMaker,
@@ -2542,6 +2546,7 @@ void MainWindow::connectToEditorWidget() {
     _currentEditorWidget->setModToolsAvailable(modToolsConfigured());
     connect(_currentEditorWidget, &EditorWidget::modAssetActionRequested, this, &MainWindow::onModAssetAction);
     connect(_currentEditorWidget, &EditorWidget::dialogueRequested, this, &MainWindow::showDialogueEditor);
+    connect(_currentEditorWidget, &EditorWidget::critterArtRequested, this, &MainWindow::showCritterArtDialog);
     // Keep the checkable tool-mode toolbar actions in sync with the active mode
     // (entering any mode exits the others via EditorWidget::setMode).
     connect(_currentEditorWidget, &EditorWidget::editorModeChanged, this, [this](EditorMode mode) {
@@ -3257,6 +3262,19 @@ void MainWindow::showMakeTilesDialog() {
     }
 }
 
+void MainWindow::showCritterArtDialog(uint32_t fid) {
+    auto runner = makeModToolsRunner();
+    if (!runner) {
+        return;
+    }
+    // from the menu: Fallout 2's man, and any other by its name there
+    CritterArtDialog dialog(runner.get(), fid == 0 ? QString("hmjmps") : QString(), static_cast<int>(fid & 0xFFF), this);
+    dialog.exec();
+    if (dialog.changes() > 0) {
+        showStatusMessage("What was changed waits for Tools > Apply New Art, which puts it in the game.");
+    }
+}
+
 void MainWindow::showMakeCritterDialog() {
     auto runner = makeModToolsRunner();
     if (!runner) {
@@ -3270,6 +3288,7 @@ void MainWindow::showMakeCritterDialog() {
         return;
     }
     MakeCritterDialog dialog(runner.get(), this);
+    dialog.setCreatures(info.json.value("creatures").toArray());
     dialog.exec();
     if (dialog.crittersStarted() > 0) {
         showStatusMessage(QString("%1 critter(s) building in their own window. When it says FINISHED, Tools > Apply "

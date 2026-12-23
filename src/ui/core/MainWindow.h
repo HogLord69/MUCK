@@ -190,6 +190,8 @@ private slots:
     void showCutBuildingDialog();
     void showMakeTilesDialog();
     void showMakeCritterDialog();
+    /// A critter's sounds, its aimed shot picture and its sprite sheets: @p fid the art of the one clicked on.
+    void showCritterArtDialog(uint32_t fid);
     void showMakeTalkingHeadDialog();
     void showDialogueEditor(std::shared_ptr<MapObject> critter);
     void showMapMaker();

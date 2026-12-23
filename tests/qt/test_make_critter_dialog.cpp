@@ -56,6 +56,12 @@ if cmd == "critter-load":
            "bones": [["Neck", "Head"]],
            "labels": {"Neck": "base of the neck", "Head": "base of the skull", "L Forearm": "left elbow",
                       "R Forearm": "right elbow"}}
+    if "--kind" in sys.argv:                         # a creature's joints are its kind's own, named its own way
+        out["joints"] = {"Bip01 Head": [0.0, 0.4, 1.0], "Bip01FrontLeftLeg": [-0.3, 0.2, 0.5],
+                         "Bip01FrontRightLeg": [0.3, 0.2, 0.5]}
+        out["bones"] = [["Bip01 Head", "Bip01FrontLeftLeg"]]
+        out["labels"] = {"Bip01 Head": "head", "Bip01FrontLeftLeg": "left front knee",
+                         "Bip01FrontRightLeg": "right front knee"}
 elif cmd == "critter-preview":
     if "--joints" in sys.argv:                       # kept, for the test to read what the dots were left at
         import shutil
@@ -271,6 +277,130 @@ TEST_CASE("Make Critter reads a model, previews it and asks for a free sprite na
     // the model as read, the new height and colour, the wider build, the build put back, the moved joints, ...
     CHECK(log.count("\"critter-preview\"") == 6);
     CHECK(log.count("\"--shoulders\"") == 1); // only the preview that asked for a wider build says so
+}
+
+TEST_CASE("Make Critter makes a creature on its own kind's skeleton", "[qt][critter]") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const std::filesystem::path kit(tmp.path().toStdU16String());
+    writeText(kit / "tools" / "gecko_assets.py", FAKE_TOOLS);
+    for (const char* picture : { "marks.png", "sheet.png", "view.png" }) {
+        QImage image(640, 640, QImage::Format_RGB32);
+        image.fill(QColor(120, 120, 120));
+        REQUIRE(image.save(QDir(tmp.path()).filePath(picture)));
+    }
+    const QString model = QDir(tmp.path()).filePath("Fire_Gecko.glb");
+    writeText(kit / "Fire_Gecko.glb", "glTF");
+    geck::ModToolsRunner runner(kit, "python");
+    if (!runner.runAndWait({ "critter-name", "--base", "" }, 60000).ok) {
+        SKIP("no python on this machine's PATH");
+    }
+
+    geck::MakeCritterDialog dialog(&runner);
+    dialog.setCreatures(QJsonArray{
+        QJsonObject{ { "kind", "dog" }, { "label", "a dog or a wolf" }, { "group", "Animals" }, { "height", 41 } },
+        QJsonObject{ { "kind", "gecko" }, { "label", "a gecko" }, { "group", "Animals" }, { "height", 37 } },
+        QJsonObject{ { "kind", "eyebot" }, { "label", "a floating ball" }, { "group", "Robots" }, { "height", 49 } } });
+    auto* kind = dialog.findChild<QComboBox*>("kindCombo");
+    auto* height = dialog.findChild<QSpinBox*>("heightSpin");
+    auto* colour = dialog.findChild<QSpinBox*>("colourSpin");
+    auto* make = dialog.findChild<QPushButton*>("makeButton");
+    auto* turn = dialog.findChild<QPushButton*>("turnButton");
+    auto* waist = dialog.findChild<QSlider*>("shape_waist");
+    auto* dots = dialog.findChild<geck::JointMarksWidget*>("jointMarks");
+    REQUIRE((kind && height && colour && make && turn && waist && dots));
+    CHECK(kind->count() == 9); // the four people, two headings, three creatures
+    CHECK(kind->findText("Animals") == 4);
+    CHECK(kind->itemData(4).toString().isEmpty()); // a heading stands for nothing
+
+    // read as a person, then told it is a gecko: read again as one, with a gecko's joints and height
+    dialog.loadModel(model);
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    CHECK(dots->joints().contains("Neck"));
+    kind->setCurrentIndex(kind->findData("gecko"));
+    CHECK(height->value() == 37);
+    CHECK_FALSE(waist->isEnabled());
+    CHECK_FALSE(colour->isEnabled());
+    auto* weapons = dialog.findChild<QComboBox*>("weaponsCombo");
+    REQUIRE(weapons);
+    CHECK_FALSE(weapons->isEnabled());
+    CHECK_FALSE(make->isEnabled());
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    CHECK(dots->joints().contains("Bip01FrontLeftLeg"));
+    CHECK_FALSE(dots->joints().contains("Neck"));
+    const QString work = QDir::toNativeSeparators(QDir(tmp.path()).filePath("work"));
+    CHECK(joined(dialog.previewArguments()) == joined(QStringList{ work, "--height", "37", "--kind", "gecko" }));
+    CHECK(joined(dialog.makeArguments()).find("--height | 37 | --kind | gecko") != std::string::npos);
+
+    // left and right go together by what they are called, whatever the bones' names are
+    using Pane = geck::JointMarksWidget::Pane;
+    const QPoint from = dots->dotAt("Bip01FrontLeftLeg", Pane::Front).toPoint();
+    QTest::mousePress(dots, Qt::LeftButton, Qt::NoModifier, from);
+    QTest::mouseMove(dots, from + QPoint(12, -20));
+    QTest::mouseRelease(dots, Qt::LeftButton, Qt::NoModifier, from + QPoint(12, -20));
+    const QVector3D moved = dots->joints().value("Bip01FrontLeftLeg");
+    const QVector3D twin = dots->joints().value("Bip01FrontRightLeg");
+    CHECK(moved.x() < -0.3f);
+    CHECK(std::abs(twin.x() + moved.x()) < 1e-5f);
+    REQUIRE(QTest::qWaitFor([&]() { return turn->isEnabled(); }, 60000)); // the body fitted to it again
+
+    // turned a quarter: read again, its joints found afresh
+    turn->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    CHECK(dots->joints().value("Bip01FrontLeftLeg") == QVector3D(-0.3f, 0.2f, 0.5f));
+
+    // back to a person: read as one
+    kind->setCurrentIndex(kind->findData("man"));
+    CHECK(height->value() == 61);
+    CHECK(waist->isEnabled());
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+    CHECK(dots->joints().contains("Neck"));
+
+    // a person's weapons: GoatBoy's unless the others are picked
+    CHECK(weapons->isEnabled());
+    CHECK_FALSE(dialog.makeArguments().contains("--weapons"));
+    weapons->setCurrentIndex(weapons->findData("fallout2"));
+    CHECK(joined(dialog.makeArguments()).find("--weapons | fallout2") != std::string::npos);
+    QFile calls(QDir(tmp.path()).filePath("calls.txt"));
+    REQUIRE(calls.open(QIODevice::ReadOnly));
+    const QString log = QString::fromUtf8(calls.readAll());
+    CHECK(log.count("\"critter-load\"") == 4);
+    CHECK(log.count("\"--kind\", \"gecko\", \"--turn\", \"0\"") == 1);
+    CHECK(log.count("\"--kind\", \"gecko\", \"--turn\", \"1\"") == 1);
+}
+
+// Hidden: a creature on the mod's real tools, off screen, from a model to its preview, saved as pictures.
+//   GECKO_CRITTER_ROOT, GECKO_CRITTER_MODEL, GECKO_SHOTS_DIR as below, GECKO_CRITTER_KIND=<gecko, dog, ...>
+TEST_CASE("Make Critter on the mod's own tools, a creature", "[.creature-live]") {
+    const QString root = qEnvironmentVariable("GECKO_CRITTER_ROOT");
+    const QString model = qEnvironmentVariable("GECKO_CRITTER_MODEL");
+    const QString shots = qEnvironmentVariable("GECKO_SHOTS_DIR");
+    const QString which = qEnvironmentVariable("GECKO_CRITTER_KIND");
+    if (root.isEmpty() || model.isEmpty() || shots.isEmpty() || which.isEmpty()) {
+        SKIP("set GECKO_CRITTER_ROOT, GECKO_CRITTER_MODEL, GECKO_CRITTER_KIND and GECKO_SHOTS_DIR");
+    }
+    geck::ModToolsRunner runner(std::filesystem::path(root.toStdU16String()), "python");
+    const geck::ModToolResult info = runner.runAndWait({ "critter-info" }, 120000);
+    REQUIRE(info.ok);
+    geck::MakeCritterDialog dialog(&runner);
+    dialog.setCreatures(info.json.value("creatures").toArray());
+    dialog.show();
+    auto* kind = dialog.findChild<QComboBox*>("kindCombo");
+    auto* name = dialog.findChild<QLineEdit*>("nameEdit");
+    auto* make = dialog.findChild<QPushButton*>("makeButton");
+    auto* tabs = dialog.findChild<QTabWidget*>("modelTabs");
+    REQUIRE((kind && name && make && tabs));
+    REQUIRE(kind->findData(which) > 0);
+    kind->setCurrentIndex(kind->findData(which));
+    name->setText("Test Creature");
+    emit name->textEdited(name->text());
+    dialog.loadModel(model);
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 600000));
+    QTest::qWait(400);
+    REQUIRE(dialog.grab().save(QDir(shots).filePath("make-creature.png")));
+    tabs->setCurrentIndex(1);
+    QTest::qWait(100);
+    REQUIRE(dialog.grab().save(QDir(shots).filePath("make-creature-joints.png")));
 }
 
 // Hidden: the dialog on the mod's real tools, off screen, from a model to its preview, saved as a picture.
