@@ -96,6 +96,17 @@ class _Hers:
         return out
 
 
+    def bend(self, i):
+        """How each bone of her upper half, cut off, has given by its frame i, from where it was at the cut"""
+        out = {}
+        for b in self.at:
+            if "bend_" + b in self.z:
+                m = self.z["bend_" + b][i].astype(float)
+                out[b] = np.eye(4)
+                out[b][:3, :3], out[b][:3, 3] = TO @ m[:3, :3] @ TO.T, TO @ m[:3, 3]
+        return out
+
+
 _hers = None
 
 
@@ -115,6 +126,12 @@ def poses(code, stand, rest, parent, n):
     global _hers
     _hers = _hers or _Hers()
     move, R, H = DEATHS[code][0], _hers.rest, rest
+    # the kit's deaths hold the shoulders 5 units further out than the body has them, which shows as arms too long once
+    # they are thrown out: back to where the body has them
+    stand = dict(stand)
+    for s in "LR":
+        at = np.linalg.inv(H[f"Bip01 {s} Clavicle"]) @ H[f"Bip01 {s} UpperArm"]
+        stand[f"Bip01 {s} UpperArm"] = np.block([[stand[f"Bip01 {s} UpperArm"][:3, :3], at[:3, 3:]], [0, 0, 0, 1]])
     first = _worlds(stand, parent)
     feet = [f"Bip01 {s} {b}" for s in "LR" for b in ("Foot", "Toe0")]
     floor = min(first[b][2, 3] for b in feet)
@@ -151,15 +168,23 @@ def poses(code, stand, rest, parent, n):
             m[:3, 3] += at
         return W
 
-    out, upper = [], None
+    out, cut = [], None
     for k, f in enumerate(moments(code, n)):
         W = built(_hers.frame(move, f))
-        if code == "BI":                                 # the upper half goes its own way, stiff as it was at the cut
+        if code == "BI":                                 # the upper half goes its own way, giving as it lands
             part = _below("Bip01 Spine", parent)
-            if upper is None:
-                upper = {b: W[b].copy() for b in W if b in part}
+            cut = cut or (_hers.frame(move, f), W)
             T = _hers.z["top_ncr_" + move]
             i = min(int(round(f)), len(T)) - 1
+            bend = _hers.bend(i)
+            U = built({b: bend[b] @ m if b in bend else m for b, m in cut[0].items()})
+            # the cut end goes where hers does, the rest hangs from it
+            end = bend["root.x"].copy()
+            end[:3, 3] *= scale
+            off = (end @ cut[1]["Bip01 Spine"])[:3, 3] - U["Bip01 Spine"][:3, 3]
+            upper = {b: U[b] for b in part}
+            for m in upper.values():
+                m[:3, 3] += off
             by = np.eye(4)
             by[:3, :3] = TO @ T[i][:3, :3] @ TO.T
             by[:3, 3] = TO @ T[i][:3, 3] * scale
@@ -205,19 +230,29 @@ if __name__ == "__main__":                   # python -I hand_deaths.py: every d
     s = hog_body.skeleton()
     name = {i: b["name"] for i, b in enumerate(s["blocks"]) if b["type"]}
     parent = {name[int(i)]: name[p] for i, p in s["parents"].items() if int(i) in name and p in name}
-    hers = _Hers()
+    hers, body = _Hers(), hog_body.standard_world()
     for code in DEATHS:
         made = hog_body.death(code, "f")
         n = len(made.poses)
         assert n == len(made.fx) == np.load(os.path.join(hog_body.DIR, "deaths_f.npz"))[code].shape[0], code
         for k, f in enumerate(moments(code, n)):
             W, S = _worlds(made.poses[k], parent), hers.frame(DEATHS[code][0], f)
+            if code == "BI":                             # (cut in half, her arms go with the upper half)
+                i = int(round(f)) - 1
+                T = np.eye(4)
+                m = hers.z["top_ncr_crit_cut_half"][i]
+                T[:3, :3], T[:3, 3] = TO @ m[:3, :3] @ TO.T, TO @ m[:3, 3]
+                first = hers.frame(DEATHS[code][0], 1)
+                S.update({b: T @ m @ first[b] for b, m in hers.bend(i).items()})
             for bone, _, a, b in LIMBS:
                 side, part = bone.split()[1:]
-                if not a or part == "Clavicle" or (code == "BI" and part not in ("Thigh", "Calf")):
-                    continue                             # (cut in half, her arms go with the upper half)
+                if not a or part == "Clavicle":
+                    continue
                 d = W[f"Bip01 {side} {NEXT[part]}"][:3, 3] - W[bone][:3, 3]
                 h = S[b][:3, 3] - S[a][:3, 3]
                 assert d @ h > 0.999 * np.linalg.norm(d) * np.linalg.norm(h), (code, k, bone)
+            for a, b in (("L UpperArm", "R UpperArm"), ("L UpperArm", "L Forearm"), ("L Forearm", "L Hand")):
+                long, own = (np.linalg.norm(w[f"Bip01 {a}"][:3, 3] - w[f"Bip01 {b}"][:3, 3]) for w in (W, body))
+                assert long < own * 1.12, (code, k, a, b, long, own)      # no arm longer than the body's
             assert min(W[b][2, 3] for b in W if b not in ("Bip01", "Bip01 NonAccum")) > -3, (code, k)
     print(f"{len(DEATHS)} deaths: her arms and legs lie as hers do, and nothing is through the ground")
