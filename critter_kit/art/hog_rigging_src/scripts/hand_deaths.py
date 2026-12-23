@@ -126,6 +126,12 @@ def poses(code, stand, rest, parent, n):
     global _hers
     _hers = _hers or _Hers()
     move, R, H = DEATHS[code][0], _hers.rest, rest
+    # the kit's deaths hold the shoulders 5 units further out than the body has them, which shows as arms too long once
+    # they are thrown out: back to where the body has them
+    stand = dict(stand)
+    for s in "LR":
+        at = np.linalg.inv(H[f"Bip01 {s} Clavicle"]) @ H[f"Bip01 {s} UpperArm"]
+        stand[f"Bip01 {s} UpperArm"] = np.block([[stand[f"Bip01 {s} UpperArm"][:3, :3], at[:3, 3:]], [0, 0, 0, 1]])
     first = _worlds(stand, parent)
     feet = [f"Bip01 {s} {b}" for s in "LR" for b in ("Foot", "Toe0")]
     floor = min(first[b][2, 3] for b in feet)
@@ -224,7 +230,7 @@ if __name__ == "__main__":                   # python -I hand_deaths.py: every d
     s = hog_body.skeleton()
     name = {i: b["name"] for i, b in enumerate(s["blocks"]) if b["type"]}
     parent = {name[int(i)]: name[p] for i, p in s["parents"].items() if int(i) in name and p in name}
-    hers = _Hers()
+    hers, body = _Hers(), hog_body.standard_world()
     for code in DEATHS:
         made = hog_body.death(code, "f")
         n = len(made.poses)
@@ -245,5 +251,8 @@ if __name__ == "__main__":                   # python -I hand_deaths.py: every d
                 d = W[f"Bip01 {side} {NEXT[part]}"][:3, 3] - W[bone][:3, 3]
                 h = S[b][:3, 3] - S[a][:3, 3]
                 assert d @ h > 0.999 * np.linalg.norm(d) * np.linalg.norm(h), (code, k, bone)
+            for a, b in (("L UpperArm", "R UpperArm"), ("L UpperArm", "L Forearm"), ("L Forearm", "L Hand")):
+                long, own = (np.linalg.norm(w[f"Bip01 {a}"][:3, 3] - w[f"Bip01 {b}"][:3, 3]) for w in (W, body))
+                assert long < own * 1.12, (code, k, a, b, long, own)      # no arm longer than the body's
             assert min(W[b][2, 3] for b in W if b not in ("Bip01", "Bip01 NonAccum")) > -3, (code, k)
     print(f"{len(DEATHS)} deaths: her arms and legs lie as hers do, and nothing is through the ground")
