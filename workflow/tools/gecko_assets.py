@@ -2140,7 +2140,14 @@ def write_status(**fields) -> None:
     WORK.mkdir(parents=True, exist_ok=True)
     tmp = STATUS.with_suffix(".tmp")
     tmp.write_text(json.dumps(fields), encoding="utf-8")
-    os.replace(tmp, STATUS)
+    for tries in range(250):                               # Windows refuses it while the window is reading the file
+        try:
+            os.replace(tmp, STATUS)
+            return
+        except PermissionError:
+            if tries == 249:
+                raise
+            time.sleep(0.02)
 
 
 def wait_until(check, say, what: str, ask: bool) -> bool:
