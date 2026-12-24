@@ -133,6 +133,7 @@ Browse another game in gecko, save stamps, and convert them into your mod's id s
 | `slice_building.py` | Cut a building render into Fallout wall pieces, one per hex, the way the original walls are cut, and its roof into roof tiles, each with its own art (and the walls their own protos), and write a gecko stamp that lays the whole... |
 | `image_tiles.py` | Make new floor or roof tiles from a top-down picture of a surface (a photo or a texture: dirt, floorboards, a tiled floor, shingles, a rug), and a gecko stamp that lays a patch of them. |
 | `new_critter.py` | Put a critter built from a 3D model (art/critter_maker_src, the Hog rigging) into the mod. |
+| `critter_art.py` | A critter's sounds, its picture in the aimed shot window, and its sprite as sprite sheets: what M.U.C.K.'s "Sounds, Aimed Shot and Sprite Sheets" window runs, for any critter the game has. |
 | `new_head.py` | A talking head made by Make Talking Head (art/head3d_src/scripts/talking_head.py test) put into the mod, with its voiced lines. |
 | `import_critter_frms.py` | Bring a downloaded critter FRM pack into the mod. |
 | `map_maker.py` | Fallout Map Maker: a window that turns a picture of a map into a Fallout-style world map, painted the way the mod's own worldmap is (tools/mapstyle.py paint_map). |

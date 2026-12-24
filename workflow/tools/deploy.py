@@ -47,6 +47,7 @@ import lists  # noqa: E402
 import questlog  # noqa: E402
 import worldmap  # noqa: E402
 from foclib import FOC_LAYER, GameIndex, TYPE_NAME  # noqa: E402
+from foclib.running import foc_running  # noqa: E402
 from foclib.movies import INTRO_MVE, intro_cfg, intro_subpal, intro_sve  # noqa: E402
 from gen_ids import read_registry  # noqa: E402
 from ids import ART_KEY, PROTO_KEY  # noqa: E402
@@ -241,15 +242,9 @@ def ensure_elevators(base: Path, mod_root: Path) -> None:
 # A deploy clears and recopies base\mods\foc (and then base-f2ce):
 # under a running game that takes the files away from it mid-read (it crashed
 # the car cutscene, 2026-10-09).
-GAME_EXES = ("fallout2.exe", "fallout2HR.exe", "fallout2-ce.exe")
-
-
+# Only the mod's own game counts (foclib/running.py). gecko_assets.py asks this too.
 def games_running() -> list[str]:
-    try:
-        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout.lower()
-    except OSError:
-        return []
-    return [exe for exe in GAME_EXES if f'"{exe.lower()}"' in out]
+    return foc_running()
 
 
 def main() -> int:
@@ -421,7 +416,7 @@ def main() -> int:
         # base\mods\foc is the staging area (gecko and the tools read it; the sfall game there is frozen):
         # the game is the mod's Fallout 2 CE in base-f2ce, which gets the same deploy
         if (ROOT / "base-f2ce" / ".foc_ce").exists():
-            subprocess.run([sys.executable, str(ROOT / "tools" / "ce_install.py"), "--sync"], check=False)
+            subprocess.run([sys.executable, str(ROOT / "tools" / "ce_install.py"), "--sync"], check=True)
             print(f"\nRun it:  {ROOT / 'base-f2ce' / 'PLAY the mod CE (fork).bat'}")
     return 0
 

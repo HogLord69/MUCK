@@ -258,7 +258,10 @@ def critter(fid: int, out: Path) -> str:
 
 def voice(head_name: str, stem: str, out: Path) -> dict:
     """a voiced line as the game has it: its .acm decoded (tools/acm_to_wav.py, the engine's own decoder) and its
-    .lip read as the mouth's frame at each moment"""
+    .lip read as the mouth's frame at each moment; several lines joined by "+" one after another, as the game plays a
+    reply put together from them"""
+    if "+" in stem:
+        return joined_voice(head_name, stem.split("+"), out)
     import acm_to_wav
     # Make Talking Head's scripts, for its .lip reader: this project's, or the critter kit's beside MUCK.exe
     for spot in (ROOT / "art" / "head3d_src" / "scripts", ROOT.parent / "critter_kit" / "art" / "head3d_src" / "scripts"):
@@ -288,6 +291,37 @@ def voice(head_name: str, stem: str, out: Path) -> dict:
     import talking_head
     return {"wav": str(out), "seconds": round(n / rate, 2), "mouths": talking_head.read_lip(lip),
             "act": read_steps(speech / f"{stem}.act"), "lid": read_steps(speech / f"{stem}.lid")}
+
+
+PAUSE_MS = 350              # between two lines of a reply: kPauseBetweenLines, the engine's game_dialog.cc
+
+
+def joined_voice(head_name: str, stems: list[str], out: Path) -> dict:
+    """a reply's lines in one sound, with the engine's pause between them, and their mouths, gestures and eyes after one
+    another; the face is at rest in the pause"""
+    import wave
+    parts = [voice(head_name, s, out.with_name(f"{s}.wav")) for s in stems]
+    sound, at, rate = b"", 0, 22050
+    track = {"mouths": [], "act": [], "lid": []}
+    for k, part in enumerate(parts):
+        with wave.open(part["wav"], "rb") as w:
+            rate = w.getframerate()
+            sound += w.readframes(w.getnframes())
+        for name, steps in track.items():
+            mine = [list(s) for s in part[name]] or [[0, 0]]
+            steps += [[at + ms, what] for ms, what in mine]
+        at = len(sound) * 1000 // (2 * rate)
+        if k + 1 < len(parts):
+            for steps in track.values():
+                steps.append([at, 0])
+            sound += bytes(2 * (rate * PAUSE_MS // 1000))
+            at = len(sound) * 1000 // (2 * rate)
+    with wave.open(str(out), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(sound)
+    return {"wav": str(out), "seconds": round(len(sound) / (2 * rate), 2), **track}
 
 
 def main() -> int:

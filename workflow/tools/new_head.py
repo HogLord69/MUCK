@@ -11,7 +11,7 @@ with its voiced lines.
                                           (lips.cc: SOUND\\SPEECH\\<the head's name>\\); a .msg line names it in its
                                           middle field: {110}{rwnet110}{What it says.}
   mod/data/art/heads/<NAME>na.frm ga ba   what it does while it speaks, and <STEM>.act .lid beside each line, where it was
-                                          made with gestures (art/head3d_src/scripts/head_gestures.py); no game reads them yet
+                                          made with gestures (art/head3d_src/scripts/head_gestures.py): the mod's engine plays them
   mod/assets.csv                          a row for the model it was made from
 
 The printed index is the head's number: what a script passes to start_gdialog(), a .dlg's `head` line.

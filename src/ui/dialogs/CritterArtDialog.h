@@ -88,6 +88,7 @@ private:
     QPushButton* _playButton = nullptr;
     QPushButton* _addButton = nullptr;
     QPushButton* _takeButton = nullptr;
+    QLabel* _soundsNote = nullptr; // said when the game here has no sounds and no other was found
     QComboBox* _likeCombo = nullptr;
     QCheckBox* _likeAll = nullptr;
     QPushButton* _likeButton = nullptr;

@@ -139,6 +139,10 @@ QWidget* CritterArtDialog::makeSoundsTab() {
     like->addWidget(_likeButton);
     like->addStretch();
     layout->addLayout(like);
+    _soundsNote = hintLabel(QString());
+    _soundsNote->setObjectName("soundsNote");
+    _soundsNote->hide();
+    layout->addWidget(_soundsNote);
 
     _sounds = new QTreeWidget();
     _sounds->setObjectName("soundList");
@@ -370,6 +374,9 @@ void CritterArtDialog::showCritter(const QJsonObject& all) {
             _sounds->setCurrentItem(item);
         }
     }
+    const QString note = all.value("sounds_note").toString(); // no Fallout 2 with its sounds was found
+    _soundsNote->setText(note);
+    _soundsNote->setVisible(!note.isEmpty());
     const QString liked = _likeCombo->currentData().toString();
     _likeCombo->clear();
     for (const auto& entry : all.value("with_sounds").toArray()) {
@@ -402,7 +409,7 @@ void CritterArtDialog::showPicture(const QJsonObject& aimed) {
     _pictureLabel->setText(_ownPicture ? QString("<b>%1</b> has this one from this mod.").arg(_sprite)
             : aimed.value("own").toBool()
             ? QString("<b>%1</b> has this one from the game.").arg(_sprite)
-            : QString("<b>%1 has none of its own.</b> FOC's build of the game shows this one for it.").arg(_sprite));
+            : QString("<b>%1 has none of its own.</b> Fallout 2 crashes when it is aimed at: give it one here.").arg(_sprite));
 }
 
 QString CritterArtDialog::selectedMoment() const {

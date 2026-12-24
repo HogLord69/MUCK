@@ -23,6 +23,9 @@ player of low Intelligence has. Options a procedure adds by calling another (top
 called. Where the script chooses between several lines, each is a reply of its own ("Node001 ~2") with the same
 options, and the reply says on what it depends. Lines worked out from who is speaking (the refugees share a script)
 are worked out for the person asked about. A part only the game knows (a count of places left) is shown in braces.
+A reply put together from several lines is shown in full where its parts can be read, and each reply has its
+recording: the one its line names in the .msg, or several joined by "+" (rwarn404+rwarn410), which the game plays one
+after another (foc_reply_lines.cc). The head is the one a new game shows.
 
 It is for reading: a hand-written script is never written from here.
 """
@@ -436,6 +439,36 @@ def messages(name: str) -> dict[int, str]:
             re.findall(r"\{(\d+)\}\{[^}]*\}\{([^}]*)\}", p.read_text(encoding="cp1252", errors="replace"))}
 
 
+@functools.lru_cache(maxsize=None)
+def recordings(name: str) -> tuple[tuple[str, str], ...]:
+    """(a line's words, the recording it names) of every voiced line, the longest first"""
+    p = MSG / f"{name}.msg"
+    if not p.is_file():
+        return ()
+    found = {}
+    for stem, x in re.findall(r"\{\d+\}\{([^}]+)\}\{([^}]*)\}", p.read_text(encoding="cp1252", errors="replace")):
+        found.setdefault(" ".join(x.split()), stem.strip().lower())
+    return tuple(sorted(((x, s) for x, s in found.items() if x and s), key=lambda e: -len(e[0])))
+
+
+def voice_of(name: str, say: str) -> str | None:
+    """the recordings a reply plays, joined by "+" in the order they are said; what stands in braces has none. None for a
+    reply with words no voiced line has."""
+    out, left = [], " ".join(say.split())
+    while left:
+        for text, stem in recordings(name):
+            if left.startswith(text):
+                out.append(stem)
+                left = left[len(text):].strip()
+                break
+        else:
+            m = re.match(r"\{[^}]*\}\s*", left)
+            if not m:
+                return None
+            left = left[m.end():]
+    return "+".join(out) or None
+
+
 def words(toks: list[str]) -> str:
     s = " ".join(toks)
     s = re.sub(r"\s*([(),])\s*", r"\1", s).replace(",", ", ")
@@ -500,11 +533,27 @@ class Conversation:
                 out.append(v if isinstance(v, str) else self.msgs.get(v, f"(line {v})"))
             return list(dict.fromkeys(out)) or ["{" + toks[0] + "}"]
         if len(toks) == 1 and toks[0] in self.s.procs and not self.s.procs[toks[0]][0]:
+            built = self.built(toks[0])
+            if built:
+                return [built]
             many = self.returns(toks[0])
             if many:
                 return [self.msgs.get(v, f"(line {v})") for v in many]
+        nums = {k: v for k, v in env.items() if isinstance(v, list) and isinstance(v[-1], int)}
+        many = next((k for k in toks if len(nums.get(k, [])) > 1), None)
+        if many:                                            # 382 + what, where what is one of several: each line there is
+            out = []
+            for v in nums[many]:
+                try:
+                    n = self.s.value(toks, {**{k: x[-1] for k, x in nums.items()}, many: v})
+                except Unknown:
+                    break
+                if n in self.msgs:
+                    out.append(self.msgs[n])
+            if out:
+                return list(dict.fromkeys(out))
         try:
-            n = self.s.value(toks, {k: v[-1] for k, v in env.items() if isinstance(v, list) and isinstance(v[-1], int)})
+            n = self.s.value(toks, {k: v[-1] for k, v in nums.items()})
             return [self.msgs.get(n, f"(line {n})")]
         except Unknown:
             pass
@@ -519,7 +568,41 @@ class Conversation:
         parts.append(cur)
         if len(parts) == 1:
             return [self.part(parts[0], env)]
+        # a part that is one of several lines, as a procedure with several answers gives it: a reply for each
+        many = [self.chosen(p, env) for p in parts]
+        if sum(len(m) > 1 for m in many) == 1:
+            k = next(i for i, m in enumerate(many) if len(m) > 1)
+            return [" ".join("".join(x if i == k else self.part(p, env) for i, p in enumerate(parts)).split())
+                    for x in many[k][1:] + many[k][:1]]             # the first of them last: the reply itself, not a "~2"
         return [" ".join("".join(self.part(p, env) for p in parts).split())]
+
+    def chosen(self, p: list[str], env: dict) -> list[str]:
+        """the lines mstr(choice(x)) can be, when the choice is a procedure of the script's and can't be worked out; not in
+        a procedure that was given its arguments, where each call would show them all again"""
+        if len(p) > 5 and p[0] == "mstr" and p[1] == "(" and p[2] in self.s.procs and p[3] == "(" and "\0given" not in env:
+            return [self.msgs.get(v, f"(line {v})") for v in self.returns(p[2])]
+        return []
+
+    def built(self, name: str) -> str:
+        """the text a procedure puts together line by line and returns (recon_sites_text), everything in it; "" for any
+        other procedure"""
+        env: dict = {}
+        out = []
+
+        def go(st):
+            if st[0] == "block":
+                for x in st[1]:
+                    go(x)
+            elif st[0] == "if":
+                go(st[2])
+            elif st[0] == "set":
+                toks = st[2]
+                if any(t == "mstr" or t.startswith('"') or (t in env and isinstance(env[t][-1], str)) for t in toks):
+                    env[st[1]] = [self.text(toks, {**env, "\0given": True})[-1]]
+            elif st[0] == "return" and len(st[1]) == 1 and st[1][0] in env:
+                out.append(env[st[1][0]][-1])
+        go(self.s.procs[name][1])
+        return " ".join(out[-1].split()) if out else ""
 
     def part(self, p: list[str], env: dict) -> str:
         if len(p) == 1 and p[0].startswith('"'):
@@ -529,6 +612,10 @@ class Conversation:
             return self.text(args[-1], env)[-1]
         if len(p) == 1 and p[0] in env and isinstance(env[p[0]], list) and isinstance(env[p[0]][-1], str):
             return env[p[0]][-1]
+        if len(p) == 1 and p[0] in self.s.procs and not self.s.procs[p[0]][0]:
+            text = self.built(p[0])
+            if text:
+                return " " + text
         return "{" + words(p) + "}"
 
     def returns(self, name: str) -> list[int]:
@@ -543,6 +630,9 @@ class Conversation:
                 if st[3]:
                     go(st[3])
             elif st[0] == "return" and st[1]:
+                if len(st[1]) == 1 and st[1][0] in self.s.procs and st[1][0] != name:
+                    out.extend(self.returns(st[1][0]))
+                    return
                 try:
                     out.append(self.s.value(st[1]))
                 except Unknown:
@@ -563,14 +653,14 @@ class Conversation:
         node = {"name": name, "say": None, "mood": None, "voice": None, "options": [], "routes": [], "code": False}
         self.nodes[name] = node
         self.order.append(name)
-        replies: list[tuple[str, str]] = []             # (on what it depends, the line)
+        replies: list[tuple[str, str, str | None]] = []             # (on what it depends, the line, its mood)
         self.walk(self.s.procs[name][1], node, replies, [], {}, {name})
         lines = list(dict.fromkeys(replies))
         if lines:
-            node["say"] = lines[-1][1]
-            for k, (cond, line) in enumerate(lines[:-1], 1):
+            node["say"], node["mood"] = lines[-1][1], lines[-1][2]
+            for k, (cond, line, mood) in enumerate(lines[:-1], 1):
                 v = f"{name} ~{k + 1}"
-                self.nodes[v] = dict(node, name=v, say=line, routes=[], options=node["options"])
+                self.nodes[v] = dict(node, name=v, say=line, mood=mood, routes=[], options=node["options"])
                 self.order.append(v)
                 node["routes"].append([cond or "sometimes", v])
         return name
@@ -597,6 +687,11 @@ class Conversation:
         here = " and ".join(c for c in conds if c != "else")
         if kind == "set":
             name, expr = st[1], st[2]
+            if len(expr) == 1 and expr[0] in self.s.procs and not self.s.procs[expr[0]][0]:
+                many = self.returns(expr[0])
+                if len(many) > 1 and all(0 <= v < 100 for v in many):      # what only the game knows: one of these
+                    env[name] = many
+                    return False
             try:
                 nums = {k: v[-1] for k, v in env.items() if isinstance(v, list) and isinstance(v[-1], int)}
                 value = self.s.value(expr, nums)
@@ -608,24 +703,37 @@ class Conversation:
                     value = None
             if value is None:
                 env.pop(name, None)
-            elif conds and isinstance(env.get(name), list) and isinstance(env[name][-1], type(value)) and isinstance(value, int):
+            elif conds and isinstance(env.get(name), list) and isinstance(env[name][-1], type(value)) and env[name][-1] != "":
                 env[name] = env[name] + [value]
             else:
                 env[name] = [value]
             return False
         name, args = st[1], st[2]
         if name == "Reply" and args:
+            if args[0][:2] == ["lowm", "("]:                # what they say to a player of low Intelligence, and the rest
+                low, _other = split_args(args[0][2:-1])
+                for line in self.text(low, env):
+                    replies.append((" and ".join(x for x in (here, "low Intelligence") if x), line, node["mood"]))
             for line in self.text(args[0], env):
-                replies.append((here, line))
+                replies.append((here, line, node["mood"]))
         elif name in OPTIONS and len(args) >= 2:
             mood, low = OPTIONS[name]
             target = self.add(words(args[1]))
-            node["options"].append({"text": self.text(args[0], env)[-1], "target": target, "mood": mood,
-                                    "cond": here or None, "act": "", "low": low})
+            for line in self.text(args[0], env):
+                node["options"].append({"text": line, "target": target, "mood": mood,
+                                        "cond": here or None, "act": "", "low": low})
         elif name == "rw_mood" and args:
             node["mood"] = MOODS.get(words(args[0]), node["mood"])
         elif name in self.s.procs and name not in inside:
             r, o = self.says(name)
+            if r and args and len(args) == len(self.s.procs[name][0]):
+                sub = {**env, "\0given": True}
+                for a, v in zip(self.s.procs[name][0], args):
+                    try:
+                        sub[a] = [self.s.value(v, {k: x[-1] for k, x in env.items() if isinstance(x, list) and isinstance(x[-1], int)})]
+                    except Unknown:
+                        sub.pop(a, None)
+                return self.walk(self.s.procs[name][1], node, replies, conds, sub, inside | {name})
             if r:
                 to = self.add(name)
                 if to != "end":
@@ -654,13 +762,15 @@ PAGE = 6            # options of one kind the dialogue screen surely has room fo
 def paged(nodes: list[dict]) -> list[dict]:
     """The window shows every option a reply can have, whatever the game would hide, and the screen has room for
     about nine lines: the rest go on to further pages of the same reply."""
-    out = []
+    out, has = [], {}           # what can be said -> the reply whose further pages have it: replies with the same share them
     for n in nodes:
+        key = tuple((o["text"], o["target"], o["cond"], o["low"]) for o in n["options"])
+        first = has.setdefault(key, n["name"])
         plain = [o for o in n["options"] if not o["low"]]
         low = [o for o in n["options"] if o["low"]]
         pages = max((len(plain) + PAGE - 1) // PAGE if len(plain) > PAGE + 2 else 1,
                     (len(low) + PAGE - 1) // PAGE if len(low) > PAGE + 2 else 1)
-        for k in range(pages):
+        for k in range(pages if first == n["name"] else 1):
             name = n["name"] if k == 0 else f"{n['name']} +{k + 1}"
             opts = []
             for group in (plain, low):
@@ -669,9 +779,11 @@ def paged(nodes: list[dict]) -> list[dict]:
                 opts += part
                 if many and (k + 1) * PAGE < len(group):
                     opts.append({"text": f"(More that can be said here: {len(group) - (k + 1) * PAGE})",
-                                 "target": f"{n['name']} +{k + 2}", "mood": None, "cond": None, "act": "",
+                                 "target": f"{first} +{k + 2}", "mood": None, "cond": None, "act": "",
                                  "low": group is low})
-            out.append(dict(n, name=name, options=opts, routes=n["routes"] if k == 0 else []))
+            # the reply is said once, not again on each page
+            out.append(dict(n, name=name, options=opts, routes=n["routes"] if k == 0 else [],
+                            voice=n["voice"] if k == 0 else None))
     return out
 
 
@@ -679,9 +791,29 @@ def talk_start(script: Script) -> tuple[str, str, list]:
     """(head, backdrop, the statements that open the conversation), from the procedure that has start_gdialog"""
     found = []
 
+    def opens(st, depth=0):
+        """the start_gdialog a new game comes to in a statement, through the script's own procedures"""
+        if st[0] == "block":
+            return next((c for c in (opens(x, depth) for x in st[1]) if c), None)
+        if st[0] == "if":
+            try:
+                ways = [st[2] if script.value(st[1]) else st[3]]
+            except Unknown:
+                ways = [st[2], st[3]]
+            return next((c for c in (opens(w, depth) for w in ways if w) if c), None)
+        if st[0] == "call" and st[1] == "start_gdialog" and len(st[2]) >= 5:
+            return st
+        if st[0] == "call" and st[1] in script.procs and depth < 3:
+            return opens(script.procs[st[1]][1], depth + 1)
+        return None
+
     def go(st, proc):
         if st[0] == "block":
             for k, x in enumerate(st[1]):
+                if x[0] == "call" and x[1] in script.procs:          # a procedure of its own chooses the head (rwelder)
+                    x = opens(x) if any(y[:2] == ("call", "gsay_start") for y in st[1][k + 1:]) else None
+                    if x is None:
+                        continue
                 if x[0] == "call" and x[1] == "start_gdialog" and len(x[2]) >= 5:
                     body = []
                     for y in st[1][k + 1:]:
@@ -698,7 +830,7 @@ def talk_start(script: Script) -> tuple[str, str, list]:
             go(st[2], proc)
     for name, (_a, body) in script.procs.items():
         go(body, name)
-    found.sort(key=lambda f: f[3] != "talk_p_proc")
+    found.sort(key=lambda f: (f[3] != "talk_p_proc", not f[2]))
     return (found[0][0], found[0][1], found[0][2]) if found else ("", "", [])
 
 
@@ -742,7 +874,7 @@ def model(name: str, pid: int = -1, map_name: str = "", tile: int = -1, elev: in
     conv.nodes["start"] = start
     conv.order.append("start")
     if opening:
-        replies: list[tuple[str, str]] = []
+        replies: list[tuple[str, str, str | None]] = []
         conv.walk(("block", opening), start, replies, [], {}, set())
         if replies:
             start["say"] = replies[-1][1]
@@ -754,8 +886,17 @@ def model(name: str, pid: int = -1, map_name: str = "", tile: int = -1, elev: in
                         else "No conversation opens with this one, and they say nothing.")
         start["options"] = [{"text": t, "target": "end", "mood": None, "cond": None, "act": "", "low": False}
                             for t in lines[:9]]
+    for n in conv.nodes.values():
+        n["voice"] = voice_of(name, n["say"]) if n["say"] else None
     return {"file": str(SRC / f"{name}.ssl"), "script": name, "head": {"expr": head.replace(" ", "") or "-1", "bg": bg.replace(" ", "") or "-1"},
             "nodes": paged([conv.nodes[n] for n in conv.order]), "read_only": True}
+
+
+def head_name(expr: str) -> str:
+    """the heads.lst name of a conversation's head, "-" for none"""
+    import dialogue_art
+    n = dialogue_art.define(expr) if expr else None
+    return dialogue_art.head_names().get(n, "-") if n is not None and n >= 0 else "-"
 
 
 # ------------------------------------------------------------------ the command line
@@ -785,7 +926,7 @@ def main() -> int:
         m = model(args.script.lower(), int(args.pid, 0), args.map)
         print(f"{m['file']}  head {m['head']['expr']} backdrop {m['head']['bg']}")
         for n in m["nodes"]:
-            print(f"\n[{n['name']}]" + (f" {n['mood']}" if n["mood"] else ""))
+            print(f"\n[{n['name']}]" + (f" {n['mood']}" if n["mood"] else "") + (f" {n['voice']}" if n["voice"] else ""))
             for c, to in n["routes"]:
                 print(f"   ({c or 'goes on to'}) => {to}")
             if n["say"]:
@@ -808,8 +949,17 @@ def main() -> int:
         opts = sum(len(n["options"]) for n in m["nodes"])
         odd = sum(1 for n in says if n["say"].startswith(("(line", "{")))
         targets = {o["target"] for n in m["nodes"] for o in n["options"]} - {"end"} - {n["name"] for n in m["nodes"]}
-        bad += bool(targets)
+        shut = bool(says) and says[0]["say"].startswith("No conversation opens with this one")
+        # every recording the .msg names is in a reply, and the head has its files
+        stems = {s for _x, s in recordings(f.stem)}
+        heard = {s for n in says for s in (n["voice"] or "").split("+") if s}
+        folder = ROOT / "mod" / "data" / "sound" / "speech" / head_name(m["head"]["expr"])
+        gone = sorted(s for s in stems if not (folder / f"{s}.acm").is_file()) if stems else []
+        bad += bool(targets) + shut + bool(gone)
         print(f"{f.stem:10s} replies {len(says):3d}  options {opts:3d}  unread {odd:2d}  head {m['head']['expr']}"
+              + (f"  voiced {len(heard)} of {len(stems)}" if stems else "")
+              + (f"  not in a reply {sorted(stems - heard)}" if stems - heard else "")
+              + ("  NO CONVERSATION OPENS" if shut else "") + (f"  NO RECORDING {gone}" if gone else "")
               + (f"  MISSING {sorted(targets)}" if targets else ""))
     print(f"{bad} fault(s)")
     return 1 if bad else 0

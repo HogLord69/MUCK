@@ -1306,10 +1306,42 @@ def run_critter(args: list[str]) -> str:
     return r.stdout
 
 
+PEOPLE = ("man", "woman", "power", "mutant")
+
+
+def creatures() -> dict:
+    """The creatures Make Critter knows (art/monster_src/scripts/monster_kinds.py), {} in a kit from before them."""
+    path = critter_home() / "art" / "monster_src" / "scripts"
+    if not (path / "monster_kinds.py").is_file():
+        return {}
+    sys.path.append(str(path))
+    import monster_kinds
+    return monster_kinds.KINDS
+
+
+def critter_kind(kind: str | None) -> list[str]:
+    """--kind for critter.py, checked"""
+    if not kind:
+        return []
+    if kind not in PEOPLE and kind not in creatures():
+        raise Refused(f"This critter kit can't make a {kind}.")
+    return ["--kind", kind]
+
+
 def cmd_critter_info(_args) -> dict:
     problem = critter_problem()
     home = critter_home()
-    return {"available": problem is None, "problem": problem, "home": str(home), "kit": home != ROOT}
+    beasts = []
+    rigs = home / "art" / "monster_src" / "rigs"
+    for kind, spec in creatures().items():
+        if (rigs / f"{kind}.npz").is_file():
+            import numpy as np
+            with np.load(rigs / f"{kind}.npz") as rig:
+                tall = round(float(rig["tall"]))
+            beasts.append({"kind": kind, "label": spec["label"], "group": spec["group"], "like": spec["like"].lower(),
+                           "height": tall})
+    return {"available": problem is None, "problem": problem, "home": str(home), "kit": home != ROOT,
+            "creatures": beasts}
 
 
 def cmd_critter_load(args) -> dict:
@@ -1320,13 +1352,14 @@ def cmd_critter_load(args) -> dict:
         raise Refused("Make Critter reads .glb, .gltf, .fbx, .obj, .dae and .blend models.")
     stem = re.sub(r"[^A-Za-z0-9_-]+", "_", model.stem)[:40].strip("_") or "model"
     work = CRITTER_WORK / stem
-    out = run_critter(["load", str(model), str(work)])
+    out = run_critter(["load", str(model), str(work)]
+                      + (critter_kind(args.kind) + ["--turn", str(args.turn)] if args.kind in creatures() else []))
     j = json.loads((work / "joints.json").read_text(encoding="utf-8"))
     return {"work": str(work), "rigged": j["rigged"], "pose": j["pose"], "notes": j["notes"],
             "marks": str(work / "marks.png"), "front": str(work / "view_front.png"),
             "side": str(work / "view_side.png"),
             "view": json.loads((work / "view.json").read_text(encoding="utf-8")),
-            "joints": j["joints"], "bones": j["bones"], "labels": j["labels"],
+            "joints": j["joints"], "bones": j["bones"], "labels": j["labels"], "kind": j.get("kind"),
             "log": out.strip().splitlines()[-4:]}
 
 
@@ -1346,6 +1379,8 @@ def take_joints(work: Path, edited: Path) -> None:
             raise Refused(f"The joint {name} has no place.")
         j["joints"][name] = [float(c) for c in p]
     for a, b in (("Neck", "Head"), ("L Foot", "L Thigh"), ("R Foot", "R Thigh")):
+        if j.get("kind"):                                 # a creature: its head may well hang below its neck
+            break
         if j["joints"][b][2] <= j["joints"][a][2]:
             la, lb = j["labels"][a], j["labels"][b]
             raise Refused(f"The {lb} has to be above the {la}.")
@@ -1358,12 +1393,13 @@ def cmd_critter_preview(args) -> dict:
         raise Refused("Load the model first.")
     if args.joints:
         take_joints(work, Path(args.joints))
-    kind = ["--kind", args.kind] if args.kind else []
+    kind = critter_kind(args.kind)
     shape = [x for k in ("chest", "waist", "belly", "arms", "head") for x in ("--" + k, str(getattr(args, k)))]
     body = run_critter(["body", str(work), "--shoulders", str(args.shoulders), "--width", str(args.width),
                         "--sex", args.sex, "--skin", args.skin, "--build", args.build] + shape + kind)
-    out = run_critter(["preview", str(work), "--height", str(args.height), "--sex", args.sex,
-                       "--strength", str(args.strength), "--tone", str(args.tone)] + kind)
+    tall = ["--height", str(args.height)] if args.height else []
+    out = run_critter(["preview", str(work), "--sex", args.sex,
+                       "--strength", str(args.strength), "--tone", str(args.tone)] + tall + kind)
     shown = {"sheet": str(work / "preview" / "sheet.png"), "walk": str(work / "preview" / "walk.gif")}
     for line in out.splitlines():
         if line.startswith("preview-files: "):               # this run's own names (critter.py cmd_preview)
@@ -1383,7 +1419,7 @@ def cmd_critter_shape(args) -> dict:
         raise Refused("Load the model first.")
     if args.joints:
         take_joints(work, Path(args.joints))
-    kind = ["--kind", args.kind] if args.kind else []
+    kind = critter_kind(args.kind)
     out = run_critter(["shape", str(work), "--sex", args.sex, "--skin", args.skin, "--build", args.build] + kind)
     for line in out.splitlines():
         if line.startswith("shape-view: "):
@@ -1520,22 +1556,26 @@ def head_work_name(model: Path) -> str:
 
 
 def head_made_in(name: str) -> Path:
-    """the working folder a head of the mod's was made in: the one that says so (made.json); for a head made before that
-    was written down, the one whose last Test is the mod's files byte for byte, or the folder of the model the ledger
-    (mod/assets.csv) says it was made from"""
+    """the working folder a head of the mod's was made in: the one whose last Test is the mod's files byte for byte; for a
+    head whose folder was tested otherwise since, the one that says so (made.json), or the folder of the model the ledger
+    (mod/assets.csv) says it was made from, where that folder has made a head of this name. A folder of the same model that
+    never made this head is not it: it would open as another head (Arren's as the plain one a first try made, with none of
+    his clay), and rendering that would put it in his place."""
     import new_head as nh
     works = sorted((d for d in HEAD_WORK.glob("*") if (d / "face.json").is_file() and (d / "model.npz").is_file()),
                    key=lambda d: d.stat().st_mtime, reverse=True) if HEAD_WORK.is_dir() else []
+    mine = {p.name.lower(): p for p in nh.HEADS.glob("*") if p.name.lower().startswith(name) and p.suffix.lower() == ".frm"}
+    looks = [mine[f"{name}{f}.frm"].read_bytes() for f in ("nf1", "np") if f"{name}{f}.frm" in mine]
+    for d in works:
+        frm = d / "test" / "frm"
+        for first in frm.glob("*nf1.frm") if len(looks) == 2 else ():
+            mouths = first.with_name(first.name[:-7] + "np.frm")
+            if first.read_bytes() == looks[0] and mouths.is_file() and mouths.read_bytes() == looks[1]:
+                return d
     for d in works:
         if (d / "made.json").is_file():
             made = json.loads((d / "made.json").read_text(encoding="utf-8"))
             if name in made.get("names", []) and made.get("model") == model_mark(d):
-                return d
-    mine = next((p for p in nh.HEADS.glob("*") if p.name.lower() == f"{name}nf1.frm"), None)
-    if mine:
-        data = mine.read_bytes()
-        for d in works:
-            if any(p.read_bytes() == data for p in (d / "test" / "frm").glob("*nf1.frm")):
                 return d
     if mine and nh.ASSETS.is_file():
         with open(nh.ASSETS, newline="", encoding="utf-8") as f:
@@ -1543,11 +1583,20 @@ def head_made_in(name: str) -> Path:
         if rows:
             folder = head_work_name(Path(rows[-1][3]))
             for d in works:
-                if d.name == folder:
+                if d.name == folder and (d / "test" / "frm" / f"{name}nf1.frm").is_file():
                     return d
-    raise Refused(f"{name} can't be rendered at another size here: the model it was made from is not in this mod's "
-                  f"working folder (build/gecko_assets/heads). Only a head made with Make Talking Head can be. To size "
-                  f"it, make it again there from its 3D model.")
+    raise Refused(f"{name} can't be adjusted here: the model it was made from is not in this mod's working folder "
+                  f"(build/gecko_assets/heads). " + NOT_HERE.get(name, "Only a head made with Make Talking Head can be, or one "
+                  "rigged by hand and put there with head-by-hand. To adjust it, make it again from its 3D model."))
+
+
+# heads of the mod's made in another way, and how
+NOT_HERE = {
+    "rwcah": "It is Callum in his helmet, made from two models by art/head3d_src/scripts/helmet_head.py, and the size of the "
+             "helmet, his bare head (rwcal) and his taking it off (rwcar) have to change together.",
+    "rwcar": "It is Callum taking his helmet off, made from his two heads by art/head3d_src/scripts/helmet_head.py, and the "
+             "size of the helmet (rwcah), his bare head (rwcal) and this one have to change together.",
+}
 
 
 def note_made(work: Path, name: str) -> None:
@@ -1555,6 +1604,19 @@ def note_made(work: Path, name: str) -> None:
     made = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     names = made.get("names", []) if made.get("model") == mark else []
     path.write_text(json.dumps({"model": mark, "names": sorted(set(names) | {name})}), encoding="utf-8")
+
+
+def cmd_head_by_hand(args) -> dict:
+    """a head of the mod's that was rigged by hand (art/head3d_src/rigs) given a working folder, so M.U.C.K.'s Adjust Head
+    opens it as it is: its rig, the folder it was rendered in, and the level its clay stands at"""
+    name = args.name.strip().lower()
+    work = HEAD_WORK / f"{name}_by_hand"
+    out = run_head(["hand", str(work), str(Path(args.rig).resolve()), str(Path(args.built).resolve()), name, "--clay", args.clay],
+                   "head-hand")
+    if head_made_in(name) != work:
+        raise Refused(f"{args.built} has not made the {name} the mod has now: its files are others.")
+    note_made(work, name)
+    return out
 
 
 def cmd_head_open(args) -> dict:
@@ -1834,7 +1896,9 @@ def cmd_critter_name(args) -> dict:
     base = args.base.strip().lower()
     if not base:
         word = re.sub(r"[^a-z0-9]", "", args.name.lower()) or "crit"
-        prefix = {"man": "hm", "woman": "hf", "power": "hp", "mutant": "ma"}.get(args.kind or "", "")
+        # Fallout 2's own creatures all begin with ma; h or n and then m or f would have it sound like a person
+        prefix = {"man": "hm", "woman": "hf", "power": "hp", "mutant": "ma"}.get(
+            args.kind or "", "ma" if args.kind in creatures() else "")
         stem = (prefix or ("hf" if args.sex == "f" else "hm")) + (word * 4)[:4]     # six letters, as Fallout's own: bob, hmbobb
         base = stem
         n = 1
@@ -1864,10 +1928,13 @@ def cmd_critter_make(args) -> int:
         input("Press Enter to close this window.")
         return 1
     cmd = [sys.executable, "-I", str(critter_maker()), "make", str(Path(args.work).resolve()), args.base, args.name,
-           "--height", str(args.height), "--sex", args.sex, "--strength", str(args.strength), "--tone", str(args.tone),
-           "--desc", args.desc]
+           "--sex", args.sex, "--strength", str(args.strength), "--tone", str(args.tone), "--desc", args.desc]
+    if args.height:
+        cmd += ["--height", str(args.height)]
     if args.kind:
         cmd += ["--kind", args.kind]
+    if args.weapons:
+        cmd += ["--weapons", args.weapons]
     pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                           errors="replace", cwd=critter_home(), env=critter_env())
     for line in pr.stdout:
@@ -1882,6 +1949,53 @@ def cmd_critter_make(args) -> int:
     say.close()
     input("Press Enter to close this window.")
     return 0
+
+
+# ------------------------------------------------------------------------------ a critter's sounds, picture and sheets
+def cmd_art_open(args) -> dict:
+    """All the window shows of a critter: by its sprite's name, or by the art number (--fid) of the one clicked on."""
+    import critter_art as ca
+    sprite = args.sprite.strip().lower()
+    if not sprite and args.fid:
+        at = int(args.fid, 0) & 0xFFF
+        names = ca.sprites(ca.game())
+        if at >= len(names) or not names[at]:
+            raise Refused(f"The art list has no critter {at}.")
+        sprite = names[at]
+    try:
+        return ca.open_critter(sprite or "hmjmps")
+    except ca.Refused as e:
+        raise Refused(str(e))
+
+
+def cmd_art(args) -> dict:
+    """One thing done for a critter (critter_art.py); what was changed waits for Apply New Art."""
+    import critter_art as ca
+    sprite, what = args.sprite, None
+    try:
+        if args.cmd == "art-sheet":
+            out = ca.sheets(sprite, args.folder, args.by, [c for c in args.codes.upper().split(",") if c], args.scale,
+                            args.moving)
+        elif args.cmd == "art-play":
+            ca.WORK.mkdir(parents=True, exist_ok=True)
+            out = ca.play(sprite, args.code, ca.WORK / f"{sprite}{args.code}.wav")
+        elif args.cmd == "art-like":
+            out, what = ca.sounds_like(sprite, args.other, args.all), f"the sounds of {args.other}"
+        elif args.cmd == "art-sound":
+            out, what = ca.set_sound(sprite, args.code, args.file), "a sound of its own"
+        elif args.cmd == "art-silence":
+            out, what = ca.silence(sprite, args.code), "a sound taken away"
+        else:
+            out = ca.aimed(sprite, json.loads(args.spots) if args.spots else None, args.picture, args.remove,
+                           args.fallout2)
+            what = "its aimed shot picture"
+    except ca.Refused as e:
+        raise Refused(str(e))
+    if what:
+        entry = {"pid": f"critter {sprite}", "name": sprite, "what": what}
+        if entry not in read_pending():
+            add_pending(entry)
+    return out
 
 
 # ------------------------------------------------------------------------------ the Map Maker
@@ -2322,6 +2436,32 @@ def main() -> int:
     sub.add_parser("critter-info")
     p = sub.add_parser("critter-load")
     p.add_argument("model")
+    p.add_argument("--kind", default=None, help="a creature's (critter-info lists them); a person if not given")
+    p.add_argument("--turn", type=int, default=0, help="a creature: quarter turns more than were guessed")
+    p = sub.add_parser("art-open")                     # Sounds, Aimed Shot and Sprite Sheets: critter_art.py
+    p.add_argument("--sprite", default="")
+    p.add_argument("--fid", default="")
+    for name in ("art-sheet", "art-like", "art-sound", "art-silence", "art-play", "art-aimed"):
+        p = sub.add_parser(name)
+        p.add_argument("sprite")
+        if name == "art-sheet":
+            p.add_argument("folder", type=Path)
+            p.add_argument("--by", choices=("animation", "facing"), default="animation")
+            p.add_argument("--codes", default="")
+            p.add_argument("--scale", type=int, default=1)
+            p.add_argument("--moving", action="store_true")
+        elif name == "art-like":
+            p.add_argument("other")
+            p.add_argument("--all", action="store_true")
+        elif name in ("art-sound", "art-silence", "art-play"):
+            p.add_argument("code")
+            if name == "art-sound":
+                p.add_argument("file", type=Path)
+        elif name == "art-aimed":
+            p.add_argument("--fallout2", nargs="?", const="hmjmps", default="")
+            p.add_argument("--picture", type=Path)
+            p.add_argument("--spots", default="")
+            p.add_argument("--remove", action="store_true")
     p = sub.add_parser("critter-preview")
     p.add_argument("work")
     p.add_argument("--joints", default="", help="a file of the joints as moved: {joint: [x, y, z]}")
@@ -2330,13 +2470,14 @@ def main() -> int:
     for k in ("chest", "waist", "belly", "arms", "head"):
         p.add_argument("--" + k, type=float, default=1.0, help=f"its {k} (critter.py body --{k}; 1: as it is)")
     p.add_argument("--tone", type=float, default=1.0, help="its skin's lightness (critter.py preview --tone)")
-    p.add_argument("--height", type=float, default=61.0)
+    p.add_argument("--height", type=float, default=None, help="in pixels; its kind's own if not given (kinds.py)")
     p.add_argument("--sex", choices=("m", "f"), default="m")
     p.add_argument("--strength", type=float, default=1.0)
     p.add_argument("--skin", choices=("auto", "own", "body", "heat"), default="auto",
                    help="its weights (critter.py body --skin): auto keeps a rig's own, else bone heat")
-    p.add_argument("--kind", choices=("man", "woman", "power", "mutant"), default=None,
-                   help="what it is (kinds.py: a man, a woman, power armour, a super mutant); by --sex if not given")
+    p.add_argument("--kind", default=None,
+                   help="what it is (kinds.py: a man, a woman, power armour, a super mutant; or a creature, "
+                        "monster_kinds.py); by --sex if not given")
     p.add_argument("--build", choices=("own", "hog"), default="own",
                    help="its proportions (critter.py body --build): own keeps the model's, hog stretches it to the "
                         "Hog body's")
@@ -2403,6 +2544,10 @@ def main() -> int:
     moves(p)
     p = sub.add_parser("head-screen")
     p.add_argument("--bg", type=int, default=0, help="the backdrop's number")
+    p = sub.add_parser("head-by-hand")
+    for what in ("--name", "--rig", "--built"):
+        p.add_argument(what, required=True)
+    p.add_argument("--clay", default="0.66")
     p = sub.add_parser("head-open")
     p.add_argument("--name", required=True)
     p = sub.add_parser("head-resize")
@@ -2432,23 +2577,24 @@ def main() -> int:
     p.add_argument("--joints", default="", help="a file of the joints as moved: {joint: [x, y, z]}")
     p.add_argument("--sex", choices=("m", "f"), default="m")
     p.add_argument("--skin", choices=("auto", "own", "body", "heat"), default="auto")
-    p.add_argument("--kind", choices=("man", "woman", "power", "mutant"), default=None)
+    p.add_argument("--kind", default=None)
     p.add_argument("--build", choices=("own", "hog"), default="own")
     p = sub.add_parser("critter-name")
     p.add_argument("--name", default="")
     p.add_argument("--base", default="")
     p.add_argument("--sex", choices=("m", "f"), default="m")
-    p.add_argument("--kind", choices=("man", "woman", "power", "mutant"), default=None)
+    p.add_argument("--kind", default=None)
     p = sub.add_parser("critter-make")                 # opened by gecko in a window of its own
     p.add_argument("work")
     p.add_argument("base")
     p.add_argument("name")
-    p.add_argument("--height", type=float, default=61.0)
+    p.add_argument("--height", type=float, default=None, help="in pixels; its kind's own if not given (kinds.py)")
     p.add_argument("--sex", choices=("m", "f"), default="m")
-    p.add_argument("--kind", choices=("man", "woman", "power", "mutant"), default=None)
+    p.add_argument("--kind", default=None)
     p.add_argument("--strength", type=float, default=1.0)
     p.add_argument("--tone", type=float, default=1.0, help="its skin's lightness, as its preview's")
     p.add_argument("--desc", default="")
+    p.add_argument("--weapons", default=None, help="a person's: goatboy (his, with our pistol and shotgun) or fallout2")
     sub.add_parser("map-maker-info")
     p = sub.add_parser("map-maker")                    # opened by gecko: the Map Maker's own window
     p.add_argument("--check", action="store_true", help="make the window unseen, close it and say what it opened with")
@@ -2491,9 +2637,11 @@ def main() -> int:
                 "dialogue-add-voice": cmd_dialogue_add_voice, "dialogue-save": cmd_dialogue_save,
                 "head-load": cmd_head_load, "head-test": cmd_head_test, "head-voice": cmd_head_voice,
                 "head-name": cmd_head_name, "head-make": cmd_head_make,
-                "head-screen": cmd_head_screen, "head-open": cmd_head_open, "head-resize": cmd_head_resize,
+                "head-screen": cmd_head_screen, "head-by-hand": cmd_head_by_hand, "head-open": cmd_head_open, "head-resize": cmd_head_resize,
                 "head-mouth": cmd_head_mouth, "head-look": cmd_head_look, "head-move": cmd_head_move, "head-gestures": cmd_head_gestures,
                 "critter-name": cmd_critter_name,
+                "art-open": cmd_art_open, "art-sheet": cmd_art, "art-like": cmd_art, "art-sound": cmd_art,
+                "art-silence": cmd_art, "art-play": cmd_art, "art-aimed": cmd_art,
                 "map-maker-info": cmd_map_maker_info}
     missing = missing_packages() if args.cmd != "info" else []
     if missing:

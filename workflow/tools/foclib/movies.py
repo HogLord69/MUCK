@@ -8,9 +8,9 @@ menu sits idle, and elder.mve on New Game after the character screen. A movie wh
 (game_movie.cc), so:
   strip_movies   writes a copy of master.dat without Fallout 2's movies (tools/ce_install.py for the game folder,
                  tools/make_demo.py for the demo)
-  INTRO_MVE      the mod's intro, the film cut from the game's own scenes to the owner's narration
-                 (docs/INTRO_MOVIE_SCRIPT.md; not the AI one), made by
-                 python tools/mve_write.py build/movies/intro_timed.mp4 --out build/movies/foc_intro.mve
+  INTRO_MVE      the mod's intro, the film cut from the game's own scenes and read in Arren's voice, its end in
+                 Callum's (docs/INTRO_MOVIE_SCRIPT.md, tools/intro_arren.py), made by
+                 python tools/mve_write.py build/movies/intro_arren.mp4 --out build/movies/foc_intro.mve
                  and put in as art\\cuts\\elder.mve (tools/deploy.py)
   srt_to_sve     its narration as text\\english\\cuts\\elder.sve, for players with subtitles on
   intro_cfg      art\\cuts\\elder.cfg: the movie's fades (game_movie.cc movieEffectsLoad reads <movie>.cfg). Fallout 2's
@@ -34,8 +34,8 @@ from pathlib import Path
 from .dat2 import Dat2
 
 ROOT = Path(__file__).resolve().parents[2]
-INTRO_MVE = ROOT / "build" / "movies" / "foc_intro.mve"        # mve_write.py's, from build/movies/intro_timed.mp4
-INTRO_SRT = ROOT / "build" / "movies" / "intro_timed.srt"
+INTRO_MVE = ROOT / "build" / "movies" / "foc_intro.mve"        # mve_write.py's, from build/movies/intro_arren.mp4
+INTRO_SRT = ROOT / "build" / "movies" / "intro_arren.srt"      # tools/intro_arren.py's, the same film's lines
 MVE_FPS = 1_000_000 / 66732                                     # the game's movies: a frame every 66732 microseconds
 
 

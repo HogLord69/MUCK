@@ -1,8 +1,9 @@
 @echo off
-rem Installs M.U.C.K. with everything it needs, or updates it: it downloads the parts of the latest release
-rem (https://github.com/HogLord69/MUCK/releases/latest), checks each against the release's list, unpacks them
-rem into a folder called MUCK beside this file and opens it. Run from inside that folder it updates it: only the
-rem parts that changed are downloaded, and your own mod, maps and settings are left as they are.
+rem Installs M.U.C.K. with everything it needs, or updates it: it downloads the two parts of the latest release
+rem (https://github.com/HogLord69/MUCK/releases/latest), the program and the games, checks each against the release's
+rem list, puts them into a folder called MUCK beside this file and opens it. Parts you have downloaded yourself are used
+rem when they lie beside this file, unopened. Run from inside that folder it updates it: only the part that changed is
+rem downloaded, and your own mod, maps and settings are left as they are.
 rem Nothing else on this PC is changed but for a shortcut on the desktop.
 setlocal EnableDelayedExpansion
 set "MUCK_HERE=%~dp0"
@@ -50,6 +51,38 @@ function Get-Part([string]$name, [string]$to, [string]$base) {
     }
 }
 
+# whether a file is a part as the release has it
+function Test-Part([string]$path, $part) {
+    return (Test-Path -LiteralPath $path) -and (Get-Item -LiteralPath $path).Length -eq $part.size -and `
+        (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -eq $part.sha256
+}
+
+function Test-Mark([string]$name, [string]$sha256) {
+    $mark = Join-Path $state ($name + '.sha256')
+    return (Test-Path -LiteralPath $mark) -and ((Get-Content -Raw -LiteralPath $mark).Trim() -eq $sha256)
+}
+
+# takes away what the list of an older part names and the part here now has not
+function Remove-Gone([string]$oldList, $filesNow) {
+    if (-not (Test-Path -LiteralPath $oldList)) { return }
+    foreach ($rel in [IO.File]::ReadAllLines($oldList)) {
+        if ($rel -and -not $filesNow.Contains($rel) -and -not (Test-Own $rel)) { Remove-Item -LiteralPath (Join-Path $root $rel) -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+# the parts of an older release that a part has taken the place of: what only they had goes, and their marks
+function Remove-Replaced($part) {
+    $filesList = Join-Path $state ($part.name + '.txt')
+    if (-not (Test-Path -LiteralPath $filesList)) { return }
+    $old = @($part.replaces | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $state ($_ + '.txt'))) })
+    if (-not $old) { return }
+    $filesNow = New-Object 'System.Collections.Generic.HashSet[string]' ([string[]][IO.File]::ReadAllLines($filesList), [StringComparer]::OrdinalIgnoreCase)
+    foreach ($name in $old) {
+        Remove-Gone (Join-Path $state ($name + '.txt')) $filesNow
+        Remove-Item -LiteralPath (Join-Path $state ($name + '.txt')), (Join-Path $state ($name + '.sha256')) -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Get-Size([double]$bytes) { if ($bytes -ge 1GB) { '{0:N1} GB' -f ($bytes / 1GB) } else { '{0:N0} MB' -f ($bytes / 1MB) } }
 
 try {
@@ -65,63 +98,87 @@ try {
 
     $listFile = Join-Path $temp 'MUCK-parts.json'
     Remove-Item -LiteralPath $listFile -ErrorAction SilentlyContinue
-    Get-Part 'MUCK-parts.json' $listFile $from
+    try { Get-Part 'MUCK-parts.json' $listFile $from }
+    catch {
+        # no internet, but all of it is here
+        if (-not (Test-Path -LiteralPath "$here\MUCK-parts.json")) { throw }
+        Copy-Item -LiteralPath "$here\MUCK-parts.json" -Destination $listFile -Force
+    }
     $list = Get-Content -Raw -LiteralPath $listFile -Encoding UTF8 | ConvertFrom-Json
     $base = if ($env:MUCK_FROM) { $from } else { $list.address }     # this release's own files, should a newer come out meanwhile
     Write-Host "Version: $($list.version)"
 
-    $needed = @($list.parts | Where-Object {
-            $mark = Join-Path $state ($_.name + '.sha256')
-            -not ((Test-Path -LiteralPath $mark) -and ((Get-Content -Raw -LiteralPath $mark).Trim() -eq $_.sha256)) })
+    # the program, then the games: games.join, in that zip, puts those in place with the program's Python
+    $parts = @(@($list.parts) + @($list.games) | Where-Object { $_ })
+    $needed = @($parts | Where-Object {
+            $same = if ($_.same) { @($_.same.PSObject.Properties) } else { @() }      # an older release's parts that are as good
+            $has = $same.Count -gt 0 -and -not @($same | Where-Object { -not (Test-Mark $_.Name $_.Value) })
+            -not $has -and -not (Test-Mark $_.name $_.sha256) })
     if (-not $needed) {
         Write-Host 'Everything is here and up to date.'
     } else {
         $bytes = ($needed | Measure-Object size -Sum).Sum
         $room = (($needed | Measure-Object unpacked -Sum).Sum) + (($needed | Measure-Object size -Maximum).Maximum) + 500MB
         $free = (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($root))).AvailableFreeSpace
-        Write-Host ("{0} part(s) to download, {1} in all. It can be stopped and run again: it carries on." -f $needed.Count, (Get-Size $bytes))
+        Write-Host ("{0} part(s) to put in place, {1} in all. It can be stopped and run again: it carries on." -f $needed.Count, (Get-Size $bytes))
         if ($free -lt $room) { throw ("There is not enough room on {0}: {1} is needed and {2} is free." -f [IO.Path]::GetPathRoot($root), (Get-Size $room), (Get-Size $free)) }
     }
 
     $n = 0
     foreach ($part in $needed) {
         $n++
-        $zip = Join-Path $temp $part.name
         Write-Host ''
-        Write-Host ("[{0} of {1}] {2} ({3})" -f $n, $needed.Count, $part.what, (Get-Size $part.size)) -ForegroundColor Cyan
-        foreach ($try in 1, 2) {
-            if (-not ((Test-Path -LiteralPath $zip) -and (Get-Item -LiteralPath $zip).Length -eq $part.size)) { Get-Part $part.name $zip $base }
-            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -eq $part.sha256) { break }
-            Remove-Item -LiteralPath $zip
-            if ($try -eq 2) { throw "$($part.name) came broken twice. Run this again later." }
-            Write-Host 'It came broken: downloading it again.'
-        }
-        Write-Host 'Unpacking...'
-        $filesNow = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-        $archive = [IO.Compression.ZipFile]::OpenRead($zip)
-        try {
-            foreach ($entry in $archive.Entries) {
-                if ($entry.FullName.EndsWith('/')) { continue }
-                $rel = $entry.FullName.Substring($entry.FullName.IndexOf('/') + 1).Replace('/', '\')
-                $to = [IO.Path]::GetFullPath((Join-Path $root $rel))
-                if (-not $to.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) { throw "$($part.name) has a file outside its folder." }
-                [void]$filesNow.Add($rel)
-                if ((Test-Own $rel) -and (Test-Path -LiteralPath $to)) { continue }
-                [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
-                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $to, $true)
+        $what = if ($part.label) { $part.label } else { $part.what }
+        Write-Host ("[{0} of {1}] {2} ({3})" -f $n, $needed.Count, $what, (Get-Size $part.size)) -ForegroundColor Cyan
+        # downloaded by hand, beside this file or beside the MUCK folder: used, and left where it is
+        $zip = @($here, (Split-Path $root)) | Where-Object { $_ } | ForEach-Object { Join-Path $_ $part.name } | Where-Object { Test-Part $_ $part } | Select-Object -First 1
+        $mine = [bool]$zip
+        if ($mine) {
+            Write-Host 'It is here already.'
+        } else {
+            $zip = Join-Path $temp $part.name
+            foreach ($try in 1, 2) {
+                if (-not ((Test-Path -LiteralPath $zip) -and (Get-Item -LiteralPath $zip).Length -eq $part.size)) { Get-Part $part.name $zip $base }
+                if (Test-Part $zip $part) { break }
+                Remove-Item -LiteralPath $zip
+                if ($try -eq 2) { throw "$($part.name) came broken twice. Run this again later." }
+                Write-Host 'It came broken: downloading it again.'
             }
-        } finally { $archive.Dispose() }
+        }
+        $filesNow = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        if ($part.join) {
+            Write-Host 'Putting the games in place, a few minutes...'
+            $script = Join-Path $temp 'join.py'
+            $joined = Join-Path $temp 'joined.txt'
+            $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+            try { [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry($part.join), $script, $true) } finally { $archive.Dispose() }
+            & (Join-Path $root 'python\python.exe') -I $script $zip $root --list $joined | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw 'The games are not all in place.' }
+            foreach ($rel in [IO.File]::ReadAllLines($joined)) { [void]$filesNow.Add($rel) }
+        } else {
+            Write-Host 'Unpacking...'
+            $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+            try {
+                foreach ($entry in $archive.Entries) {
+                    if ($entry.FullName.EndsWith('/')) { continue }
+                    $rel = $entry.FullName.Substring($entry.FullName.IndexOf('/') + 1).Replace('/', '\')
+                    $to = [IO.Path]::GetFullPath((Join-Path $root $rel))
+                    if (-not $to.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) { throw "$($part.name) has a file outside its folder." }
+                    [void]$filesNow.Add($rel)
+                    if ((Test-Own $rel) -and (Test-Path -LiteralPath $to)) { continue }
+                    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
+                    [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $to, $true)
+                }
+            } finally { $archive.Dispose() }
+        }
         # what the part had before and has no more
         $filesList = Join-Path $state ($part.name + '.txt')
-        if (Test-Path -LiteralPath $filesList) {
-            foreach ($rel in [IO.File]::ReadAllLines($filesList)) {
-                if ($rel -and -not $filesNow.Contains($rel) -and -not (Test-Own $rel)) { Remove-Item -LiteralPath (Join-Path $root $rel) -Force -ErrorAction SilentlyContinue }
-            }
-        }
+        Remove-Gone $filesList $filesNow
         [IO.File]::WriteAllLines($filesList, [string[]]@($filesNow))
         [IO.File]::WriteAllText((Join-Path $state ($part.name + '.sha256')), $part.sha256)
-        Remove-Item -LiteralPath $zip
+        if (-not $mine) { Remove-Item -LiteralPath $zip }
     }
+    foreach ($part in $parts) { Remove-Replaced $part }
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
 
     Write-Host ''

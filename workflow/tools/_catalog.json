@@ -382,6 +382,10 @@
         "what": "Put a critter built from a 3D model (art/critter_maker_src, the Hog rigging) into the mod."
       },
       {
+        "tool": "critter_art.py",
+        "what": "A critter's sounds, its picture in the aimed shot window, and its sprite as sprite sheets: what M.U.C.K.'s \"Sounds, Aimed Shot and Sprite Sheets\" window runs, for any critter the game has."
+      },
+      {
         "tool": "new_head.py",
         "what": "A talking head made by Make Talking Head (art/head3d_src/scripts/talking_head.py test) put into the mod, with its voiced lines."
       },

@@ -5,6 +5,11 @@ new_critter.py - put a critter built from a 3D model (art/critter_maker_src, the
     python tools/new_critter.py FRM_DIR BASE "Name" --sex m|f [--desc TEXT] [--source TEXT] [--dry-run]
     python tools/new_critter.py --repair [MAP ...] [--dry-run]
 
+A creature (art/monster_src, one of the kinds in its monster_kinds.py) goes in with --kind KIND --like SPRITE: its
+proto is then a copy of Fallout 2's own creature with that sprite (MONSTER_PROTO), so it has that one's health, attacks,
+kill type and behaviour; its line in the art list names that sprite as its stand-in, "<base>,<that one's line>", with ",1"
+when it has a run; and it gets that one's sounds.
+
 FRM_DIR holds <BASE><code>.FRM (and .FR0..FR5), as build_critter.sh writes them. What is written:
   mod/data/art/critters/<base><code>.frm     lower case, as every mod critter's
   mod/ids/art_critters.txt                   "<base>,11,1" for a man, "<base>,11" for a woman (as hmpcot / hfpcot)
@@ -93,9 +98,40 @@ def frm_files(frm_dir: Path, base: str) -> list[Path]:
 ART_LINE = {"man": "11,1", "woman": "11", "power": "21,1", "mutant": "21"}
 
 
+# whose numbers a creature of a kind copies, where it isn't the first of Fallout 2's with the sprite it is like: the
+# floater's first proto is a test, and the wasp's (the fruit fly) has no kill type
+MONSTER_PROTO = {"cazador": 0x100000C, "bloatfly": 0x100000C, "radroach": 0x100017E}
+
+
+def like_line(gi: GameIndex, like: str) -> int:
+    """a sprite's own line in critters.lst, counted from 0: what another line names as its stand-in"""
+    for i, line in enumerate(gi.vfs.read("art\\critters\\critters.lst").decode("latin1").splitlines()):
+        if line.split(",")[0].strip().lower() == like.lower():
+            return i
+    raise Refused(f"This game has no critter {like}.")
+
+
+def like_proto(gi: GameIndex, kind: str, like: str) -> int:
+    """the critter proto a creature of this kind copies"""
+    if kind in MONSTER_PROTO:
+        return MONSTER_PROTO[kind]
+    line = like_line(gi, like)
+    count = len(gi.vfs.read("proto\\critters\\critters.lst").decode("latin1").splitlines())
+    for i in range(1, count + 1):
+        try:
+            data = gi.vfs.read(gi.proto_path((1 << 24) | i))
+        except Exception:  # noqa: BLE001 - a line with no file
+            continue
+        if data and len(data) > 400 and struct.unpack_from(">I", data, 8)[0] & 0xFFF == line:
+            return (1 << 24) | i
+    raise Refused(f"No critter of this game has the sprite {like}.")
+
+
 def install(frm_dir: Path, base: str, name: str, sex: str, desc: str, source: str, dry_run: bool,
-            kind: str | None = None) -> dict:
+            kind: str | None = None, like: str | None = None) -> dict:
     kind = kind or ("woman" if sex == "f" else "man")
+    if kind not in ART_LINE and not like:
+        raise Refused(f"A {kind} needs the Fallout 2 creature it is like.")
     base = base.strip().lower()
     problem = base_problem(base)
     if problem:
@@ -119,15 +155,21 @@ def install(frm_dir: Path, base: str, name: str, sex: str, desc: str, source: st
         raise Refused(f"There is already a critter named {name!r}: give this one another name.")
     msg_id = port.msg_id_for_index(len(names))
     gi = GameIndex(pristine=False)
-    buf = bytearray(gi.vfs.read(gi.proto_path(HUMAN)))
+    copied = like_proto(gi, kind, like) if like else HUMAN
+    buf = bytearray(gi.vfs.read(gi.proto_path(copied)))
     struct.pack_into(">i", buf, 0, (1 << 24) | index)
     struct.pack_into(">i", buf, 4, msg_id)
     struct.pack_into(">i", buf, 8, 0x01000000 | art_index)
     struct.pack_into(">i", buf, 28, -1)
-    struct.pack_into(">i", buf, 40, TEAM)
-    struct.pack_into(">i", buf, STATS_OFF + 4 * STAT_GENDER, 1 if sex == "f" else 0)
+    if like:
+        runs = any(p.name.upper() == f"{base.upper()}AT.FRM" for p in files)
+        line = f"{like_line(gi, like)}" + (",1" if runs else "")
+    else:
+        struct.pack_into(">i", buf, 40, TEAM)
+        struct.pack_into(">i", buf, STATS_OFF + 4 * STAT_GENDER, 1 if sex == "f" else 0)
+        line = ART_LINE[kind]
     result = {"base": base, "art_index": art_index, "proto": index, "pid": (1 << 24) | index, "name": name,
-              "files": len(files)}
+              "files": len(files), "copied": copied}
     if dry_run:
         return result
     ART_DIR.mkdir(parents=True, exist_ok=True)
@@ -135,7 +177,7 @@ def install(frm_dir: Path, base: str, name: str, sex: str, desc: str, source: st
         (ART_DIR / p.name.lower()).write_bytes(p.read_bytes())
     art_head, art_slots = port.registry_slots(ART_REG)
     assert ART_START + len(art_slots) == art_index
-    ART_REG.write_text("\n".join(art_head + art_slots + [f"{base},{ART_LINE[kind]}"]) + "\n",
+    ART_REG.write_text("\n".join(art_head + art_slots + [f"{base},{line}"]) + "\n",
                        encoding="utf-8")
     CRIT_DIR.mkdir(parents=True, exist_ok=True)
     (CRIT_DIR / fn).write_bytes(bytes(buf))
@@ -149,9 +191,25 @@ def install(frm_dir: Path, base: str, name: str, sex: str, desc: str, source: st
     with open(ASSETS, "a", newline="", encoding="utf-8") as f:
         csv.writer(f).writerow([datetime.date.today().isoformat(), "model", "art", source, "",
                                 f"mod/data/art/critters/{base}*.frm", art_index,
-                                f"{name}: a 3D model made into a critter on the Hog rigging (art/critter_maker_src); "
-                                "credit the model's author before release"])
+                                f"{name}: " + (f"a 3D model made into a creature with New Vegas's moves for a {kind} "
+                                               "(art/monster_src); " if like else
+                                               "a 3D model made into a critter on the Hog rigging "
+                                               "(art/critter_maker_src); ")
+                                + "credit the model's author before release"])
+    if like:
+        result["sounds"] = like_sounds(base, like)
     return result
+
+
+def like_sounds(base: str, like: str) -> list[str]:
+    """the sounds of the creature it is like, under its own name: the game finds a sound by the sprite's six letters, so a
+    new sprite is silent without them"""
+    import critter_art
+    try:
+        return critter_art.sounds_like(base, like)["made"]
+    except critter_art.Refused as e:
+        print(f"no sounds: {e}", flush=True)
+        return []
 
 
 # ------------------------------------------------------------------------------ critters made before the fix
@@ -314,10 +372,12 @@ def main() -> int:
     ap.add_argument("--sex", choices=("m", "f"), default="m")
     ap.add_argument("--desc", default="")
     ap.add_argument("--source", default="")
+    ap.add_argument("--kind", default=None, help="man, woman, power, mutant, or a creature's (monster_kinds.py)")
+    ap.add_argument("--like", default=None, help="a creature: the Fallout 2 sprite it is like (monster_kinds.py)")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     try:
-        out = install(a.frm_dir, a.base, a.name, a.sex, a.desc, a.source, a.dry_run)
+        out = install(a.frm_dir, a.base, a.name, a.sex, a.desc, a.source, a.dry_run, a.kind, a.like)
     except Refused as e:
         print(json.dumps({"ok": False, "error": str(e)}))
         return 1

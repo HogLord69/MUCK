@@ -43,7 +43,8 @@ if cmd == "art-open":
            "moments": [{"code": "AQ", "label": "Its first attack", "from": "mod" if S["liked"] else "game", "seconds": 1.2},
                        {"code": "BA", "label": "It dies", "from": "mod" if S["liked"] else None, "seconds": 0.0}],
            "with_sounds": [{"sprite": "magcko", "sounds": 19, "label": ""}, {"sprite": "hmxxxx", "sounds": 83,
-                            "label": "Fallout 2's men"}], "aimed": aimed()}
+                            "label": "Fallout 2's men"}], "aimed": aimed(),
+           "sounds_note": "" if S["liked"] else "No sounds here."}
 elif cmd == "art-aimed":
     S["picture"] = "--remove" not in sys.argv
     out = {"ok": True, **aimed()}
@@ -104,11 +105,15 @@ TEST_CASE("A critter's sounds, its aimed shot picture and its sprite sheets", "[
     sounds->setCurrentItem(sounds->topLevelItem(1));
     CHECK_FALSE(play->isEnabled());
     CHECK(add->isEnabled());
+    auto* note = dialog.findChild<QLabel*>("soundsNote"); // said only when there are no sounds to read
+    REQUIRE(note);
+    CHECK((note->isVisible() && note->text() == "No sounds here."));
     likeWho->setCurrentIndex(likeWho->findData("hmxxxx"));
     like->click();
     REQUIRE(QTest::qWaitFor([&]() { return like->isEnabled() && sounds->topLevelItem(1)->text(1) == "this mod"; }, 60000));
     CHECK(sounds->currentItem() == sounds->topLevelItem(1)); // still the one picked
     CHECK(take->isEnabled());
+    CHECK_FALSE(note->isVisible());
 
     // its picture: Fallout 2's own has no lines to move; one drawn from the sprite has
     tabs->setCurrentIndex(1);
