@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace geck {
 
@@ -47,6 +48,9 @@ void JointMarksWidget::clear() {
     _joints.clear();
     _dragging.clear();
     _hover.clear();
+    _selected.clear();
+    _held.clear();
+    _boxPane = -1;
     update();
 }
 
@@ -60,6 +64,9 @@ void JointMarksWidget::setModel(const QImage& front, const QImage& side, const V
 
 void JointMarksWidget::setJoints(const QHash<QString, QVector3D>& joints) {
     _joints = joints;
+    _selected.clear();
+    _held.clear();
+    _middleMoved = 0.0;
     update();
 }
 
@@ -231,11 +238,46 @@ void JointMarksWidget::moveTo(const QString& joint, Pane pane, const QPointF& at
     } else {
         p.setY(static_cast<float>(_view.centre.y() + (u - half) / _view.scale));
     }
+    place(joint, p);
+    update();
+}
+
+void JointMarksWidget::place(const QString& joint, const QVector3D& p) {
     _joints[joint] = p;
     const QString twin = twinOf(joint);
-    if (_mirror && _joints.contains(twin)) {
+    if (_mirror && _joints.contains(twin) && !_held.contains(twin)) {
         // mirrored across the middle line: x = 0 between a critter's hips, a face's own middle for a head
-        _joints[twin] = QVector3D(static_cast<float>(2.0 * _mirrorAxis - p.x()), p.y(), p.z());
+        _joints[twin] = QVector3D(static_cast<float>(2.0 * (_mirrorAxis + _middleMoved) - p.x()), p.y(), p.z());
+    }
+}
+
+void JointMarksWidget::moveHeld(Pane pane, const QPointF& at) {
+    const PaneLayout& l = _layout[pane == Pane::Front ? 0 : 1];
+    if (l.target.width() <= 0) {
+        return;
+    }
+    QPointF by = (at - _heldFrom) * (l.source.width() / l.target.width());
+    // none of them out of the view, where it could not be taken hold of again
+    for (const QVector3D& p : std::as_const(_held)) {
+        const QPointF was = toPicture(p, pane);
+        by.setX(std::clamp(by.x(), std::min(0.0, l.base.left() - was.x()), std::max(0.0, l.base.right() - was.x())));
+        by.setY(std::clamp(by.y(), std::min(0.0, l.base.top() - was.y()), std::max(0.0, l.base.bottom() - was.y())));
+    }
+    const auto across = static_cast<float>(by.x() / _view.scale);
+    const auto down = static_cast<float>(by.y() / _view.scale);
+    const QVector3D step = pane == Pane::Front ? QVector3D(-across, 0, -down) : QVector3D(0, across, -down);
+    for (auto it = _held.constBegin(); it != _held.constEnd(); ++it) {
+        place(it.key(), it.value() + step);
+    }
+    update();
+}
+
+void JointMarksWidget::selectIn(Pane pane, const QRectF& box) {
+    _selected.clear();
+    for (auto it = _joints.constBegin(); it != _joints.constEnd(); ++it) {
+        if (box.contains(toWidget(it.value(), pane))) {
+            _selected.insert(it.key());
+        }
     }
     update();
 }
@@ -261,7 +303,7 @@ void JointMarksWidget::paintEvent(QPaintEvent*) {
             }
         }
         for (auto it = _joints.constBegin(); it != _joints.constEnd(); ++it) {
-            const bool lit = it.key() == _dragging || it.key() == _hover;
+            const bool lit = it.key() == _dragging || it.key() == _hover || _selected.contains(it.key());
             painter.setPen(QPen(lit ? QColor(255, 255, 255) : QColor(0, 0, 0), lit ? 2.0 : 1.0));
             painter.setBrush(colourOf(it.key(), _labels.value(it.key())));
             const double r = lit ? DOT_RADIUS + 1.5 : DOT_RADIUS;
@@ -272,6 +314,11 @@ void JointMarksWidget::paintEvent(QPaintEvent*) {
             painter.setPen(QColor(255, 255, 255));
             painter.drawText(l.target.adjusted(6, 4, -6, -4), Qt::AlignLeft | Qt::AlignTop,
                 QString("x%1").arg(l.zoom, 0, 'f', 1));
+        }
+        if (_boxPane == (pane == Pane::Front ? 0 : 1)) {
+            painter.setPen(QPen(QColor(255, 255, 255), 1.0, Qt::DashLine));
+            painter.setBrush(QColor(255, 255, 255, 40));
+            painter.drawRect(QRectF(_boxFrom, _boxTo).normalized());
         }
     }
 }
@@ -287,18 +334,31 @@ void JointMarksWidget::mousePressEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton) {
         return;
     }
+    const bool boxed = event->modifiers().testFlag(Qt::ShiftModifier); // where the dots leave no empty spot, or zoomed in
     QString joint;
     Pane pane = Pane::Front;
-    if (nearest(event->position(), &joint, &pane)) {
+    if (!boxed && nearest(event->position(), &joint, &pane)) {
         _dragging = joint;
         _dragPane = pane;
+        if (_selected.contains(joint)) {
+            for (const QString& one : std::as_const(_selected)) {
+                _held.insert(one, _joints.value(one));
+            }
+            _heldFrom = event->position();
+        } else {
+            _selected.clear();
+        }
         setCursor(Qt::ClosedHandCursor);
         emit hovered(labelOf(joint));
         update();
-    } else if (under >= 0 && _layout[under].zoom > 1.0 + 1e-9) {
+    } else if (!boxed && under >= 0 && _layout[under].zoom > 1.0 + 1e-9) {
         _panPane = under;
         _panFrom = event->position();
         setCursor(Qt::SizeAllCursor);
+    } else if (under >= 0) {
+        _boxPane = under;
+        _boxFrom = _boxTo = event->position();
+        setCursor(Qt::CrossCursor);
     }
 }
 
@@ -306,6 +366,17 @@ void JointMarksWidget::mouseMoveEvent(QMouseEvent* event) {
     if (_panPane >= 0) {
         pan(_panPane, event->position() - _panFrom);
         _panFrom = event->position();
+        return;
+    }
+    if (_boxPane >= 0) {
+        const QRectF& view = _layout[_boxPane].target;
+        _boxTo = { std::clamp(event->position().x(), view.left(), view.right()),
+            std::clamp(event->position().y(), view.top(), view.bottom()) };
+        update();
+        return;
+    }
+    if (!_held.isEmpty()) {
+        moveHeld(_dragPane, event->position());
         return;
     }
     if (!_dragging.isEmpty()) {
@@ -330,14 +401,38 @@ void JointMarksWidget::mouseReleaseEvent(QMouseEvent* event) {
         setCursor(Qt::ArrowCursor);
         return;
     }
+    if (event->button() == Qt::LeftButton && _boxPane >= 0) {
+        const Pane pane = _boxPane == 0 ? Pane::Front : Pane::Side;
+        _boxPane = -1;
+        setCursor(Qt::ArrowCursor);
+        selectIn(pane, QRectF(_boxFrom, _boxTo).normalized());
+        return;
+    }
     if (event->button() != Qt::LeftButton || _dragging.isEmpty()) {
         return;
     }
-    moveTo(_dragging, _dragPane, event->position());
+    bool moved = true;
+    if (_held.isEmpty()) {
+        moveTo(_dragging, _dragPane, event->position());
+    } else {
+        moveHeld(_dragPane, event->position());
+        const QVector3D by = _joints.value(_dragging) - _held.value(_dragging);
+        moved = !by.isNull();
+        // every pair moved whole takes the middle they mirror across with it
+        const bool whole = std::ranges::all_of(_joints.keys(), [this](const QString& one) {
+            return !_joints.contains(twinOf(one)) || _held.contains(one);
+        });
+        if (whole) {
+            _middleMoved += by.x();
+        }
+        _held.clear();
+    }
     _dragging.clear();
     setCursor(Qt::OpenHandCursor);
     update();
-    emit jointsEdited();
+    if (moved) {
+        emit jointsEdited();
+    }
 }
 
 void JointMarksWidget::leaveEvent(QEvent*) {

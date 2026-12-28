@@ -130,7 +130,8 @@ void MakeTalkingHeadDialog::setupUI() {
                             "<b>Drag a dot</b> to where that point is, then press Test. The jaw's hinge, the "
                             "neck's pivot, and the throat and the nape where its clothes begin are set in the side "
                             "view. If it wears <b>glasses</b> or a patch, say so in the Movement tab. <b>Turn the mouse wheel</b> over a view to zoom "
-                            "in; drag an empty spot to move about, double-click one to see it whole.");
+                            "in; drag an empty spot to move about, double-click one to see it whole. <b>Drag a box</b> "
+                            "round several dots (with <b>Shift</b> when zoomed in) to move them together.");
     hint->setWordWrap(true);
     hint->setMaximumWidth(MARKS_W);
     faceLayout->addWidget(hint);

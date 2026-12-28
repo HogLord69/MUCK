@@ -139,6 +139,8 @@ add_executable(qt_tests
     qt/test_make_critter_dialog.cpp
     qt/test_critter_art_dialog.cpp
     qt/test_make_talking_head_dialog.cpp
+    # The dots both of those are set by: several moved together.
+    qt/test_joint_marks.cpp
     qt/test_head_framing.cpp
     qt/test_head_gestures.cpp
     qt/test_head_look.cpp

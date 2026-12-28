@@ -6,6 +6,7 @@
 #include <QPair>
 #include <QPointF>
 #include <QRectF>
+#include <QSet>
 #include <QString>
 #include <QVector3D>
 #include <QWidget>
@@ -25,6 +26,10 @@ namespace geck {
  * The mouse wheel over a view zooms it in and out about the point under the pointer (to twelve times), each view
  * on its own; dragging an empty spot of a zoomed view moves about in it (the middle button anywhere), and a
  * double-click on an empty spot shows it whole again.
+ *
+ * A box dragged round several dots selects them, from an empty spot of a whole view or anywhere with Shift held:
+ * dragging one of them then moves them all alike. A pair selected whole moves as it is; the twin of one selected
+ * alone still mirrors it.
  */
 class JointMarksWidget : public QWidget {
     Q_OBJECT
@@ -45,6 +50,7 @@ public:
 
     void setModel(const QImage& front, const QImage& side, const View& view);
     void setJoints(const QHash<QString, QVector3D>& joints);
+    [[nodiscard]] const QSet<QString>& selected() const { return _selected; }
     void setBones(const QList<QPair<QString, QString>>& bones) { _bones = bones; }
     void setLabels(const QHash<QString, QString>& labels) { _labels = labels; }
     void setMirror(bool on) { _mirror = on; }
@@ -90,6 +96,9 @@ private:
     [[nodiscard]] QPointF toWidget(const QVector3D& p, Pane pane) const;
     [[nodiscard]] bool nearest(const QPointF& at, QString* joint, Pane* pane) const;
     void moveTo(const QString& joint, Pane pane, const QPointF& at);
+    void moveHeld(Pane pane, const QPointF& at);          ///< every dot taken hold of, by as much as the pointer went
+    void place(const QString& joint, const QVector3D& p); ///< a joint put there, and its twin as its mirror image
+    void selectIn(Pane pane, const QRectF& box);
     [[nodiscard]] QString twinOf(const QString& joint) const; ///< the same joint on the other side, or empty
     [[nodiscard]] int paneAt(const QPointF& at) const; ///< 0 front, 1 side, -1 neither
     void pan(int pane, const QPointF& by);
@@ -106,8 +115,15 @@ private:
     Pane _dragPane = Pane::Front;
     QString _hover;
     double _mirrorAxis = 0.0;
+    double _middleMoved = 0.0; ///< how far the mirror's line went with a body or a face moved whole
     int _panPane = -1;
     QPointF _panFrom;
+    QSet<QString> _selected;
+    QHash<QString, QVector3D> _held; ///< where the selected dots were when one of them was taken hold of
+    QPointF _heldFrom;
+    int _boxPane = -1; ///< the view a box is being dragged in, -1 for none
+    QPointF _boxFrom;
+    QPointF _boxTo;
 };
 
 } // namespace geck
