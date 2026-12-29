@@ -37,3 +37,11 @@ Take a code's entry out of `MOVES` in `hand_moves.py` (or `DEATHS` in `hand_deat
 Change it in his Blender file, then make the moves file again:
 
     blender -b -P art\hog_rigging_src\scripts\bake_hand_moves.py -- NCR_R_F_13.blend build\hog_rig\hand_f\ncr_ranger.npz
+
+## Make Talking Head's dots on hair and low-poly models
+
+`head_dots.patch` changes three scripts in `art/head3d_src/scripts` (`talking_head.py`, `head_look.py`, `head_rig.py`), made against the kit in muck-2026-12-24. The face's dots are found on a head with a fringe or a whole body under it, larger painted irises are found, and a model with few points about its eyes no longer stops Test with `zero-size array to reduction operation minimum`. In the kit's folder:
+
+    git apply --ignore-whitespace head_dots.patch
+
+A model already open has to be chosen again for its dots to be guessed anew.
