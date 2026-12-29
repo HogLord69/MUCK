@@ -1,16 +1,16 @@
 diff --git a/art/head3d_src/scripts/head_look.py b/art/head3d_src/scripts/head_look.py
-index c9377f8..e81bf3e 100644
+index 0ab6b41..fa6a7e9 100644
 --- a/art/head3d_src/scripts/head_look.py
 +++ b/art/head3d_src/scripts/head_look.py
-@@ -44,6 +44,7 @@ SAME = {"key": "right", "rim": 1.1, "key_power": 27.0, "key_side": 1.15, "dab":
-         "depth": 1.35, "bright": 1.26, "tone": [1.1, 0.98, 0.66]}
+@@ -47,6 +47,7 @@ SOFT = {"key_side": (1.15, 0.60), "key_high": (0.62, 0.42), "key_power": (27.0,
+ SOFT_FILL = 2.2
  CLEAR = 0.12                     # how clearly an iris has to stand out: those of eleven heads came to 0.17 to 0.42, a patch to 0.01
  IRIS = 0.088                     # an iris's radius against the distance between the pupils (11.7 mm across, 63 to 66 apart)
 +WIDE_IRIS = 0.128                # a painted face's large ones (a game's heroine: 0.128), looked for as well
  KEEP, DARKER = 0.85, 1.25         # how much of a mark on the skin shows on the clay, and how it is deepened (clay()'s stubble)
  GREY = np.array([0.299, 0.587, 0.114])
  
-@@ -195,7 +196,8 @@ def front_of(v, tris, uv, box, step: float, s: float):
+@@ -198,7 +199,8 @@ def front_of(v, tris, uv, box, step: float, s: float):
  def find_iris(light: np.ndarray, box, step: float, pupil, apart: float):
      """((x, z) of its middle, its radius, how clearly it stands out) of the iris in a front view of an eye (LIGHT, nan
      where there is no model): the disc, near the pupil's dot and near an iris's size, whose edge has the eye's white
@@ -20,7 +20,7 @@ index c9377f8..e81bf3e 100644
      x0, _x1, _z0, z1 = box
      h, w = light.shape
      side = np.r_[np.linspace(-0.62, 0.62, 9), np.linspace(np.pi - 0.62, np.pi + 0.62, 9)]      # above and below are the lids
-@@ -206,7 +208,7 @@ def find_iris(light: np.ndarray, box, step: float, pupil, apart: float):
+@@ -209,7 +211,7 @@ def find_iris(light: np.ndarray, box, step: float, pupil, apart: float):
      at = np.cumsum([0] + [len(a) for _f, a in rings])
      rc, rs = r_ * np.cos(a_), r_ * np.sin(a_)
  
@@ -29,7 +29,7 @@ index c9377f8..e81bf3e 100644
          i, j = ((cx + r * rc - x0) / step).astype(int), ((z1 - cz - r * rs) / step).astype(int)
          ok = (i >= 0) & (i < w) & (j >= 0) & (j < h)
          l = np.full(len(i), np.nan)
-@@ -220,15 +222,21 @@ def find_iris(light: np.ndarray, box, step: float, pupil, apart: float):
+@@ -223,15 +225,21 @@ def find_iris(light: np.ndarray, box, step: float, pupil, apart: float):
          edge = 0.5 * min(up[:9].mean(), up[9:].mean()) + 0.5 * up.mean()
          hole = float(np.mean(np.r_[part[7], part[8]]) - np.mean(np.r_[part[9], part[10], part[11]]))
          off = ((cx - pupil[0]) / apart / 0.05) ** 2 + ((cz - pupil[1]) / apart / 0.035) ** 2
@@ -61,7 +61,7 @@ index c9377f8..e81bf3e 100644
  
  def texels_of(v, tris, uv, seen, shape):
 diff --git a/art/head3d_src/scripts/head_rig.py b/art/head3d_src/scripts/head_rig.py
-index 78183d7..7c93131 100644
+index 78183d7..6cd6aa7 100644
 --- a/art/head3d_src/scripts/head_rig.py
 +++ b/art/head3d_src/scripts/head_rig.py
 @@ -216,6 +216,8 @@ class Face:
@@ -73,19 +73,23 @@ index 78183d7..7c93131 100644
          apex_y = float((self.s * self.v[sel, 1]).min())
          r = 1.15 * max(a, b)
          c = np.array([px, self.s * (apex_y + r), pz])
-@@ -665,6 +667,10 @@ def main() -> int:
+@@ -665,6 +667,14 @@ def main() -> int:
          sys.path.insert(0, str(Path(__file__).resolve().parent))
          import head_move
          v, tris, uv, held = head_move.finer_mouth(v, tris, uv, np.ones(len(v)) if worn is None else worn, rig)
 +        for e in rig["eyes"].values():            # a low-poly eye may have no point in it to measure or to move
 +            (px, pz), (a, b) = e["pupil"], e["half"]
++            s = -float(rig["forward"][1])
++            open_ = (np.abs(v[:, 0] - px) < a) & (np.abs(v[:, 2] - pz) < b)
++            if int((open_ & (s * v[:, 1] < (s * v[open_, 1]).min() + 0.03)).sum() if open_.any() else 0) >= 40:
++                continue                         # as many as its lids are cut by: a full model stays as it is
 +            near = lambda p: (np.abs(p[:, 0] - px) < 3 * a) & (np.abs(p[:, 2] - pz) < 5 * b)
 +            v, tris, uv, held = head_move.finer(v, tris, uv, held, near, 0.3 * b)
          worn = held if worn is not None else None
      face = Face(v, rig, worn)
      if rig.get("lips") == "cut":
 diff --git a/art/head3d_src/scripts/talking_head.py b/art/head3d_src/scripts/talking_head.py
-index 15d037c..225cec8 100644
+index d677e9b..b7e047c 100644
 --- a/art/head3d_src/scripts/talking_head.py
 +++ b/art/head3d_src/scripts/talking_head.py
 @@ -72,7 +72,7 @@ GAME_RATE = 22050
@@ -97,7 +101,7 @@ index 15d037c..225cec8 100644
  # The size, chin to crown, of the three heads rigged by hand (ghoul 0.531, ghoul2 0.533, harold 0.616): head_rig.py's
  # measures (a 4 mm grid, blobs of 12 to 20 mm, the eye's 6 mm squint) were set at it, so a model is scaled to it.
  REF_SIZE = 0.55
-@@ -155,27 +155,80 @@ def one_sheet(textures, tri_mat, tris, uv, out: Path) -> np.ndarray:
+@@ -155,27 +155,85 @@ def one_sheet(textures, tri_mat, tris, uv, out: Path) -> np.ndarray:
      return new
  
  
@@ -113,34 +117,41 @@ index 15d037c..225cec8 100644
 +    return float(depth.min()) if np.isfinite(depth).any() else float(v[:, 1].min())
 +
 +
-+def nose_and_chin(v, tris) -> tuple[np.ndarray, float] | None:
++def nose_and_chin(v, tris) -> list[tuple[np.ndarray, float]]:
 +    """(the nose's tip, the chin's height) from the model's outline down its middle: the chin is where the face first falls
 +    back to the neck, the nose the most forward between the mouth and the eyes, so neither a fringe nor a chest is taken for it.
-+    None where the outline never falls back (a beard or a collar over the neck)"""
++    One for each place it falls back (hair that stands out over the forehead falls back too), but for those no head is as
++    low as: none where it never does (a beard or a collar over the neck)"""
 +    top, height = float(v[:, 2].max()), float(np.ptp(v[:, 2]))
 +    step, mid = height / 500, float(np.median(v[v[:, 2] > top - 0.08 * height, 0]))
-+    _p, depth, _w = head_look.front_of(v, tris, np.zeros((len(v), 2)), (mid - 0.2 * height, mid + 0.2 * height, top - height, top),
++    _p, depth, _w = head_look.front_of(v, tris, np.zeros((len(v), 2)), (mid - 0.6 * height, mid + 0.6 * height, top - height, top),
 +                                       step, 1.0)
-+    X = mid - 0.2 * height + (np.arange(depth.shape[1]) + 0.5) * step
++    X = mid - 0.6 * height + (np.arange(depth.shape[1]) + 0.5) * step
 +    down = (np.arange(depth.shape[0]) + 0.5) * step                       # each row's distance below the crown
 +    line = depth[:, np.abs(X - mid) < 0.02 * height].min(1)
 +    with np.errstate(invalid="ignore"):                                   # nothing is there yet beside a parting
 +        back = line - np.minimum.accumulate(line)                         # how far behind the most forward so far
-+    neck = np.nonzero((back > 0.2 * down) & (down > 0.08 * height))[0]    # no head is less than a tenth of its body
-+    if not len(neck):
-+        return None
-+    row = int(neck[0])
-+    while row > 4 and line[row] - line[row - 4] > 4 * step:               # up the underside of the jaw to its edge
-+        row -= 1
-+    size = float(down[row])
-+    face = np.where((np.abs(X - mid) < 0.15 * size) & (down[:, None] > 0.58 * size) & (down[:, None] < 0.85 * size), depth, np.inf)
-+    j, i = np.unravel_index(int(face.argmin()), face.shape)
-+    return np.array([X[i], face[j, i], top - down[j]]), top - size
-+
-+
-+def painted_eyes(v, tris, uv, tex, x, chin, size) -> tuple[float, dict]:
++    wide = np.maximum.accumulate(np.isfinite(depth).sum(1)) * step        # the widest it has been down to each row
++    fell = (back > 0.2 * down) & (down > 0.08 * height) & (down < 0.95 * height)      # no head is less than a tenth of its body
++    out = []
++    for row in (np.nonzero(fell & ~np.r_[False, fell[:-1]])[0]).tolist():
++        if down[row] < 0.6 * wide[row]:                                   # lower than any head: its hair's front
++            continue
++        while row > 4 and line[row] - line[row - 4] > 4 * step:           # up the underside of the jaw to its edge
++            row -= 1
++        size = float(down[row])
++        face = np.where((np.abs(X - mid) < 0.15 * size) & (down[:, None] > 0.58 * size) & (down[:, None] < 0.85 * size), depth, np.inf)
++        j, i = np.unravel_index(int(face.argmin()), face.shape)
++        out.append((np.array([X[i], face[j, i], top - down[j]]), top - size))
++    return out
+ 
+ 
+-def guess(v) -> dict:
+-    """the face's points (the head's frame) from the model's shape: its crown its highest point, its nose's tip the
+-    most forward in the top third, and FACE scaled between them"""
++def painted_eyes(v, tris, uv, tex, x, chin, size) -> tuple[float, dict, float]:
 +    """(the face's size, its pupils (x, z)) where its irises are seen clearest: its hair makes a head taller than its face,
-+    which FACE is scaled to. SIZE itself and no pupils where no irises show"""
++    which FACE is scaled to, and how clear they are. SIZE itself and no pupils where no irises show"""
 +    best, out = head_look.CLEAR, (size, {})
 +    for face in np.linspace(1.0, 0.8, 5) * size:
 +        spot = {n: (x + FACE[n][0] * face, chin + FACE[n][1] * face) for n in ("R Pupil", "L Pupil")}
@@ -149,12 +160,9 @@ index 15d037c..225cec8 100644
 +        clear = min(w.clear for w in seen.values())
 +        if clear > best:
 +            best, out = clear, (float(face), {n: w.iris[:2] for n, w in seen.items()})
-+    return out
- 
- 
--def guess(v) -> dict:
--    """the face's points (the head's frame) from the model's shape: its crown its highest point, its nose's tip the
--    most forward in the top third, and FACE scaled between them"""
++    return (*out, best)
++
++
 +def guess(v, tris, uv, tex) -> dict:
 +    """the face's points (the head's frame) from the model's shape: its crown its highest point, its chin and its nose's tip
 +    from its outline (else its nose the most forward in the top third), and FACE scaled between them, by its painted eyes
@@ -166,16 +174,17 @@ index 15d037c..225cec8 100644
 -    size = (top - tip[2]) / (1.0 - NOSE_TIP)
 -    chin = top - size
 +    found = nose_and_chin(v, tris)
-+    if found:
-+        tip, chin = found
-+    else:
++    if not found:
 +        upper = v[:, 2] > top - 0.35 * float(np.ptp(v[:, 2]))
 +        tip = v[upper][int(np.argmin(v[upper, 1]))]
-+        chin = top - (top - tip[2]) / (1.0 - NOSE_TIP)
-+    size = top - chin
-+    corner = v[tris]                                      # the face alone: a whole body's triangles take half a minute
-+    tris = tris[(corner[..., 2].max(1) > chin - 0.1 * size) & (corner[..., 1].min(1) < tip[1] + 0.5 * size)]
-+    size, pupils = painted_eyes(v, tris, uv, tex, tip[0], chin, size)
++        found = [(tip, top - (top - tip[2]) / (1.0 - NOSE_TIP))]
++    corner, all_, best = v[tris], tris, -1.0
++    for a_tip, a_chin in found:                           # the one whose eyes are seen clearest, the first where none are
++        a_size = top - a_chin                             # the face alone: a whole body's triangles take half a minute
++        here = all_[(corner[..., 2].max(1) > a_chin - 0.1 * a_size) & (corner[..., 1].min(1) < a_tip[1] + 0.5 * a_size)]
++        got = painted_eyes(v, here, uv, tex, a_tip[0], a_chin, a_size)
++        if got[2] > best:
++            (size, pupils, best), tip, chin, tris = got, a_tip, a_chin, here
      out = {}
      for name, (x, z) in FACE.items():
          if name in NECK:
@@ -191,7 +200,7 @@ index 15d037c..225cec8 100644
          out[name] = np.array([px, py, pz])
      return out
  
-@@ -204,7 +257,8 @@ def cmd_load(a):
+@@ -204,7 +262,8 @@ def cmd_load(a):
      uv = one_sheet(textures, M["tri_mat"], M["tris"], uv, work / "model_d.png")
      np.savez_compressed(work / "model.npz", v=v.astype(np.float32), tris=M["tris"].astype(np.int32),
                          uv=uv.astype(np.float32))
@@ -201,7 +210,7 @@ index 15d037c..225cec8 100644
      size = float(pts["Top"][2] - pts["Chin"][2])
      face = {"points": neck_dots({k: from_head(p) for k, p in pts.items()}, work), "labels": LABELS, "bones": BONES,
              "turn": a.turn}
-@@ -255,7 +309,7 @@ def draw_still(work: Path, points: dict) -> dict:
+@@ -255,7 +314,7 @@ def draw_still(work: Path, points: dict) -> dict:
      eyes = []
      for side in ("right", "left"):
          x, z = rig["eyes"][side]["pupil"]

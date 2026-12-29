@@ -238,6 +238,30 @@ TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and m
     test->click();
     REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
 
+    // a face moved whole keeps its middle when the tools find its neck again: a dot moved alone still mirrors about it
+    const auto drag = [&](const QPointF& a, const QPointF& b) {
+        QTest::mousePress(points, Qt::LeftButton, Qt::NoModifier, a.toPoint());
+        QTest::mouseMove(points, ((a + b) / 2).toPoint());
+        QTest::mouseMove(points, b.toPoint());
+        QTest::mouseRelease(points, Qt::LeftButton, Qt::NoModifier, b.toPoint());
+    };
+    const auto front = [&](const QString& dot) { return points->dotAt(dot, geck::JointMarksWidget::Pane::Front); };
+    const auto across = [&]() { return points->joints().value("L Pupil").x() + points->joints().value("R Pupil").x(); };
+    drag(front("R Pupil") - QPointF(16, 16), front("L Pupil") + QPointF(16, 16));
+    REQUIRE(points->selected() == QSet<QString>{ "L Pupil", "R Pupil" });
+    drag(front("L Pupil"), front("L Pupil") + QPointF(20, 0));
+    const float middle = across();
+    REQUIRE(std::abs(middle) > 0.02F);
+    tabs->setCurrentIndex(1);
+    REQUIRE(QTest::qWaitFor([&]() { return moves->isShown(); }, 60000));
+    tabs->setCurrentIndex(0);
+    drag(front("Chin") + QPointF(40, 0), front("Chin") + QPointF(41, 0)); // an empty spot: they are let go
+    REQUIRE(points->selected().isEmpty());
+    drag(front("L Pupil"), front("L Pupil") + QPointF(0, 10));
+    CHECK(std::abs(across() - middle) < 0.01F);
+    test->click();
+    REQUIRE(QTest::qWaitFor([&]() { return make->isEnabled(); }, 60000));
+
     // a moved point or the teeth taken off needs a new Test before Make
     const QPointF from = points->dotAt("L Pupil", geck::JointMarksWidget::Pane::Front);
     QTest::mousePress(points, Qt::LeftButton, Qt::NoModifier, from.toPoint());
@@ -356,9 +380,9 @@ TEST_CASE("Make Talking Head reads a head, tests it, gives it voiced lines and m
         log += QString::fromUtf8(call.readAll());
         log += '\n';
     }
-    CHECK(log.count("\"head-test\"") == 7);
+    CHECK(log.count("\"head-test\"") == 8);
     CHECK(log.count("\"head-gestures\"") == 1);
-    CHECK(log.count("\"head-move\"") == 2);
+    CHECK(log.count("\"head-move\"") == 3);
     CHECK(log.count("\"head-look\"") == 2);
     CHECK(log.count("\"head-mouth\"") == 3);
     CHECK(log.contains(fit));

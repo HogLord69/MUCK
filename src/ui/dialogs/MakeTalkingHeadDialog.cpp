@@ -599,19 +599,13 @@ void MakeTalkingHeadDialog::askMoves(const QStringList& move) {
 }
 
 void MakeTalkingHeadDialog::showNeck(const QJsonObject& neck) {
-    QHash<QString, QVector3D> joints = _points->joints();
-    bool put = false;
     for (auto it = _foundNeck.begin(); it != _foundNeck.end(); ++it) {
         const QJsonArray at = neck.value(it.key()).toArray();
-        if (at.size() == 3 && joints.value(it.key()) == it.value()) {
+        if (at.size() == 3 && _points->joints().value(it.key()) == it.value()) {
             it.value() = QVector3D(static_cast<float>(at.at(0).toDouble()), static_cast<float>(at.at(1).toDouble()),
                 static_cast<float>(at.at(2).toDouble()));
-            joints.insert(it.key(), it.value());
-            put = true;
+            _points->putJoint(it.key(), it.value()); // the face may have been moved whole: its middle is kept
         }
-    }
-    if (put) {
-        _points->setJoints(joints);
     }
 }
 

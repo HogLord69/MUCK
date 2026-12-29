@@ -50,6 +50,7 @@ public:
 
     void setModel(const QImage& front, const QImage& side, const View& view);
     void setJoints(const QHash<QString, QVector3D>& joints);
+    void putJoint(const QString& joint, const QVector3D& at); ///< one dot put elsewhere: the rest, and those selected, stay
     [[nodiscard]] const QSet<QString>& selected() const { return _selected; }
     void setBones(const QList<QPair<QString, QString>>& bones) { _bones = bones; }
     void setLabels(const QHash<QString, QString>& labels) { _labels = labels; }

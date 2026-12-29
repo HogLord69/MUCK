@@ -40,7 +40,7 @@ Change it in his Blender file, then make the moves file again:
 
 ## Make Talking Head's dots on hair and low-poly models
 
-`head_dots.patch` changes three scripts in `art/head3d_src/scripts` (`talking_head.py`, `head_look.py`, `head_rig.py`), made against the kit in muck-2026-12-24. The face's dots are found on a head with a fringe or a whole body under it, larger painted irises are found, and a model with few points about its eyes no longer stops Test with `zero-size array to reduction operation minimum`. In the kit's folder:
+`head_dots.patch` changes three scripts in `art/head3d_src/scripts` (`talking_head.py`, `head_look.py`, `head_rig.py`), GoatBoy's work, made against the kit in muck-2026-12-29; releases after that one have it already. The face's dots are found on a head with a fringe, with hair that stands out over its forehead or with a whole body under it, larger painted irises are found, and a model with few points about its eyes no longer stops Test with `zero-size array to reduction operation minimum`. In the kit's folder:
 
     git apply --ignore-whitespace head_dots.patch
 

@@ -74,6 +74,26 @@ TEST_CASE("A box round several dots moves them together", "[qt][jointmarks]") {
     CHECK(marks.joints().value("L Brow").x() + marks.joints().value("R Brow").x() == Catch::Approx(2.0F * by.x()).margin(0.02));
 }
 
+TEST_CASE("One dot put elsewhere leaves the face's middle and the selected dots as they are", "[qt][jointmarks]") {
+    JointMarksWidget marks;
+    fill(marks);
+    boxRound(marks, "R Brow", "L Pupil");
+    const QPointF pupil = marks.dotAt("L Pupil", Pane::Front);
+    drag(marks, pupil, pupil + QPointF(24, 0));
+    const auto across = [&marks]() { return marks.joints().value("L Brow").x() + marks.joints().value("R Brow").x(); };
+    const float middle = across();
+    REQUIRE(middle < -0.1F);
+
+    marks.putJoint("Chin", { 0.0F, 0.4F, -0.6F });
+    CHECK(marks.joints().value("Chin") == QVector3D(0.0F, 0.4F, -0.6F));
+    CHECK(marks.selected().size() == 4);
+
+    const QPointF brow = marks.dotAt("L Brow", Pane::Front);
+    drag(marks, brow - QPointF(0, 60), brow - QPointF(0, 61)); // let go
+    drag(marks, brow, brow + QPointF(0, 10));
+    CHECK(across() == Catch::Approx(middle).margin(0.02));
+}
+
 TEST_CASE("A dot selected without its twin still takes the twin along as its mirror image", "[qt][jointmarks]") {
     JointMarksWidget marks;
     fill(marks);

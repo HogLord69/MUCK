@@ -70,6 +70,11 @@ void JointMarksWidget::setJoints(const QHash<QString, QVector3D>& joints) {
     update();
 }
 
+void JointMarksWidget::putJoint(const QString& joint, const QVector3D& at) {
+    _joints[joint] = at;
+    update();
+}
+
 QString JointMarksWidget::twinOf(const QString& joint) const {
     if (joint.startsWith("L ")) {
         return "R " + joint.mid(2);
