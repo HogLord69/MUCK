@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "resource/DataFileSystem.h"
@@ -81,6 +82,10 @@ namespace resource {
     /// the art it restores as red "UNUSED ART" boxes and lacks the tiles and pieces it adds, so a map or
     /// stamp made with them draws right only where it is installed.
     bool restorationProjectMounted(const std::vector<MountedSourceInfo>& mounts);
+    /// Whether @p art (a sprite's path) is one of Fallout 1's children. The Fallout 1 sold in Europe, and by GOG,
+    /// comes without their pictures: critters.lst names nachld and no archive has its frames, while the maps still
+    /// have the children on them. Nothing is wrong with the install or the map.
+    bool isFallout1ChildArt(std::string_view art);
 
 } // namespace resource
 } // namespace geck

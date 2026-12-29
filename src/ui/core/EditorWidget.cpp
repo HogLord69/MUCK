@@ -85,6 +85,7 @@
 #include "format/map/ItemDefaults.h"
 #include "format/map/MapObject.h"
 #include "resource/GameResources.h"
+#include "resource/MapCompleteness.h"
 #include "resource/ResourcePaths.h"
 
 #include "state/MapSaveService.h"
@@ -3926,12 +3927,9 @@ void EditorWidget::showLoadingErrorsSummary() {
         return;
     }
 
-    // The Fallout 1 sold in Europe, and by GOG, comes without its children's pictures: critters.lst names
-    // nachld and no archive has its frames, while the maps still have the children on them. Nothing is wrong
-    // with the install or the map, so the status bar says it and no box does.
-    const auto isChild = [](const std::string& frmName) { return frmName.starts_with("art/critters/nachld"); };
+    // Children this copy of Fallout 1 was sold without: the status bar says it and no box does.
     if (std::all_of(loadingErrors.failedObjects.begin(), loadingErrors.failedObjects.end(),
-            [&isChild](const auto& failed) { return isChild(failed.first); })) {
+            [](const auto& failed) { return resource::isFallout1ChildArt(failed.first); })) {
         const auto count = loadingErrors.objectsSkipped;
         QTimer::singleShot(0, this, [this, count]() { // once whoever opened the map is listening
             Q_EMIT statusMessageRequested(QString("%1 on this map can't be drawn: this copy of Fallout 1 was sold without the "

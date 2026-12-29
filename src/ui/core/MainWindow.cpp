@@ -19,6 +19,7 @@
 #include "ui/panels/LogPanel.h"
 #include "ui/panels/CompletenessView.h"
 #include "resource/MapCompleteness.h"
+#include "ui/rendering/GraphicsConnection.h"
 #include "ui/rendering/ThumbnailPrewarmer.h"
 #ifdef GECK_SCRIPTING_ENABLED
 #include "ui/panels/ScriptConsoleWidget.h"
@@ -179,6 +180,8 @@ MainWindow::MainWindow(std::shared_ptr<resource::GameResources> resources, std::
     , _objectPalettePanelAction(nullptr)
     , _fileBrowserPanelAction(nullptr)
     , _isRunning(false) {
+
+    openGraphicsConnection(); // here, before a thumbnail thread can be the first to draw and take it along when it ends
 
     setWindowTitle(QStringLiteral("%1 - %2").arg(geck::version::displayName, geck::version::fullName));
     setMinimumSize(ui::constants::dialog_sizes::MAIN_WINDOW_MIN_WIDTH, ui::constants::dialog_sizes::MAIN_WINDOW_MIN_HEIGHT);
@@ -1656,7 +1659,10 @@ void MainWindow::refreshCompleteness() {
 void MainWindow::noticeMissingArt(const resource::MapCompletenessReport& report, const QString& mapName) {
     // Said once a session for each map: the art it uses that this game lacks shows as nothing (or, on plain
     // Fallout 2, as red UNUSED ART boxes where the Restoration Project restored it).
-    if (report.missingTiles.empty() && report.missingObjectArt.empty()) {
+    // The children a copy of Fallout 1 was sold without are no fault of the map's: the status bar tells of them.
+    const auto missingObjects = std::ranges::count_if(report.missingObjectArt,
+        [](const auto& missing) { return !resource::isFallout1ChildArt(missing.art); });
+    if (report.missingTiles.empty() && missingObjects == 0) {
         return;
     }
     if (!report.tilesLstMounted) {
@@ -1670,8 +1676,8 @@ void MainWindow::noticeMissingArt(const resource::MapCompletenessReport& report,
                            "art. They don't draw.")
                        .arg(mapName)
                        .arg(report.missingTiles.size())
-                       .arg(report.missingObjectArt.size());
-    if (!resource::restorationProjectMounted(report.mounts)) {
+                       .arg(missingObjects);
+    if (!_shownGame && !resource::restorationProjectMounted(report.mounts)) { // another game never has it
         text += "\n\nThe map was probably made with the Restoration Project Unofficial, which isn't installed in "
                 "the game M.U.C.K. reads. Without it, its tiles and pieces are missing, and some of Fallout 2's own "
                 "art shows as red UNUSED ART boxes. Install it into your Fallout 2 folder to see the map as it was "

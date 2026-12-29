@@ -157,6 +157,10 @@ bool restorationProjectMounted(const std::vector<MountedSourceInfo>& mounts) {
     return false;
 }
 
+bool isFallout1ChildArt(std::string_view art) {
+    return art.starts_with("art/critters/nachld");
+}
+
 MapCompletenessReport scanMapCompleteness(GameResources& resources, const Map& map) {
     MapCompletenessReport report;
     report.mounts = resources.files().mounts();

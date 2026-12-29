@@ -88,6 +88,7 @@ set(GECK_APP_SOURCES
     ui/panels/CompletenessView.h
     ui/panels/CompletenessView.cpp
     ui/rendering/ThumbnailPrewarmer.h
+    ui/rendering/GraphicsConnection.cpp
     ui/rendering/ThumbnailPrewarmer.cpp
 
     # In-app log capture (spdlog sink -> Qt model shown by LogPanel)

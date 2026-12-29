@@ -12,6 +12,7 @@
 #include "ui/core/MainWindow.h"
 #include "ui/dialogs/MapBrowserDialog.h"
 #include "ui/panels/FileBrowserPanel.h"
+#include "ui/widgets/SFMLWidget.h"
 #include "writer/map/MapWriter.h"
 
 #include <QAction>
@@ -24,13 +25,17 @@
 #include <QFileInfo>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QStackedWidget>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QWheelEvent>
 
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -99,6 +104,10 @@ struct Driver {
         window->show();
         window->startGameLoop();
         QObject::connect(&answers, &QTimer::timeout, window.get(), [this]() {
+            if (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget())) { // a right click's
+                menu->close();
+                return;
+            }
             QWidget* box = QApplication::activeModalWidget();
             if (auto* message = qobject_cast<QMessageBox*>(box)) {
                 said << message->windowTitle() + ": " + message->text();
@@ -355,4 +364,194 @@ TEST_CASE("Browse Maps opens a map of every other game", "[.games]") {
     openBrowser->trigger(); // the user's own maps, from another game's window
     CHECK(muck.mapName() == "artemple.map");
     CHECK_FALSE(muck.back()->isVisible());
+}
+
+namespace {
+
+/// What is being done, on stderr at once: when the program dies, the last line says at which step.
+void step(const QString& what) {
+    std::fprintf(stderr, "[step] %s\n", what.toUtf8().constData());
+}
+
+void mouse(QWidget* on, QEvent::Type type, QPoint at, Qt::MouseButton button, Qt::MouseButtons held) {
+    QMouseEvent event(type, at, on->mapToGlobal(QPointF(at)), button, held, Qt::NoModifier);
+    QApplication::sendEvent(on, &event);
+}
+
+/// The map gone over with the mouse: moved, clicked, right-clicked, dragged and zoomed on `rows` rows.
+void useMap(QWidget* view, int rows, bool clicks) {
+    for (int y = 1; y <= rows; ++y) {
+        for (int x = 1; x <= rows * 2; ++x) {
+            const QPoint at(view->width() * x / (rows * 2 + 1), view->height() * y / (rows + 1));
+            mouse(view, QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton);
+            if (clicks) {
+                for (const auto button : { Qt::LeftButton, Qt::RightButton }) {
+                    mouse(view, QEvent::MouseButtonPress, at, button, button);
+                    mouse(view, QEvent::MouseButtonRelease, at, button, Qt::NoButton);
+                }
+            }
+        }
+        wait(20);
+    }
+    const QPoint a(view->width() / 4, view->height() / 4);
+    const QPoint b(view->width() * 3 / 4, view->height() * 3 / 4);
+    for (const auto button : { Qt::LeftButton, Qt::RightButton, Qt::MiddleButton }) {
+        mouse(view, QEvent::MouseButtonPress, a, button, button);
+        for (int i = 1; i <= 8; ++i) {
+            mouse(view, QEvent::MouseMove, a + (b - a) * i / 8, Qt::NoButton, button);
+            wait(10);
+        }
+        mouse(view, QEvent::MouseButtonRelease, b, button, Qt::NoButton);
+    }
+    for (const int turn : { 120, 120, -120, -120, -120, -120, 120, 120 }) {
+        QWheelEvent event(QPointF(b), view->mapToGlobal(QPointF(b)), QPoint(), QPoint(0, turn), Qt::NoButton, Qt::NoModifier,
+            Qt::NoScrollPhase, false);
+        QApplication::sendEvent(view, &event);
+        wait(20);
+    }
+}
+
+/// Whether the map's window shows a map: black is what it shows when the graphics card's connection is gone.
+bool isDrawn(QWidget* view) {
+    const QImage image = view->grab().toImage().scaled(80, 60).convertToFormat(QImage::Format_RGB32);
+    int lit = 0;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            lit += qGray(image.pixel(x, y)) > 12 ? 1 : 0;
+        }
+    }
+    return lit > image.width() * image.height() / 20;
+}
+
+} // namespace
+
+// The pass that draws the thumbnails starts by itself five seconds after the program does, before any map is open on a
+// first run, and ends while the user is on one. Windows takes a thread's windows with it when the thread ends, the
+// hidden one the graphics connection of the whole program hangs on among them if that thread was the first to draw.
+TEST_CASE("a map stays drawn when the thumbnail pass that began before it ends", "[.games]") {
+    if (env("GECKO_GAMES_OWN").isEmpty()) {
+        SKIP("set GECKO_GAMES_OWN");
+    }
+    Driver muck;
+    step("the thumbnail pass starts");
+    muck.window->startThumbnailPrewarm();
+    wait(env("GECKO_GAMES_PREWARM_MS").isEmpty() ? 25000 : env("GECKO_GAMES_PREWARM_MS").toInt());
+    step("a map of the user's own is opened meanwhile");
+    muck.window->getFileBrowserPanel()->fileDoubleClicked("maps/artemple.map");
+    REQUIRE(muck.mapName() == "artemple.map");
+    auto* view = muck.editor()->findChild<geck::SFMLWidget*>();
+    muck.editor()->centerViewOnPlayerPosition();
+    wait(700);
+    CHECK(isDrawn(view));
+    step("the pass ends");
+    muck.window->startThumbnailPrewarm(); // the one before is stopped, and waited for
+    muck.editor()->centerViewOnPlayerPosition();
+    wait(1500);
+    CHECK(isDrawn(view));
+    step("the mouse over the map");
+    useMap(view, 6, true);
+    CHECK(isDrawn(view));
+    step("done");
+}
+
+// Opening a map is not using it: here the notice about its missing art is up and closed, the mouse goes all over it,
+// the View menu is switched on and off, and other maps are opened from it by every way there is.
+//   set GECKO_GAMES_MAP=<a map's name>    another than Shady Sands, the one with children on it
+TEST_CASE("a Fallout 1 map used as a person uses it", "[.games]") {
+    if (env("GECKO_GAMES_OWN").isEmpty() || env("GECKO_GAMES_FO1").isEmpty()) {
+        SKIP("set GECKO_GAMES_OWN and GECKO_GAMES_FO1");
+    }
+    const QDir fallout1(env("GECKO_GAMES_FO1"));
+    const QString name = env("GECKO_GAMES_MAP").isEmpty() ? QString("shadye") : env("GECKO_GAMES_MAP").toLower();
+    Driver muck;
+    const auto view = [&muck]() { return muck.editor()->findChild<geck::SFMLWidget*>(); };
+    const auto action = [&muck](const QString& text) -> QAction* {
+        for (auto* found : muck.window->findChildren<QAction*>()) {
+            if (found->text().remove('&') == text) {
+                return found;
+            }
+        }
+        return nullptr;
+    };
+    muck.browse = [&name](geck::MapBrowserDialog& dialog) { pickMap(dialog, "Fallout 1", name); };
+
+    step("Browse Maps, Fallout 1, " + name);
+    muck.window->openMapFile(fallout1.filePath("MASTER.DAT").toStdString());
+    REQUIRE(muck.mapName() == name + ".map");
+    wait(1500);
+    muck.shot(name + "_first_map_of_the_session.png");
+    CHECK(isDrawn(view()));
+    step("the mouse over it, with the notice up");
+    useMap(view(), 6, false);
+    // Children alone put up no notice, and none of another game's says to install the Restoration Project.
+    if (auto* notice = muck.window->findChild<QMessageBox*>("missingArtNotice")) {
+        CHECK(muck.missing() > 1);
+        CHECK_FALSE(notice->text().contains("Restoration Project"));
+        step("the notice's OK");
+        notice->accept();
+        wait(100);
+    }
+
+    SECTION("the mouse on every floor") {
+        for (const char* floor : { "Elevation 1", "Elevation 2", "Elevation 3" }) {
+            auto* go = action(floor);
+            step(QString(floor) + (go == nullptr ? ": no such action" : go->isEnabled() ? ""
+                                                                                        : ": not on this map"));
+            if (go != nullptr && go->isEnabled()) {
+                go->trigger();
+            }
+            wait(100);
+            useMap(view(), 12, true);
+        }
+        muck.editor()->centerViewOnPlayerPosition();
+        step("the mouse round the start");
+        useMap(view(), 20, true);
+    }
+
+    SECTION("everything in the View menu") {
+        QMenu* menu = nullptr;
+        for (auto* found : muck.window->findChildren<QMenu*>()) {
+            if (found->title().remove('&') == "View") {
+                menu = found;
+            }
+        }
+        REQUIRE(menu != nullptr);
+        for (int time = 0; time < 2; ++time) {
+            for (QAction* item : menu->actions()) {
+                if (item->isSeparator() || item->menu() != nullptr || !item->isEnabled()) {
+                    continue;
+                }
+                step("View > " + item->text());
+                item->trigger();
+                wait(400);
+            }
+        }
+        useMap(view(), 6, true);
+    }
+
+    SECTION("a second map, by every way there is") {
+        step("an .edg of the same game");
+        muck.window->openMapFile(fallout1.filePath("DATA/MAPS/VAULT13.edg").toStdString());
+        REQUIRE(muck.mapName() == "vault13.map");
+        useMap(view(), 6, true);
+        step("the file browser");
+        muck.window->getFileBrowserPanel()->fileDoubleClicked("maps/junkent.map");
+        REQUIRE(muck.mapName() == "junkent.map");
+        step("MASTER.DAT again");
+        muck.window->openMapFile(fallout1.filePath("MASTER.DAT").toStdString());
+        REQUIRE(muck.mapName() == name + ".map");
+        useMap(view(), 6, true);
+        step("Browse Maps");
+        action("Browse Maps...")->trigger();
+        REQUIRE(muck.mapName() == name + ".map");
+        step("Back to Your Game");
+        muck.back()->trigger();
+        wait(500);
+        step("and Fallout 1 again");
+        muck.window->openMapFile(fallout1.filePath("DATA/MAPS/SHADYE.edg").toStdString());
+        REQUIRE(muck.mapName() == "shadye.map");
+        useMap(view(), 6, true);
+    }
+    CAPTURE(muck.said.join(" | ").toStdString());
+    CHECK(muck.said.isEmpty());
 }

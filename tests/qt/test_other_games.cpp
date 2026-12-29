@@ -702,6 +702,10 @@ TEST_CASE("Plain Fallout 2 tells the Restoration Project's stamps from its own",
     CHECK_FALSE(geck::resource::restorationProjectMounted(mounts));
     mounts.push_back({ geck::resource::MountedSourceInfo::Kind::Dat, "C:/Games/Fallout 2/mods/RPU.DAT", "DAT (rpu.dat)" });
     CHECK(geck::resource::restorationProjectMounted(mounts));
+
+    CHECK(geck::resource::isFallout1ChildArt("art/critters/nachldaa.frm"));
+    CHECK_FALSE(geck::resource::isFallout1ChildArt("art/critters/hmwarraa.frm"));
+    CHECK_FALSE(geck::resource::isFallout1ChildArt(""));
 }
 
 TEST_CASE("A tool with a window of its own is started apart from gecko and told its command", "[qt][othergames]") {
