@@ -39,7 +39,9 @@ std::unique_ptr<MapObject> MapReader::readMapObject() {
 
     uint32_t objectTypeId = object->objectType();
 
-    auto pro = _proLoadCallback(object->pro_pid);
+    // Asked only for a PID that names a known type: loading the proto of any other (the pid -1 records of
+    // RPU's epamain1/epamain2, see the default case below) throws, which made those maps unreadable.
+    const Pro* pro = objectTypeId <= static_cast<uint32_t>(Pro::OBJECT_TYPE::MISC) ? _proLoadCallback(object->pro_pid) : nullptr;
 
     // ITEM and SCENERY read a type-specific tail whose LENGTH depends on the proto's subtype, so a
     // missing proto is not a cosmetic gap: guessing the tail would desynchronise the stream and

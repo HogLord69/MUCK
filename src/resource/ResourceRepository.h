@@ -6,6 +6,8 @@
 #include "reader/ReaderExceptions.h"
 #include "reader/ReaderFactory.h"
 
+#include <spdlog/spdlog.h>
+
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -44,6 +46,18 @@ public:
         const std::string key = normalizeKey(path);
         const std::scoped_lock lock(_mutex);
         return findLocked<T>(key);
+    }
+
+    /// load(), with null in place of an error, for a caller that does without the file: a panel asking for
+    /// scripts.lst must not take the window down because a game has none, or one that can't be read.
+    template <class T>
+    [[nodiscard]] T* tryLoad(const std::filesystem::path& path) {
+        try {
+            return load<T>(path);
+        } catch (const std::exception& e) {
+            spdlog::warn("Going on without {}: {}", path.generic_string(), e.what());
+            return nullptr;
+        }
     }
 
     template <class T>

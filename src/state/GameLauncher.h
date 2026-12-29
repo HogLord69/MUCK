@@ -140,6 +140,9 @@ public:
 
     void playGame(const Map::MapFile* mapFile, const std::string& mapFilename);
 
+    /// The game data the window has loaded: another set when the data paths change or another game is shown.
+    void setResources(resource::GameResources& resources) { _resources = resources; }
+
 private:
     bool confirmLaunchConfiguration(const std::filesystem::path& gameDataDirectory,
         const std::filesystem::path& executablePath,
@@ -152,7 +155,7 @@ private:
     void restoreModsOrder() noexcept;
     void launchGame(const std::filesystem::path& executablePath, const std::filesystem::path& workingDirectory);
 
-    resource::GameResources& _resources;
+    std::reference_wrapper<resource::GameResources> _resources;
     std::shared_ptr<Settings> _settings;
     QWidget* _dialogParent;
     std::function<void(const QString&)> _showStatus;

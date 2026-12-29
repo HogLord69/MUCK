@@ -49,28 +49,16 @@ void Frm::setFramesPerDirection(const uint16_t& framesPerDirection) {
     _framesPerDirection = framesPerDirection;
 }
 
-/**
- * @brief Calculates total FRM width by multiplying the widest direction by the number of directions
- * @return width of the widest direction
- */
-uint16_t Frm::width() const {
-    auto widest = std::max_element(_directions.begin(), _directions.end(), [](const Direction& a, const Direction& b) {
-        return a.width() < b.width();
-    });
-
-    return widest->width() * static_cast<uint16_t>(_directions.size());
+uint32_t Frm::width() const {
+    size_t frames = 0;
+    for (const Direction& direction : _directions) {
+        frames = std::max(frames, direction.frames().size());
+    }
+    return static_cast<uint32_t>(_maxFrameWidth * frames);
 }
 
-/**
- * @brief Calculates total FRM height by multiplying the tallest direction by the number of directions
- * @return height of the tallest direction
- */
-uint16_t Frm::height() const {
-    auto tallest = std::max_element(_directions.begin(), _directions.end(), [](const Direction& a, const Direction& b) {
-        return a.height() < b.height();
-    });
-
-    return tallest->height() * static_cast<uint16_t>(_directions.size());
+uint32_t Frm::height() const {
+    return static_cast<uint32_t>(_maxFrameHeight * _directions.size());
 }
 
 void Frm::updateFrameDimensions() {

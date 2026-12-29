@@ -28,7 +28,7 @@ ScriptSourceService::ScriptSourceService(resource::GameResources& resources,
 
 std::string ScriptSourceService::resolveBaseName(int programIndex) {
     try {
-        const Lst* lst = _resources.repository().load<Lst>(std::string(ResourcePaths::Lst::SCRIPTS));
+        const Lst* lst = _resources.get().repository().load<Lst>(std::string(ResourcePaths::Lst::SCRIPTS));
         if (lst != nullptr && programIndex >= 0
             && static_cast<size_t>(programIndex) < lst->list().size()) {
             const std::string baseName
@@ -50,7 +50,7 @@ bool ScriptSourceService::openFromScriptSourceRoots(const std::string& baseName)
     // A marked script-source tree (e.g. FRP scripts_src): open <name>.ssl there with its root as
     // the editor's workspace, so VS Code + BGforge MLS can resolve the tree's headers and compile.
     const auto sourcePaths = _settings->getScriptSourcePaths();
-    if (sourcePaths.empty()) {
+    if (sourcePaths.empty() || !_settings->gameOnShow().isEmpty()) { // the source trees are the user's own game's
         return false;
     }
     bool ambiguous = false;
@@ -78,7 +78,7 @@ void ScriptSourceService::editScriptSource(int programIndex) {
         return;
     }
 
-    auto& files = _resources.files();
+    auto& files = _resources.get().files();
 
     // 1) A loose .ssl in the mounted data: open it directly.
     if (const auto source = resource::locateScriptSource(files, baseName)) {
@@ -91,6 +91,11 @@ void ScriptSourceService::editScriptSource(int programIndex) {
 
         // 2) The .ssl exists but only inside a DAT: extract an editable copy that shadows it.
         const auto writableRoot = _settings->resolveWritableDataPath();
+        if (!writableRoot && !_settings->gameOnShow().isEmpty()) {
+            QtDialogs::showError(_dialogParent, "Edit Script",
+                QString("The source lives inside a DAT archive of %1, which M.U.C.K. only reads.").arg(_settings->gameOnShow()));
+            return;
+        }
         if (!writableRoot) {
             QtDialogs::showError(_dialogParent, "Edit Script",
                 "The source lives inside a DAT archive, but no writable data folder is "

@@ -37,6 +37,7 @@ add_executable(general_tests
     general/test_viewport_controller.cpp
     general/test_edge_scroll.cpp
     general/test_map_factory.cpp
+    general/test_map_game.cpp
     general/test_map_roundtrip.cpp
     general/test_map_edge_roundtrip.cpp
     general/test_undo_stack.cpp
@@ -120,6 +121,7 @@ add_executable(qt_tests
     qt/test_game_location_widget.cpp
     qt/test_settings_first_run.cpp
     qt/test_other_games.cpp
+    qt/test_other_games_maps.cpp
     qt/test_town_label_dialog.cpp
     qt/test_readme_shots.cpp
     qt/test_palette_model.cpp

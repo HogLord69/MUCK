@@ -94,25 +94,7 @@ void Application::loadMap(const std::filesystem::path& mapPath) {
         return;
     }
 
-    auto loadingWidget = std::make_unique<LoadingWidget>(_mainWindow.get());
-    loadingWidget->setWindowTitle("Loading Map");
-
-    // MapLoader is Qt-free; LoadingWidget owns it once added, so the callback uses
-    // a handle to read its error message and present it here on the main thread.
-    auto loaderHandle = std::make_shared<MapLoader*>(nullptr);
-    auto mapLoader = std::make_unique<MapLoader>(_resources, mapPath, -1, true, [this, loaderHandle](auto map) {
-        if (map) {
-            auto editorWidget = std::make_unique<EditorWidget>(*_resources, std::move(map));
-            _mainWindow->setEditorWidget(std::move(editorWidget));
-        } else if (*loaderHandle && (*loaderHandle)->hasError()) {
-            QtDialogs::showError(_mainWindow.get(), "Missing Game Files",
-                QString::fromStdString((*loaderHandle)->errorMessage()));
-        }
-    });
-    *loaderHandle = mapLoader.get();
-    loadingWidget->addLoader(std::move(mapLoader));
-
-    loadingWidget->exec();
+    _mainWindow->openMapFile(mapPath.string()); // as File > Open: a Fallout 1 map opens on Fallout 1's data
 }
 
 std::string Application::processCommandLineArgs() {

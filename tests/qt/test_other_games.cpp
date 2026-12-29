@@ -453,7 +453,12 @@ TEST_CASE("A tools answer of a missing working copy comes back as it is when no 
     CHECK_FALSE(std::filesystem::exists(kit / "base")); // nothing was made without anyone saying so
 }
 
-TEST_CASE("Browse Maps offers the other games, and only looks at their maps", "[qt][othergames]") {
+TEST_CASE("Browse Maps offers the other games, and opens their maps", "[qt][othergames]") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const std::filesystem::path root(tmp.path().toStdU16String());
+    write(root / "maps" / "shadye.map", "not read here");
+
     geck::resource::GameResources resources;
     const QList<geck::MapBrowserDialog::Game> others{ { "sonora", "Fallout: Sonora" }, { "et_tu", "Fallout Et Tu" } };
 
@@ -468,17 +473,28 @@ TEST_CASE("Browse Maps offers the other games, and only looks at their maps", "[
     CHECK(own.result() == geck::MapBrowserDialog::SwitchGame); // the browser is opened again on it
     CHECK(own.requestedGame() == "et_tu");
 
-    geck::MapBrowserDialog sonora(resources);
+    // Another game's maps open like the user's own: the window goes over to that game's data for them.
+    geck::resource::GameResources theirs;
+    theirs.files().addDataPath(root);
+    geck::MapBrowserDialog sonora(theirs);
     sonora.setGames(others, "sonora");
     CHECK(sonora.windowTitle().contains("Fallout: Sonora"));
     auto* buttons = sonora.findChild<QDialogButtonBox*>();
+    auto* grid = sonora.findChild<QListWidget*>();
     REQUIRE(buttons != nullptr);
-    CHECK_FALSE(buttons->button(QDialogButtonBox::Open)->isEnabled()); // its numbers aren't this game's
+    REQUIRE(grid != nullptr);
+    REQUIRE(grid->count() == 1);
+    CHECK_FALSE(buttons->button(QDialogButtonBox::Open)->isEnabled()); // none picked yet
     bool said = false;
     for (auto* label : sonora.findChildren<QLabel*>()) {
-        said = said || (!label->isHidden() && label->text().contains("can't be opened here"));
+        said = said || (!label->isHidden() && label->text().contains("Back to Your Game"));
     }
     CHECK(said);
+    grid->setCurrentRow(0);
+    CHECK(buttons->button(QDialogButtonBox::Open)->isEnabled());
+    buttons->button(QDialogButtonBox::Open)->click();
+    CHECK(sonora.result() == QDialog::Accepted);
+    CHECK(sonora.selectedMapPath().endsWith("maps/shadye.map"));
 
     geck::MapBrowserDialog alone(resources);
     alone.setGames({}, QString());
@@ -599,6 +615,25 @@ TEST_CASE("Settings know when a launcher has gecko open on another game", "[qt][
     CHECK(settings.isBrowsingAnotherGame());
     QFile::remove(marker);
     CHECK_FALSE(settings.isBrowsingAnotherGame());
+}
+
+TEST_CASE("Nothing of the user's own is written to while another game is shown", "[qt][othergames]") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const std::filesystem::path mod(tmp.path().toStdU16String());
+    geck::Settings settings;
+    settings.setDataPaths({ mod });
+    REQUIRE(settings.resolveWritableDataPath().has_value());
+    CHECK_FALSE(settings.isBrowsingAnotherGame());
+
+    settings.setGameOnShow("Fallout 1");
+    CHECK(settings.isBrowsingAnotherGame());
+    CHECK_FALSE(settings.isLauncherOnAnotherGame()); // the window's own doing, so its own data comes back
+    CHECK_FALSE(settings.resolveWritableDataPath().has_value());
+
+    settings.setGameOnShow({});
+    CHECK_FALSE(settings.isBrowsingAnotherGame());
+    CHECK(settings.resolveWritableDataPath().has_value());
 }
 
 TEST_CASE("The tools run with the Python that comes with gecko unless Preferences names another", "[qt][othergames]") {

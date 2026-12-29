@@ -248,10 +248,12 @@ class MapObject:
     OFF_SCRIPT_INDEX = 0x44
 
     __slots__ = ("tile", "fid", "pid", "sid", "script_index", "elevation",
-                 "inventory", "off", "rotation", "frame")
+                 "inventory", "off", "rotation", "frame", "x", "y", "flags")
+
+    FLAT = 0x8                  # flags: lies on the ground (object.cc draws these before everything that stands)
 
     def __init__(self, tile, fid, pid, sid, script_index, elevation, off=0,
-                 rotation=0, frame=0):
+                 rotation=0, frame=0, x=0, y=0, flags=0):
         self.tile = tile
         self.fid = fid
         self.pid = pid
@@ -264,7 +266,15 @@ class MapObject:
         # centring, and walls do not sit flush without it.
         self.rotation = rotation
         self.frame = frame
+        # How many pixels the piece is drawn off its hex (gecko sets it; the engine adds it).
+        self.x = x
+        self.y = y
+        self.flags = flags
         self.inventory: list[MapObject] = []
+
+    @property
+    def flat(self) -> bool:
+        return bool(self.flags & self.FLAT)
 
     @property
     def fid_offset(self) -> int:
@@ -419,11 +429,11 @@ class MapFile:
         obj_off = p
         vals = struct.unpack_from(">18i", data, p)
         p += 72
-        (_id, tile, _x, _y, _sx, _sy, _frame, _rot, fid, _flags,
+        (_id, tile, x, y, _sx, _sy, _frame, _rot, fid, flags,
          elevation, pid, _cid, _ld, _li, _outline, sid, script_index) = vals
 
         obj = MapObject(tile, fid, pid, sid, script_index, elevation,
-                        obj_off, _rot, _frame)
+                        obj_off, _rot, _frame, x, y, flags)
 
         # proto.cc::objectDataRead
         inv_len, _inv_cap, _ptr = struct.unpack_from(">3i", data, p)

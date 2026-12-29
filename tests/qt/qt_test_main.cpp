@@ -10,6 +10,8 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 
+#include "util/Utf8FileNames.h"
+
 #include <catch2/catch_session.hpp>
 #include <catch2/catch_test_case_info.hpp>
 #include <catch2/reporters/catch_reporter_event_listener.hpp>
@@ -35,6 +37,7 @@ public:
 CATCH_REGISTER_LISTENER(TestNameTracer)
 
 int main(int argc, char** argv) {
+    geck::util::useUtf8FileNames(); // as the program does
 #ifdef _WIN32
     // Fail loudly, never modally: on a headless CI runner a debug-CRT assert/abort dialog (e.g.
     // from a debug-Qt Q_ASSERT via qFatal) blocks forever with its message stuck in a buffered

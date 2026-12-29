@@ -474,6 +474,9 @@ void Settings::setScriptSourcePaths(const std::vector<std::filesystem::path>& pa
 }
 
 std::optional<std::filesystem::path> Settings::resolveWritableDataPath() const {
+    if (!_gameOnShow.isEmpty()) {
+        return std::nullopt; // the data paths are the user's own game's, not those of the game being shown
+    }
     return resource::findWritableDataPath(_dataPaths, _writableDataPath);
 }
 
@@ -589,6 +592,10 @@ void Settings::backUpBeforeBundle() const {
 }
 
 bool Settings::isBrowsingAnotherGame() const {
+    return !_gameOnShow.isEmpty() || isLauncherOnAnotherGame();
+}
+
+bool Settings::isLauncherOnAnotherGame() const {
     return QFileInfo::exists(getSettingsFilePath() + QStringLiteral(".foc-live"));
 }
 

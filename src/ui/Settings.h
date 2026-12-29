@@ -111,6 +111,13 @@ public:
     void setPythonExecutable(const QString& python);
     // True while a map workflow launcher (its tools/gecko_browse) has gecko open on another game: the
     // launcher keeps the mod's own settings beside these, as settings.json.foc-live, until it closes.
+    bool isLauncherOnAnotherGame() const;
+    // The other game the window is showing for now (MainWindow::showGame), by its name; empty on the
+    // user's own. Never saved. While it is set nothing of the user's own game or mod is written to:
+    // resolveWritableDataPath() finds no folder.
+    void setGameOnShow(const QString& label) { _gameOnShow = label; }
+    const QString& gameOnShow() const { return _gameOnShow; }
+    // Either of the two: the data that is loaded isn't the user's own game's.
     bool isBrowsingAnotherGame() const;
 
     // The folder of the full download these settings were last pointed at (ui/assets/BundledSetup.h); empty when none was.
@@ -154,6 +161,7 @@ private:
 
     // Settings data
     std::vector<std::filesystem::path> _dataPaths;
+    QString _gameOnShow;                                   // another game on show; never saved
     std::filesystem::path _writableDataPath;               // empty = unset (positional fallback applies)
     std::vector<std::filesystem::path> _scriptSourcePaths; // subset of _dataPaths marked as SSL source roots
     QByteArray _windowGeometry;

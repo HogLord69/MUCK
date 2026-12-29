@@ -68,3 +68,14 @@ TEST_CASE("Setting the MapObject after the hex applies its offset, and a new off
     object.refreshPosition();
     CHECK(object.getSprite().getPosition() == plain);
 }
+
+TEST_CASE("A piece drawn from one side only keeps the way it faces in the map", "[object]") {
+    const Frm frm = makeFrm();
+    auto mapObject = std::make_shared<MapObject>();
+    mapObject->direction = 4;
+
+    Object object{ &frm };
+    object.setMapObject(mapObject);
+    object.setDirection(static_cast<ObjectDirection>(4));
+    CHECK(mapObject->direction == 4);
+}

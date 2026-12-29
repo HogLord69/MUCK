@@ -6,6 +6,7 @@
 #include <QtCore/QLockFile>
 
 #include "Application.h"
+#include "util/Utf8FileNames.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -38,6 +39,7 @@ void qtMessageToSpdlog(QtMsgType type, const QMessageLogContext& context, const 
 } // namespace
 
 int main(int argc, char** argv) {
+    geck::util::useUtf8FileNames();
     spdlog::set_pattern("[%H:%M:%S.%e] [%^%l%$] %v");
     qInstallMessageHandler(qtMessageToSpdlog);
     // The icons resource lives in the gecko_app static library, so the executable

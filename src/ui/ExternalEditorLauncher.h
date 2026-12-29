@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <functional>
 #include <memory>
 
 QT_BEGIN_NAMESPACE
@@ -27,6 +28,9 @@ public:
     ExternalEditorLauncher(resource::GameResources& resources, std::shared_ptr<Settings> settings,
         QWidget* dialogParent);
 
+    /// The game data the window has loaded: another set when the data paths change or another game is shown.
+    void setResources(resource::GameResources& resources) { _resources = resources; }
+
     static bool isTextFile(const QString& filePath);
 
     void openFile(const QString& vfsFilePath);
@@ -39,7 +43,7 @@ public:
     void openFileInWorkspace(const QString& nativeFilePath, const QString& workspaceRoot);
 
 private:
-    resource::GameResources& _resources;
+    std::reference_wrapper<resource::GameResources> _resources;
     std::shared_ptr<Settings> _settings;
     QWidget* _dialogParent;
 };

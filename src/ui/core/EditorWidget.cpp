@@ -932,7 +932,7 @@ bool EditorWidget::writeMapTo(const std::string& destination) {
 }
 
 void EditorWidget::openMap() {
-    QString mapPathQString = QtDialogs::openMapFile(this, "Choose Fallout 2 map to load");
+    QString mapPathQString = QtDialogs::openMapFile(this, "Open Map");
 
     if (mapPathQString.isEmpty()) {
         spdlog::debug("No map file selected");
@@ -3926,6 +3926,21 @@ void EditorWidget::showLoadingErrorsSummary() {
         return;
     }
 
+    // The Fallout 1 sold in Europe, and by GOG, comes without its children's pictures: critters.lst names
+    // nachld and no archive has its frames, while the maps still have the children on them. Nothing is wrong
+    // with the install or the map, so the status bar says it and no box does.
+    const auto isChild = [](const std::string& frmName) { return frmName.starts_with("art/critters/nachld"); };
+    if (std::all_of(loadingErrors.failedObjects.begin(), loadingErrors.failedObjects.end(),
+            [&isChild](const auto& failed) { return isChild(failed.first); })) {
+        const auto count = loadingErrors.objectsSkipped;
+        QTimer::singleShot(0, this, [this, count]() { // once whoever opened the map is listening
+            Q_EMIT statusMessageRequested(QString("%1 on this map can't be drawn: this copy of Fallout 1 was sold without the "
+                                                  "children's pictures. They stay in the map.")
+                                              .arg(count == 1 ? QString("A child") : QString("%1 children").arg(count)));
+        });
+        return;
+    }
+
     QString title = "Map Loading Warnings";
     QString message;
 
@@ -3953,7 +3968,7 @@ void EditorWidget::showLoadingErrorsSummary() {
 
     message += "\nPossible causes:\n";
     message += "• Missing or corrupted game data files (master.dat, critter.dat)\n";
-    message += "• Incomplete Fallout 2 installation\n";
+    message += "• An incomplete installation of the game\n";
     message += "• Custom map using non-standard resources\n\n";
     message += "The map will continue to work with the objects that loaded successfully.";
 

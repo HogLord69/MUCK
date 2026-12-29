@@ -85,3 +85,23 @@ TEST_CASE("LstReader parses a real scenery.lst fixture", "[lst]") {
     CHECK(list.front() == "chr5000.frm");
     CHECK(list.back() == "tum1000.frm");
 }
+
+TEST_CASE("LstReader takes a list with comments in another alphabet", "[lst]") {
+    // The first line of Fallout: Nevada's scripts.lst, in the Windows Cyrillic code page. Refused as "not a
+    // text file", it threw out of the Scripts panel and took the editor down with any Nevada map.
+    const std::string content = "obj_dude.int    ; \xd1\xea\xf0\xe8\xef\xf2 \xe3\xe5\xf0\xee\xff      # local_vars=10\r\n"
+                                "Test0.int       ; Used to Test Scripts\r\n";
+    LstReader reader;
+    auto lst = reader.openFile("scripts.lst", bytesOf(content));
+    REQUIRE(lst != nullptr);
+    REQUIRE(lst->list().size() == 2);
+    CHECK(lst->list()[0] == "obj_dude.int");
+    CHECK(lst->list()[1] == "test0.int");
+}
+
+TEST_CASE("LstReader reads a file name in an old code page as DatReader does", "[lst]") {
+    LstReader reader;
+    auto lst = reader.openFile("critters.lst", bytesOf("nmrobea\xf1,11,1\r\n"));
+    REQUIRE(lst != nullptr);
+    CHECK(lst->at(0) == "nmrobea\xc3\xb1,11,1");
+}

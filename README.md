@@ -34,7 +34,17 @@ Drop one on the map and it is brought into your mod first, with new numbers, so 
 
 **Custom**, right after your own game in the Game list, shows only your mod's own pieces: the ones made with the Tools menu and the ones brought in from other games, once **Tools > Apply New Art** has put them in. The base game's pieces, even ones your mod changed, are left out.
 
-**File > Browse Maps** has the same Game list: pick a game to look through its maps, thumbnails and preview drawn with its own data. They are looked at, not opened, since their object numbers mean other pieces in your game; to work on one, start M.U.C.K. on that game with `python foc.py browse`.
+**File > Browse Maps** has the same Game list: pick a game to look through its maps, thumbnails and preview drawn with its own data, and open one. A map's object numbers are its own game's, so M.U.C.K. goes over to that game's data for it, and the title bar and a button at the bottom of the window say which game is open. **File > Back to Your Game** brings your own back, with the map you were on. While another game is open nothing is written to your mod: the Tools menu, stamps and Play wait until you are back. **Save Map As** saves a copy of the map where you choose.
+
+### Fallout 1's maps
+
+Fallout 1 keeps its maps packed inside its `MASTER.DAT`; the files in its `DATA\MAPS` folder are `.edg` files, the edges of the maps. **File > Open Map** takes any of these:
+
+- an `.edg` file: the map it belongs to opens;
+- `MASTER.DAT` itself (or any game's `.dat`): Browse Maps opens on the maps in it;
+- a Fallout 1 `.map` file from anywhere: it opens with Fallout 1's own data, and M.U.C.K. asks for your Fallout 1 folder if it doesn't know one.
+
+With the full download, all 72 are in **File > Browse Maps** under Fallout 1. A Fallout 1 map is saved as a Fallout 1 map.
 
 It works with the [map workflow](#the-map-workflow) that comes with M.U.C.K. The full download has eight games in the list from the start; for any other, or with the program alone, double-click `Set up other games.bat` beside `MUCK.exe` and give it the folders of the games you have. It finds the best-known total conversions by itself, and takes any other Fallout-engine game or mod (Et Tu, say) by its folder. M.U.C.K. finds the `workflow` folder by itself when it sits beside `MUCK.exe`, as it does in the release zip (or set it in **File > Preferences > Mod Tools**).
 

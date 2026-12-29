@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <sstream>
 #include <spdlog/spdlog.h>
 
 #include "format/lst/Lst.h"
 #include "reader/ErrorMessages.h"
+#include "util/Utf8FileNames.h"
 
 namespace geck {
 
@@ -27,9 +29,9 @@ std::string parseLine(std::string line) {
     // normalize backslash paths to forward slashes
     std::replace(line.begin(), line.end(), '\\', '/');
 
-    std::transform(line.begin(), line.end(), line.begin(), ::tolower);
+    std::transform(line.begin(), line.end(), line.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
-    return line;
+    return util::asUtf8FileName(std::move(line)); // as DatReader has the same file's name
 }
 
 // The human-readable comment after ';' on an LST line (e.g. a script's description in scripts.lst), with

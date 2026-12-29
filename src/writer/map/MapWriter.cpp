@@ -86,8 +86,8 @@ bool MapWriter::write(const Map::MapFile& map) {
             auto it = map.tiles.find(elevation);
             if (it != map.tiles.end() && it->second.size() == Map::TILES_PER_ELEVATION) {
                 for (const auto& tile : it->second) {
-                    utils.writeBE16(tile.getRoof());
-                    utils.writeBE16(tile.getFloor());
+                    utils.writeBE16(tile.roofWord());
+                    utils.writeBE16(tile.floorWord());
                 }
             } else {
                 // Elevation flagged present but without a full tile grid in

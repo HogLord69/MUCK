@@ -47,7 +47,8 @@ private:
     [[nodiscard]] static bool isFrmPath(const std::filesystem::path& path);
     [[nodiscard]] const sf::Texture& createFrmTexture(const std::filesystem::path& path);
     [[nodiscard]] const sf::Texture& createImageTexture(const std::filesystem::path& path);
-    [[nodiscard]] static sf::Image imageFromFrm(const Frm& frm, Pal& pal);
+    /// The picture's sheet (Frm::width), left short of the frames that would make it wider than maxSheetWidth.
+    [[nodiscard]] static sf::Image imageFromFrm(const Frm& frm, Pal& pal, unsigned maxSheetWidth);
 
     ResourceRepository& _repository;
     DataFileSystem& _files;

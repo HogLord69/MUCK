@@ -60,7 +60,7 @@ public:
         QString label;
     };
     /// Offer a Game list above the maps: the game being edited, then `others`. `current` is the
-    /// one shown; another game's maps are drawn with its own data and can't be opened here.
+    /// one shown; another game's maps are drawn with its own data, and the caller opens them on it.
     void setGames(const QList<Game>& others, const QString& current);
     QString requestedGame() const { return _requestedGame; }
 

@@ -29,8 +29,13 @@ Both grids mirror x, and squares step twice as far as hexes:
             x = 48*(v3//2) + 16*v4 ;  y = 12*(-(v3//2)) + 12*v4
             plus, when v3 is odd, a half-step of (+32, 0) or (-16, +12)
 
-This is a flat draw with no lighting: the goal is to see what is placed and
-where, not to reproduce the engine's output.
+Objects are placed and stacked as the engine does it (object.cc): each at its
+hex, plus its art's offset for the rotation, plus the piece's own pixel offset
+from the map file; first everything flat (flag 0x8), then everything that
+stands, each in ascending hex number, and in the file's order on one hex.
+
+There is no lighting, and pieces the game keeps hidden (flag 0x1) are drawn:
+the goal is to see what is placed and where.
 """
 
 from __future__ import annotations
@@ -184,7 +189,11 @@ class ArtCache:
             # only exist as per-direction .fr0-.fr5, so try both. A corpse's fid
             # carries a single-frame death (anim 48-63), art "r" + a..p.
             anim = (fid >> 16) & 0xFF
+            # Whoever holds a weapon carries its kind in bits 12-15 (1 knife .. 5 pistol, 7 rifle ..): art "d" on.
+            held = (fid >> 12) & 0xF
             first = (f"r{chr(ord('a') + anim - 48)}.frm",) if 48 <= anim <= 63 else ()
+            if held and not anim:
+                first = (f"{chr(ord('c') + held)}a.frm",)
             for suffix in first + ("aa.frm", "aa.fr0", "ab.frm", ".frm"):
                 cand = f"art/{d}/{name}{suffix}"
                 if self.gi.vfs.exists(cand):
@@ -223,10 +232,10 @@ ROOF_DY = -96                   # tile.cc squareTileToRoofScreenXY: a roof tile 
 
 
 def _blit(canvas: Image.Image, img: Image.Image, x: int, y: int) -> None:
-    """alpha_composite that takes a place partly off the canvas's top or left."""
+    """alpha_composite that takes a place partly or wholly off the canvas."""
+    if x + img.width <= 0 or y + img.height <= 0 or x >= canvas.width or y >= canvas.height:
+        return
     if x < 0 or y < 0:
-        if x + img.width <= 0 or y + img.height <= 0:
-            return
         img = img.crop((max(0, -x), max(0, -y), img.width, img.height))
         x, y = max(0, x), max(0, y)
     canvas.alpha_composite(img, (x, y))
@@ -240,7 +249,9 @@ def render_map(gi: GameIndex, m: MapFile, elevation_index: int = 0,
     floors = m.floors[elevation_index]
     elev = m.elevations[elevation_index]
 
-    # bounds from everything we intend to draw
+    # Bounds from everything we intend to draw. Many tools work this origin out again to draw on the
+    # picture (blocker marks, exits, plans), so it goes by the hexes alone: a piece hung far off its hex
+    # at the map's very edge is cut there.
     pts = []
     for sq, tid in enumerate(floors):
         if tid > 1:
@@ -273,21 +284,17 @@ def render_map(gi: GameIndex, m: MapFile, elevation_index: int = 0,
 
     drawn_objs = 0
     if draw_objects:
-        # painter's order: back to front by screen y, then x
-        def key(o):
-            x, y = hex_xy_screen(o.tile)
-            return (y, x)
-        for o in sorted(objs, key=key):
+        # object.cc _obj_render_pre_roof: the flat ones, then the rest, each by hex number (a stable
+        # sort keeps the file's order on one hex, as _obj_insert does)
+        for o in sorted(objs, key=lambda o: (not o.flat, o.tile)):
             img, ox, oy = art.obj(pid_type(o.pid), o.fid, o.rotation)
             if img is None:
                 continue
             x, y = hex_xy_screen(o.tile)
             # object.cc::_obj_render_object, exactly
-            sx = x + 16 + ox
-            sy = y + 8 + oy
-            canvas.alpha_composite(
-                img,
-                (sx - img.width // 2 - minx, sy - (img.height - 1) - miny))
+            sx = x + 16 + ox + o.x
+            sy = y + 8 + oy + o.y
+            _blit(canvas, img, sx - img.width // 2 - minx, sy - (img.height - 1) - miny)
             drawn_objs += 1
 
     if roofs:

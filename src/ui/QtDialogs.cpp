@@ -140,7 +140,7 @@ QString QtDialogs::openDatFile(QWidget* parent, const QString& title) {
 }
 
 QString QtDialogs::openMapFile(QWidget* parent, const QString& title) {
-    return openFile(parent, title, "Map Files (*.map);;All Files (*.*)");
+    return openFile(parent, title, "Maps, or a game's archive to see the maps in it (*.map *.dat);;Map Files (*.map);;All Files (*.*)");
 }
 
 QString QtDialogs::openProFile(QWidget* parent, const QString& title) {

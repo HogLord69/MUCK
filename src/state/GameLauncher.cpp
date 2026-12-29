@@ -437,7 +437,7 @@ void GameLauncher::playGame(const Map::MapFile* mapFile, const std::string& mapF
             std::filesystem::create_directories(mapsDir);
         }
 
-        const auto bytesWritten = saveMapToFile(_resources, *mapFile, mapDestination);
+        const auto bytesWritten = saveMapToFile(_resources.get(), *mapFile, mapDestination);
         if (!bytesWritten.has_value()) {
             QtDialogs::showError(_dialogParent, "Save Failed",
                 QString("Failed to save map to game directory: %1").arg(QString::fromStdString(mapDestination.string())));

@@ -573,7 +573,9 @@ void MapInfoPanel::updateOverlayHint() {
     const bool hasWritablePath = _settings && _settings->resolveWritableDataPath().has_value();
     const bool needsWritablePath = editable && !hasWritablePath;
     _overlayHintLabel->setVisible(needsWritablePath);
-    if (needsWritablePath) {
+    if (needsWritablePath && !_settings->gameOnShow().isEmpty()) {
+        _overlayHintLabel->setText(QString("These names are %1's own, and edits to them aren't saved.").arg(_settings->gameOnShow()));
+    } else if (needsWritablePath) {
         _overlayHintLabel->setText(QStringLiteral(
             "To save Map name / Lookup name edits, add a writable folder to your Data Paths "
             "(all current data paths are read-only archives)."));
@@ -1198,6 +1200,12 @@ void MapInfoPanel::persistMapNames() {
     // Write into a writable folder from the user's Data Paths (no hidden location). If there's none, the
     // edit can't be saved -> tell the user to add one. updateOverlayHint() already shows the same hint.
     const auto target = _settings->resolveWritableDataPath();
+    if (!target.has_value() && !_settings->gameOnShow().isEmpty()) {
+        QMessageBox::warning(this, "Save Map Names",
+            QString("The map is saved. Its name edits aren't: they go in a file of %1's, which M.U.C.K. only reads.")
+                .arg(_settings->gameOnShow()));
+        return;
+    }
     if (!target.has_value()) {
         QMessageBox::warning(this, "Save Map Names",
             "These map name edits can't be saved: add a writable folder to your Data Paths "
@@ -1232,6 +1240,12 @@ void MapInfoPanel::persistMapVars() {
     // Write into a writable folder from the user's Data Paths (no hidden location). If there's none, the
     // edit can't be saved -> tell the user to add one (mirrors persistMapNames()).
     const auto target = _settings->resolveWritableDataPath();
+    if (!target.has_value() && !_settings->gameOnShow().isEmpty()) {
+        QMessageBox::warning(this, "Save Map Variables",
+            QString("The map is saved. Its global variable edits aren't: they go in a file of %1's, which M.U.C.K. only reads.")
+                .arg(_settings->gameOnShow()));
+        return;
+    }
     if (!target.has_value()) {
         QMessageBox::warning(this, "Save Map Variables",
             "These global variable edits can't be saved: add a writable folder to your Data Paths "

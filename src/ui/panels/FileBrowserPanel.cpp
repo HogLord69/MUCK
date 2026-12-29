@@ -365,10 +365,10 @@ void FileBrowserPanel::stopAndDestroyLoader() noexcept {
     if (_loaderThread->isRunning()) {
         _loaderThread->quit();
         if (!_loaderThread->wait(3000)) {
-            // Only reachable if the worker is stuck in the one step that cannot poll _shouldStop, the initial
-            // files().list(). Force-stop as a last resort so it can be freed without a data race.
-            spdlog::warn("FileBrowserPanel: loader thread didn't stop within 3s, forcing termination");
-            _loaderThread->terminate();
+            // Only when the one step that cannot poll _shouldStop, the initial files().list(), is slow: a busy
+            // computer, or a game with many files. It always ends, so it is waited for. Terminating the thread
+            // there left the file system's lock, or the heap's, held for good, and the window froze.
+            spdlog::info("FileBrowserPanel: waiting for the file list being read to finish");
             _loaderThread->wait();
         }
     }

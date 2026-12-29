@@ -231,6 +231,9 @@ TEST_CASE("MAP single-enabled-elevation map keeps engine 3-block object framing"
 
     const size_t objectCount = objects.size();
 
+    // A roof the game does not draw (0x1000), as over part of Fallout 1's Gun Runners.
+    original.tiles.at(0).at(77) = Tile{ 300, 0x1000 | 118 };
+
     TempFile mapFile{ "geck_map_roundtrip_single_elev", ".map" };
     const auto& path = mapFile.path();
     {
@@ -252,6 +255,10 @@ TEST_CASE("MAP single-enabled-elevation map keeps engine 3-block object framing"
     CHECK(result.map_objects.at(2).empty());
     checkBase(*result.map_objects.at(0)[0], *objects[0]);
     CHECK(result.map_objects.at(0)[1]->current_hp == 42);
+
+    CHECK(result.tiles.at(0).at(77).getRoof() == 118);
+    CHECK(result.tiles.at(0).at(77).roofWord() == (0x1000 | 118));
+    CHECK(result.tiles.at(0).at(77).getFloor() == 300);
 
     // Only elevation 0's tiles are present on disk.
     CHECK(result.tiles.count(0) == 1);
@@ -362,7 +369,13 @@ TEST_CASE("MAP round-trip keeps an object whose PID has no known type", "[map][r
         REQUIRE(writer.write(original));
     } // destructor flushes and closes before we read it back
 
-    MapReader reader{ [&](uint32_t pid) { return provider.load(pid); } };
+    // As the editor's own loader: asked for the proto of no known type it throws, so it must not be asked.
+    MapReader reader{ [&](uint32_t pid) {
+        if ((pid >> 24) > static_cast<uint32_t>(Pro::OBJECT_TYPE::MISC)) {
+            throw std::runtime_error("Invalid PRO type");
+        }
+        return provider.load(pid);
+    } };
     auto reloaded = reader.openFile(path);
     REQUIRE(reloaded != nullptr);
 

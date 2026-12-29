@@ -107,14 +107,14 @@ public:
             return;
         }
 
-        // LST files are text files, should contain printable ASCII
+        // LST files are text: anything but control characters. Bytes above 126 are letters of the 8-bit code
+        // pages the games were written in: Fallout: Nevada's scripts.lst opens with a comment in Russian.
         utils.setPosition(0);
 
-        // Check first few bytes for printable characters
         size_t checkBytes = std::min(pos.total, size_t(64));
         for (size_t i = 0; i < checkBytes; ++i) {
             uint8_t byte = utils.readU8();
-            if (byte != '\r' && byte != '\n' && byte != '\t' && (byte < 32 || byte > 126)) {
+            if (byte != '\r' && byte != '\n' && byte != '\t' && byte < 32) {
                 throw UnsupportedFormatException("LST file contains non-text data", filePath);
             }
         }

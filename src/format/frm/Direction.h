@@ -25,9 +25,6 @@ public:
 
     const std::vector<Frame>& frames() const;
     void setFrames(std::vector<Frame> frames);
-
-    uint16_t width() const;
-    uint16_t height() const;
 };
 
 } // namespace geck

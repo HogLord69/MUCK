@@ -57,8 +57,11 @@ public:
     uint16_t framesPerDirection() const;
     void setFramesPerDirection(const uint16_t& framesPerDirection);
 
-    uint16_t width() const;
-    uint16_t height() const;
+    /// The size of the sheet a texture is made from: a row for each direction, a column for each frame,
+    /// every cell as big as the largest frame. Fallout Yesterday's pool, 79 frames of 1100 pixels, is past
+    /// what 16 bits hold.
+    uint32_t width() const;
+    uint32_t height() const;
 
     uint16_t maxFrameWidth() const;
     uint16_t maxFrameHeight() const;

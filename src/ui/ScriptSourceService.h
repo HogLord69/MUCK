@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -35,6 +36,9 @@ public:
     /// Open the .ssl source behind the 0-based scripts.lst `programIndex` in the user's editor.
     void editScriptSource(int programIndex);
 
+    /// The game data the window has loaded: another set when the data paths change or another game is shown.
+    void setResources(resource::GameResources& resources) { _resources = resources; }
+
 private:
     /// The scripts.lst entry at `programIndex` reduced to its bare program name ("artemple"),
     /// or an empty string (with an error dialog shown) when it can't be resolved.
@@ -45,7 +49,7 @@ private:
     /// (opened the file); false to fall through to the in-VFS / DAT-extract handling.
     bool openFromScriptSourceRoots(const std::string& baseName);
 
-    resource::GameResources& _resources;
+    std::reference_wrapper<resource::GameResources> _resources;
     std::shared_ptr<Settings> _settings;
     ExternalEditorLauncher& _editorLauncher;
     QWidget* _dialogParent;

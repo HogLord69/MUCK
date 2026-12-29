@@ -5,6 +5,7 @@
 #include "EditorWidget.h"
 #include "format/map/MapScript.h"
 #include "util/GameDataPathResolver.h"
+#include "util/MapGame.h"
 #include "ui/widgets/LoadingWidget.h"
 #include "ui/widgets/WelcomeWidget.h"
 #include "ui/worldmap/WorldMapWidget.h"
@@ -78,6 +79,8 @@
 #include <array>
 #include <chrono>
 #include <functional>
+#include <map>
+#include <utility>
 
 #include <QApplication>
 #include <QVBoxLayout>
@@ -104,6 +107,7 @@
 #include <QCheckBox>
 #include <QCoreApplication>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QFormLayout>
 #include <QInputDialog>
 #include <algorithm>
@@ -111,7 +115,9 @@
 #include <QJsonObject>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QSettings>
 #include <QSpinBox>
+#include <QStandardPaths>
 #include <SFML/Window/Event.hpp>
 #include <spdlog/spdlog.h>
 
@@ -306,7 +312,7 @@ void MainWindow::setupUI() {
 void MainWindow::connectMenuSignals() {
     // MainWindow menu signals - these work regardless of EditorWidget state
     connect(this, &MainWindow::newMapRequested, [this]() {
-        if (!maybeSaveChanges()) {
+        if (!maybeSaveChanges() || !backToOwnGame(false)) { // a new map is for the user's own game
             return; // user cancelled — keep the current map
         }
         // Building the editor loads essential art, which is missing when Fallout 2 data isn't configured.
@@ -338,19 +344,19 @@ void MainWindow::connectMenuSignals() {
             _currentEditorWidget->openMap();
         } else {
             // No editor yet: handle the open directly
-            QString mapPath = QtDialogs::openMapFile(this, "Choose Fallout 2 map to load");
+            QString mapPath = QtDialogs::openMapFile(this, "Open Map");
             if (!mapPath.isEmpty()) {
                 handleMapLoadRequest(mapPath.toStdString(), true); // Force filesystem for File menu
             }
         }
     });
     connect(this, &MainWindow::saveMapRequested, [this]() {
-        if (_currentEditorWidget && _currentEditorWidget->saveMap(writableMapsDir())) {
+        if (_currentEditorWidget && _currentEditorWidget->saveMap(saveAsDir())) {
             handleMapSaved();
         }
     });
     connect(this, &MainWindow::saveMapAsRequested, [this]() {
-        if (_currentEditorWidget && _currentEditorWidget->saveMapAs(writableMapsDir())) {
+        if (_currentEditorWidget && _currentEditorWidget->saveMapAs(saveAsDir())) {
             handleMapSaved();
         }
     });
@@ -534,6 +540,10 @@ void MainWindow::setupMenuBar() {
     addMenuAction(_fileMenu, ":/icons/actions/new.svg", "&New Map", &MainWindow::newMapRequested, QKeySequence::New, "Create a new map");
     addMenuAction(_fileMenu, ":/icons/actions/open.svg", "&Open Map", &MainWindow::openMapRequested, QKeySequence::Open, "Open an existing map");
     addMenuAction(_fileMenu, ":/icons/actions/open.svg", "&Browse Maps...", &MainWindow::showMapBrowserDialog, QKeySequence("Ctrl+B"), "Browse available maps as thumbnails");
+    _backToOwnGameAction = _fileMenu->addAction("Back to &Your Game", this, [this]() { backToOwnGame(true); });
+    _backToOwnGameAction->setObjectName("backToOwnGame");
+    _backToOwnGameAction->setToolTip("Read your own game and mod again, and open the map you were on");
+    _backToOwnGameAction->setVisible(false); // while another game's map is open
     addMenuAction(_fileMenu, ":/icons/actions/save.svg", "&Save Map", &MainWindow::saveMapRequested, QKeySequence::Save, "Save current map");
     addMenuAction(_fileMenu, ":/icons/actions/save.svg", "Save Map &As...", &MainWindow::saveMapAsRequested, QKeySequence::SaveAs, "Save the current map to a chosen file");
     addMenuAction(_fileMenu, ":/icons/actions/close.svg", "&Close Map", &MainWindow::closeMapRequested, QKeySequence::Close, "Close the current map and return to the welcome screen");
@@ -1605,6 +1615,9 @@ void MainWindow::startThumbnailPrewarm() {
         _thumbnailPrewarmer = nullptr;
     }
 
+    if (_shownGame) {
+        return; // its thumbnails are drawn as Browse Maps shows them; the pass over all is for the user's own
+    }
     auto dataPaths = _settings->getDataPaths();
     util::ensureFallbackDataPath(dataPaths, Application::getResourcesPath());
     if (dataPaths.empty()) {
@@ -1950,14 +1963,13 @@ void MainWindow::rebuildGameResourcesFromSettings() {
         return;
     }
 
-    auto dataPaths = _settings->getDataPaths();
-    // Same fallback as Application::loadDataPaths: the bundled resources must survive a data-path
-    // change, or every later map load fails on editor art the game data does not ship.
-    util::ensureFallbackDataPath(dataPaths, Application::getResourcesPath());
-    // and what the mod tools mount on top (their deployed mod and overlay), as at startup
-    dataPaths = ModToolsRunner::withToolsData(std::move(dataPaths), ModToolsRunner::resolveRoot(_settings->getModToolsRoot()),
-        _settings->isBrowsingAnotherGame());
+    // Its settings changed, so the window goes back to the user's own game, whatever it was showing.
+    _ownMapToReopen.clear();
+    setShownGame(std::nullopt);
+    rebuildGameResources(ownDataPaths());
+}
 
+bool MainWindow::rebuildGameResources(const std::vector<std::filesystem::path>& dataPaths) {
     if (hasActiveMap()) {
         closeCurrentMap();
     }
@@ -1975,6 +1987,9 @@ void MainWindow::rebuildGameResourcesFromSettings() {
     const std::string loaderErrorMessage = loaderPtr ? loaderPtr->errorMessage() : std::string();
 
     _resourcesShared = std::move(newResources);
+    _gameLauncher->setResources(*_resourcesShared);
+    _externalEditorLauncher->setResources(*_resourcesShared);
+    _scriptSourceService->setResources(*_resourcesShared);
     // The world map holds art and city.txt from the old resources; drop it so the next Show rebuilds
     // it against the new mounts (and so nothing keeps the retired GameResources alive).
     if (_worldMapWidget != nullptr) {
@@ -1991,11 +2006,13 @@ void MainWindow::rebuildGameResourcesFromSettings() {
     refreshFileBrowser();
     showFileBrowserPanel();
     updatePanelMenuActions();
+    updateWindowTitle();
 
     if (loaderHadErrors) {
         QtDialogs::showWarning(this, "Game Data Reloaded With Errors",
             QString::fromStdString(loaderErrorMessage.empty() ? "Some data paths failed to load." : loaderErrorMessage));
     }
+    return !loaderHadErrors;
 }
 
 void MainWindow::setupStatusBar() {
@@ -2005,6 +2022,14 @@ void MainWindow::setupStatusBar() {
     _statusLabel = new QLabel("Ready");
     _statusLabel->setMinimumWidth(ui::constants::sizes::WIDTH_STATUS_LABEL);
     _statusBar->addWidget(_statusLabel, 1); // Stretch to take available space
+
+    // Another game's map is open: which game, and the way back (setShownGame).
+    _shownGameButton = new QPushButton();
+    _shownGameButton->setObjectName("shownGame");
+    _shownGameButton->setToolTip("Read your own game and mod again, and open the map you were on");
+    _shownGameButton->setVisible(false);
+    connect(_shownGameButton, &QPushButton::clicked, this, [this]() { backToOwnGame(true); });
+    _statusBar->addPermanentWidget(_shownGameButton);
 
     // Permanent contextual key-hint. A permanent widget so transient _statusLabel messages
     // (showStatusMessage) don't clobber it; EditorWidget::hintChanged drives its text.
@@ -2061,7 +2086,8 @@ void MainWindow::updateAndRender() {
 }
 
 void MainWindow::updateWindowTitle() {
-    const QString base = QStringLiteral("%1 - Fallout 2 Map Editor").arg(geck::version::displayName);
+    const QString base = _shownGame ? QStringLiteral("%1 - %2").arg(_shownGame->label, QString(geck::version::displayName))
+                                    : QStringLiteral("%1 - Fallout 2 Map Editor").arg(geck::version::displayName);
     const Map* map = _currentEditorWidget ? _currentEditorWidget->getMap() : nullptr;
     if (map && !map->filename().empty()) {
         // Use a literal "*" so the modified marker is visible on every platform (Qt's "[*]" +
@@ -2099,6 +2125,15 @@ std::filesystem::path MainWindow::writableMapsDir() const {
     return mapsDir;
 }
 
+std::filesystem::path MainWindow::saveAsDir() const {
+    if (!_shownGame) {
+        return writableMapsDir();
+    }
+    // Another game's map: neither the user's mod nor, as the dialog would have it from the last file
+    // opened, the game's own install.
+    return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation).toStdString();
+}
+
 void MainWindow::handleMapSaved() {
     if (_mapInfoPanel) {
         _mapInfoPanel->persistMapNames(); // flush any edited Map name / Lookup name alongside the .map
@@ -2118,7 +2153,7 @@ bool MainWindow::maybeSaveChanges() {
         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
 
     if (choice == QMessageBox::Save) {
-        if (_currentEditorWidget->saveMap(writableMapsDir())) {
+        if (_currentEditorWidget->saveMap(saveAsDir())) {
             handleMapSaved();
             return true;
         }
@@ -2543,7 +2578,7 @@ void MainWindow::connectToEditorWidget() {
 
     connect(_currentEditorWidget, &EditorWidget::statusMessageRequested, this, &MainWindow::showStatusMessage);
     connect(_currentEditorWidget, &EditorWidget::statusMessageClearRequested, this, &MainWindow::clearStatusMessage);
-    _currentEditorWidget->setModToolsAvailable(modToolsConfigured());
+    _currentEditorWidget->setModToolsAvailable(modToolsConfigured() && !_shownGame);
     connect(_currentEditorWidget, &EditorWidget::modAssetActionRequested, this, &MainWindow::onModAssetAction);
     connect(_currentEditorWidget, &EditorWidget::dialogueRequested, this, &MainWindow::showDialogueEditor);
     connect(_currentEditorWidget, &EditorWidget::critterArtRequested, this, &MainWindow::showCritterArtDialog);
@@ -2850,6 +2885,9 @@ void MainWindow::updateElevationMenu(Map* map) {
 }
 
 void MainWindow::handleMapLoadRequest(const std::string& requestedPath, bool forceFilesystem) {
+    if (forceFilesystem && openedAsGameFile(requestedPath)) {
+        return; // no map, or one that needed another game: dealt with, or cancelled
+    }
     if (!maybeSaveChanges()) {
         return; // user cancelled — keep the current map instead of loading over it
     }
@@ -3163,7 +3201,7 @@ void MainWindow::showPreferences() {
         }
         if (_currentEditorWidget && _settings) {
             _currentEditorWidget->setEdgeScrollEnabled(_settings->getEdgeScrollEnabled());
-            _currentEditorWidget->setModToolsAvailable(modToolsConfigured());
+            _currentEditorWidget->setModToolsAvailable(modToolsConfigured() && !_shownGame);
         }
     });
 
@@ -3207,7 +3245,12 @@ bool MainWindow::modToolsConfigured() const {
     return _settings && !ModToolsRunner::resolveRoot(_settings->getModToolsRoot()).empty();
 }
 
-std::unique_ptr<ModToolsRunner> MainWindow::makeModToolsRunner() {
+std::unique_ptr<ModToolsRunner> MainWindow::makeModToolsRunner(bool worksOnOwnGame) {
+    if (worksOnOwnGame && _shownGame) {
+        QtDialogs::showInfo(this, "Mod Tools",
+            QString("This works on your own mod, and M.U.C.K. is on %1 now. Use File > Back to Your Game first.").arg(_shownGame->label));
+        return nullptr;
+    }
     if (!modToolsConfigured()) {
         const bool openPreferences = QtDialogs::showQuestion(this, "Mod Tools",
             "The Tools menu runs your mod's own tools: tools/gecko_assets.py in the mod folder, "
@@ -3342,7 +3385,7 @@ void MainWindow::showDialogueEditor(std::shared_ptr<MapObject> critter) {
             for (const auto& s : map->getMapFile().map_scripts[section]) {
                 if (s.pid == sid) {
                     current = static_cast<int>(s.script_id);
-                    auto* lst = resources().repository().load<Lst>(ResourcePaths::Lst::SCRIPTS);
+                    auto* lst = resources().repository().tryLoad<Lst>(ResourcePaths::Lst::SCRIPTS);
                     if (lst && s.script_id < lst->list().size()) {
                         script = QString::fromStdString(lst->list().at(s.script_id)).section('.', 0, 0).trimmed();
                     } else {
@@ -3383,7 +3426,7 @@ void MainWindow::showTownLabelDialog() {
 }
 
 void MainWindow::showMapMaker() {
-    auto runner = makeModToolsRunner();
+    auto runner = makeModToolsRunner(false); // a window of its own, which paints a picture
     if (!runner) {
         return;
     }
@@ -3656,6 +3699,10 @@ void MainWindow::connectOtherGames() {
     _objectPalettePanel->setOtherGameProviders(
         [this](QString* note) {
             QList<ObjectPalettePanel::OtherGame> games;
+            if (_shownGame) { // a piece from the list is brought into the user's mod, which isn't the one loaded
+                *note = QString("%1 is open: its own pieces are listed").arg(_shownGame->label);
+                return games;
+            }
             for (const auto& [id, label] : listOtherGames(note)) {
                 games.push_back({ id, label });
             }
@@ -3800,6 +3847,12 @@ std::optional<QString> MainWindow::convertStampFromOtherGame(const QString& sour
 }
 
 void MainWindow::onPlayGame() {
+    if (_shownGame) {
+        QtDialogs::showInfo(this, "Play",
+            QString("Play starts a map in your own Fallout 2. This one is %1's, and its object numbers mean other pieces there.")
+                .arg(_shownGame->label));
+        return;
+    }
     // No save prompt: playGame writes the in-memory map into the game folder, so the file on disk
     // has no bearing on what is played.
     const Map::MapFile* mapFile = _currentEditorWidget ? &_currentEditorWidget->getMapFile() : nullptr;
@@ -3813,6 +3866,13 @@ void MainWindow::onPlayGame() {
 }
 
 void MainWindow::showSavePatternDialog() {
+    if (_shownGame) {
+        QtDialogs::showInfo(this, "Save Selection as Pattern",
+            QString("Your patterns are made of your own game's pieces, and this map is made of %1's. The Pattern Library "
+                    "(Edit > Stamp Pattern, on a map of your own) has buildings cut from the other games, and converts them.")
+                .arg(_shownGame->label));
+        return;
+    }
     if (!_currentEditorWidget || !hasActiveMap()) {
         showStatusMessage("Open a map and select objects or tiles first.");
         return;
@@ -3854,6 +3914,13 @@ void MainWindow::showStampPatternDialog() {
         QtDialogs::showInfo(this, "Stamp Pattern",
             "Open a map first (File > Open Map, or File > New Map for an empty one): a stamp is placed "
             "on the map you are editing. Then Edit > Stamp Pattern again.");
+        return;
+    }
+
+    if (_shownGame) {
+        QtDialogs::showInfo(this, "Stamp Pattern",
+            QString("Stamps are made of your own game's pieces, whose numbers mean others in %1. Use File > Back to Your Game "
+                    "first.").arg(_shownGame->label));
         return;
     }
 
@@ -3932,9 +3999,258 @@ void MainWindow::updateEraseSelectionActions() {
     }
 }
 
+// --- another game's maps -------------------------------------------------------------------------
+// A map's object numbers are its own game's, so another game's map opens on that game's data: the
+// window reads it in place of the user's own until File > Back to Your Game. Meanwhile nothing of the
+// user's own is written to (Settings::setGameOnShow) and the Tools menu, which works on their mod, waits.
+
+std::vector<std::filesystem::path> MainWindow::ownDataPaths() const {
+    auto dataPaths = _settings->getDataPaths();
+    // Same fallback as Application::loadDataPaths: the bundled resources must survive a data-path
+    // change, or every later map load fails on editor art the game data does not ship.
+    util::ensureFallbackDataPath(dataPaths, Application::getResourcesPath());
+    // and what the mod tools mount on top (their deployed mod and overlay), as at startup
+    return ModToolsRunner::withToolsData(std::move(dataPaths), ModToolsRunner::resolveRoot(_settings->getModToolsRoot()),
+        _settings->isLauncherOnAnotherGame());
+}
+
+void MainWindow::setShownGame(std::optional<OtherGame> game) {
+    _shownGame = std::move(game);
+    _settings->setGameOnShow(_shownGame ? _shownGame->label : QString());
+    _mapClipboard = MapClipboard(); // what it holds is numbered as the game it was copied from
+    if (_backToOwnGameAction) {
+        _backToOwnGameAction->setVisible(_shownGame.has_value());
+    }
+    if (_shownGameButton) {
+        _shownGameButton->setVisible(_shownGame.has_value());
+        if (_shownGame) {
+            _shownGameButton->setText(QString("%1 is open  -  Back to Your Game").arg(_shownGame->label));
+        }
+    }
+}
+
+bool MainWindow::showGame(OtherGame game) {
+    if (_shownGame && _shownGame->id == game.id) {
+        return true;
+    }
+    if (hasActiveMap() && !maybeSaveChanges()) {
+        return false;
+    }
+    if (!_shownGame) {
+        _ownMapToReopen = hasActiveMap() ? _currentEditorWidget->getMap()->path().string() : std::string();
+    }
+    const QString label = game.label;
+    auto dataPaths = game.layers;
+    util::ensureFallbackDataPath(dataPaths, Application::getResourcesPath());
+    setShownGame(std::move(game));
+    if (!rebuildGameResources(dataPaths)) { // it said what is wrong
+        backToOwnGame(true);
+        return false;
+    }
+    spdlog::info("Showing {} ({} data paths) until Back to Your Game", label.toStdString(), dataPaths.size());
+    showStatusMessage(QString("M.U.C.K. is on %1 now. File > Back to Your Game when you're done.").arg(label));
+    return true;
+}
+
+bool MainWindow::backToOwnGame(bool reopenMap) {
+    if (!_shownGame) {
+        return true;
+    }
+    if (hasActiveMap() && !maybeSaveChanges()) {
+        return false;
+    }
+    const std::string reopen = std::exchange(_ownMapToReopen, std::string());
+    setShownGame(std::nullopt);
+    rebuildGameResources(ownDataPaths());
+    if (reopenMap && !reopen.empty()) {
+        std::error_code ec;
+        handleMapLoadRequest(reopen, std::filesystem::is_regular_file(reopen, ec));
+    }
+    return true;
+}
+
+bool MainWindow::fallout1IsLoaded() const {
+    // Fallout 2 and every mod on its engine has data\maps.txt; Fallout 1 keeps its map list in its program.
+    const auto& files = _resourcesShared->files();
+    return files.exists("color.pal") && !files.exists("data/maps.txt");
+}
+
+MainWindow::OtherGame MainWindow::gameInFolder(const std::filesystem::path& folder, const std::filesystem::path& archive) const {
+    OtherGame game;
+    game.layers = util::gameLocationDataPaths(folder);
+    if (!archive.empty() && !game.layers.empty()
+        && std::none_of(game.layers.begin(), game.layers.end(),
+            [&archive](const auto& layer) { return util::pathsEquivalent(layer, archive); })) {
+        game.layers.insert(game.layers.end() - 1, archive); // over master.dat and critter.dat, under the loose files
+    }
+    game.id = "folder:" + QString::fromStdString(folder.string());
+    game.label = util::isFallout1Archive(folder / "master.dat") ? QString("Fallout 1")
+                                                                : QString::fromStdString(folder.filename().string());
+    return game;
+}
+
+namespace {
+    // A Fallout 1 folder picked once, for the next time (the mod tools' own list of games comes first).
+    QString fallout1FolderKey() { return QStringLiteral("fallout1Folder"); }
+} // namespace
+
+std::optional<MainWindow::OtherGame> MainWindow::rememberedFallout1() const {
+    const QString saved = QSettings().value(fallout1FolderKey()).toString();
+    if (saved.isEmpty()) {
+        return std::nullopt;
+    }
+    const std::filesystem::path folder(saved.toStdString());
+    if (!util::isFallout1Archive(folder / "master.dat")) {
+        return std::nullopt; // moved or uninstalled since
+    }
+    return gameInFolder(folder);
+}
+
+std::optional<MainWindow::OtherGame> MainWindow::fallout1For(const std::filesystem::path& mapFile) {
+    const auto take = [this](const std::filesystem::path& folder) -> std::optional<OtherGame> {
+        if (folder.empty() || !util::isFallout1Archive(folder / "master.dat")) {
+            return std::nullopt;
+        }
+        QSettings().setValue(fallout1FolderKey(), QString::fromStdString(folder.string()));
+        return gameInFolder(folder);
+    };
+    if (auto game = take(util::gameFolderOf(mapFile))) {
+        return game;
+    }
+    if (modToolsConfigured()) {
+        QString note;
+        for (const auto& [id, label] : listOtherGames(&note)) {
+            if (id == "fo1") {
+                if (auto layers = otherGameLayers(id, &note)) {
+                    return OtherGame{ id, label, std::move(*layers) };
+                }
+            }
+        }
+    }
+    if (auto game = rememberedFallout1()) {
+        return game;
+    }
+
+    QMessageBox ask(this);
+    ask.setIcon(QMessageBox::Question);
+    ask.setWindowTitle("Fallout 1 Map");
+    ask.setText(QString("%1 is a Fallout 1 map. Its object numbers are Fallout 1's, so it opens with Fallout 1's own data.")
+                    .arg(QString::fromStdString(mapFile.filename().string())));
+    ask.setInformativeText("Choose your Fallout 1 folder, the one with MASTER.DAT in it. M.U.C.K. only reads it.");
+    QPushButton* choose = ask.addButton("Choose Folder...", QMessageBox::AcceptRole);
+    ask.addButton(QMessageBox::Cancel);
+    ask.setDefaultButton(choose);
+    ask.exec();
+    if (ask.clickedButton() != choose) {
+        return std::nullopt;
+    }
+    const QString picked = QFileDialog::getExistingDirectory(this, "Your Fallout 1 Folder");
+    if (picked.isEmpty()) {
+        return std::nullopt;
+    }
+    auto game = take(util::gameFolderOf(std::filesystem::path(picked.toStdString())));
+    if (!game) {
+        QtDialogs::showError(this, "Fallout 1 Map",
+            QString("There is no Fallout 1 in %1: no MASTER.DAT of Fallout 1's kind.").arg(QDir::toNativeSeparators(picked)));
+    }
+    return game;
+}
+
+bool MainWindow::openedAsGameFile(const std::string& requestedPath) {
+    const std::filesystem::path file(requestedPath);
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(file, ec)) {
+        return false; // the loader says it can't be read
+    }
+
+    const std::filesystem::path folder = util::gameFolderOf(file);
+    if (util::hasDatExtension(file)) {
+        if (folder.empty()) {
+            QtDialogs::showError(this, "Open Map",
+                QString("%1 isn't in a game's folder (one with a master.dat), so there is nothing to draw its maps with.")
+                    .arg(QString::fromStdString(file.filename().string())));
+        } else {
+            browseMaps(gameInFolder(folder, file));
+        }
+        return true;
+    }
+
+    const auto version = util::mapFileVersion(file);
+    if (!version) {
+        // The .edg beside a map (or, in Fallout 1, beside nothing: its maps are packed in MASTER.DAT) is
+        // taken for the map it belongs to.
+        std::filesystem::path map = file;
+        map.replace_extension(".map");
+        const bool isEdge = QString::fromStdString(file.extension().string()).compare(".edg", Qt::CaseInsensitive) == 0;
+        if (isEdge && std::filesystem::is_regular_file(map, ec)) {
+            handleMapLoadRequest(map.string(), true);
+        } else if (isEdge && !folder.empty()) {
+            openPackedMap(gameInFolder(folder), map.filename().string());
+        } else {
+            QtDialogs::showError(this, "Not a Map",
+                QString("%1 isn't a map.\n\nMaps end in .map. A game keeps most of its own packed in its master.dat: pick that "
+                        "file here, or use File > Browse Maps, to see them.")
+                    .arg(QString::fromStdString(file.filename().string())));
+        }
+        return true;
+    }
+
+    if (*version == util::FALLOUT1_MAP_VERSION && !fallout1IsLoaded()) {
+        const auto game = fallout1For(file);
+        return !game || !showGame(*game);
+    }
+    if (*version == util::FALLOUT2_MAP_VERSION && _shownGame && fallout1IsLoaded()) {
+        return !backToOwnGame(false);
+    }
+    return false;
+}
+
+void MainWindow::openPackedMap(const OtherGame& game, const std::string& mapName) {
+    const QString name = QString::fromStdString(mapName);
+    const std::filesystem::path master = game.layers.empty() ? std::filesystem::path() : game.layers.front();
+    const auto loaded = _shownGame ? _shownGame->layers : _settings->getDataPaths();
+    const bool isLoaded = std::any_of(loaded.begin(), loaded.end(),
+        [&master](const auto& layer) { return util::pathsEquivalent(layer, master); });
+    if (!isLoaded && !showGame(game)) {
+        return;
+    }
+    const std::string path = findMountedMapPath(name);
+    if (path.empty()) {
+        QtDialogs::showError(this, "Map Not Found", QString("%1 has no map called %2.").arg(game.label, name));
+        return;
+    }
+    handleMapLoadRequest(path, false);
+}
+
+void MainWindow::openMapFile(const std::string& path) {
+    handleMapLoadRequest(path, true);
+}
+
+std::optional<std::vector<std::filesystem::path>> MainWindow::otherGameLayers(const QString& id, QString* error) {
+    ModToolsRunner runner(ModToolsRunner::resolveRoot(_settings->getModToolsRoot()), _settings->getPythonExecutable());
+    const ModToolResult result = runner.runAndWait({ "source", id });
+    if (!result.ok) {
+        *error = result.error;
+        return std::nullopt;
+    }
+    std::vector<std::filesystem::path> layers;
+    for (const auto& value : result.json.value("paths").toArray()) {
+        layers.emplace_back(value.toString().toStdU16String());
+    }
+    if (layers.empty()) {
+        *error = "The mod tools gave no data paths for it.";
+        return std::nullopt;
+    }
+    return layers;
+}
+
 void MainWindow::showMapBrowserDialog() {
-    // The Game list above the maps (the same games as the object palette's): picking one opens the
-    // browser again on that game's maps, drawn with its own data.
+    browseMaps(std::nullopt);
+}
+
+void MainWindow::browseMaps(std::optional<OtherGame> folderGame) {
+    // The Game list above the maps (the same games as the object palette's, and one picked by its
+    // folder): picking one opens the browser again on that game's maps, drawn with its own data.
     QList<MapBrowserDialog::Game> others;
     if (modToolsConfigured()) {
         QString note;
@@ -3942,24 +4258,69 @@ void MainWindow::showMapBrowserDialog() {
             others.push_back({ id, label });
         }
     }
-    QString game; // "" = the game being edited
+    std::vector<OtherGame> byFolder;
+    const auto offer = [&others, &byFolder](const OtherGame& game) {
+        if (std::none_of(others.begin(), others.end(), [&game](const auto& other) { return other.id == game.id; })) {
+            others.push_back({ game.id, game.label });
+            byFolder.push_back(game);
+        }
+    };
+    if (folderGame) {
+        offer(*folderGame);
+    }
+    if (_shownGame) {
+        offer(*_shownGame);
+    }
+    if (std::none_of(others.begin(), others.end(), [](const auto& game) { return game.label == "Fallout 1"; })) {
+        if (const auto remembered = rememberedFallout1()) {
+            offer(*remembered);
+        }
+    }
+
+    const QString shown = _shownGame ? _shownGame->id : QString();
+    std::map<QString, std::unique_ptr<resource::GameResources>> loadedHere; // what neither the window nor the palette holds
+    QString game = folderGame ? folderGame->id : shown;                     // "" = the user's own
+    QString mapPath;
+    OtherGame picked;
     for (;;) {
-        resource::GameResources* resources = _resourcesShared.get();
+        const auto row = std::find_if(others.begin(), others.end(), [&game](const auto& g) { return g.id == game; });
+        const auto folder = std::find_if(byFolder.begin(), byFolder.end(), [&game](const auto& g) { return g.id == game; });
+        picked = OtherGame{ game, row != others.end() ? row->label : game, {} };
+
+        resource::GameResources* resources = nullptr;
         std::vector<std::filesystem::path> dataPaths;
-        if (game.isEmpty()) {
-            dataPaths = _settings->getDataPaths();
-            util::ensureFallbackDataPath(dataPaths, Application::getResourcesPath());
+        if (game == shown) {
+            resources = _resourcesShared.get();
+            dataPaths = _shownGame ? _shownGame->layers : _settings->getDataPaths();
+            picked.layers = dataPaths;
+        } else if (game.isEmpty() || folder != byFolder.end()) {
+            picked.layers = game.isEmpty() ? ownDataPaths() : folder->layers;
+            dataPaths = picked.layers;
+            auto& mounted = loadedHere[game];
+            if (!mounted) {
+                QApplication::setOverrideCursor(Qt::WaitCursor);
+                mounted = std::make_unique<resource::GameResources>();
+                for (const auto& path : dataPaths) {
+                    try {
+                        mounted->files().addDataPath(path);
+                    } catch (const std::exception& e) {
+                        spdlog::warn("Browse Maps: couldn't read {}: {}", path.string(), e.what());
+                    }
+                }
+                QApplication::restoreOverrideCursor();
+            }
+            resources = mounted.get();
         } else {
-            const auto picked = std::find_if(others.begin(), others.end(), [&game](const auto& g) { return g.id == game; });
-            const QString label = picked != others.end() ? picked->label : game;
-            resources = _objectPalettePanel ? _objectPalettePanel->otherGameResources(game, label) : nullptr;
-            if (resources == nullptr) { // it said why; back to the game being edited
-                game.clear();
+            resources = _objectPalettePanel ? _objectPalettePanel->otherGameResources(game, picked.label) : nullptr;
+            if (resources == nullptr) { // it said why; back to the game that is loaded
+                game = shown;
                 continue;
             }
             dataPaths = _objectPalettePanel->otherGameLayers(game);
-            util::ensureFallbackDataPath(dataPaths, Application::getResourcesPath());
+            picked.layers = dataPaths;
         }
+        util::ensureFallbackDataPath(dataPaths, Application::getResourcesPath());
+
         MapBrowserDialog dialog(*resources, std::move(dataPaths), this);
         dialog.setGames(others, game);
         const int answer = dialog.exec();
@@ -3967,15 +4328,19 @@ void MainWindow::showMapBrowserDialog() {
             game = dialog.requestedGame();
             continue;
         }
-        if (answer != QDialog::Accepted || !game.isEmpty()) {
+        if (answer != QDialog::Accepted || dialog.selectedMapPath().isEmpty()) {
             return;
         }
-        const QString mapPath = dialog.selectedMapPath();
-        if (!mapPath.isEmpty()) {
-            handleMapLoadRequest(mapPath.toStdString(), false);
-        }
+        mapPath = dialog.selectedMapPath();
+        break;
+    }
+    loadedHere.clear();
+
+    // The browser is closed: the switch replaces the palette and the resources it was drawing with.
+    if (game != shown && !(game.isEmpty() ? backToOwnGame(false) : showGame(std::move(picked)))) {
         return;
     }
+    handleMapLoadRequest(mapPath.toStdString(), false);
 }
 
 void MainWindow::clearWorldMapAction() {

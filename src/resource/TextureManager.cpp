@@ -11,6 +11,8 @@
 #include "util/Exceptions.h"
 #include "resource/ResourcePaths.h"
 
+#include <algorithm>
+
 namespace geck::resource {
 
 TextureManager::TextureManager(ResourceRepository& repository, DataFileSystem& files)
@@ -74,7 +76,7 @@ const sf::Texture& TextureManager::createFrmTexture(const std::filesystem::path&
     }
 
     auto texture = std::make_unique<sf::Texture>();
-    const sf::Image image = imageFromFrm(*frm, *palette);
+    const sf::Image image = imageFromFrm(*frm, *palette, sf::Texture::getMaximumSize());
     if (!texture->loadFromImage(image)) {
         throw SpriteException("Failed to load texture from FRM image", key);
     }
@@ -109,19 +111,28 @@ const sf::Texture& TextureManager::createImageTexture(const std::filesystem::pat
     return *storedIter->second;
 }
 
-sf::Image TextureManager::imageFromFrm(const Frm& frm, Pal& pal) {
+sf::Image TextureManager::imageFromFrm(const Frm& frm, Pal& pal, unsigned maxSheetWidth) {
     const auto colors = pal.palette();
     const unsigned maxWidth = frm.maxFrameWidth();
     const unsigned maxHeight = frm.maxFrameHeight();
 
     sf::Image image;
-    image.resize({ frm.width(), frm.height() }, { 0, 0, 0, 0 });
+    // A graphics card takes no texture wider than this, and a map draws only a direction's first frame: a
+    // sheet too wide for the card keeps the frames that fit.
+    unsigned sheetWidth = frm.width();
+    if (maxWidth > 0 && sheetWidth > maxSheetWidth) {
+        sheetWidth = std::max(1u, maxSheetWidth / maxWidth) * maxWidth;
+    }
+    image.resize({ sheetWidth, frm.height() }, { 0, 0, 0, 0 });
 
     int yOffset = 0;
     for (const auto& direction : frm.directions()) {
         int xOffset = 0;
 
         for (const Frame& frame : direction.frames()) {
+            if (maxWidth * (xOffset + 1) > sheetWidth) {
+                break;
+            }
             for (int x = 0; x < frame.width(); ++x) {
                 for (int y = 0; y < frame.height(); ++y) {
                     const uint8_t paletteIndex = frame.index(static_cast<uint16_t>(x), static_cast<uint16_t>(y));

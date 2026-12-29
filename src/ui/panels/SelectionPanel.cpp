@@ -1225,7 +1225,7 @@ void SelectionPanel::updateScriptSection() {
             for (const auto& s : _map->getMapFile().map_scripts[section]) {
                 if (s.pid == sid) {
                     _attachedScriptProgramIndex = static_cast<int>(s.script_id);
-                    auto* lst = _resources.repository().load<Lst>(ResourcePaths::Lst::SCRIPTS);
+                    auto* lst = _resources.repository().tryLoad<Lst>(ResourcePaths::Lst::SCRIPTS);
                     if (lst && s.script_id < lst->list().size()) {
                         text = QString::fromStdString(lst->list().at(s.script_id));
                         const std::string desc = resource::scriptDescription(_resources, static_cast<int>(s.script_id));
@@ -1262,7 +1262,7 @@ void SelectionPanel::onAttachScriptClicked() {
         return;
     }
 
-    auto* scriptsLst = _resources.repository().load<Lst>(ResourcePaths::Lst::SCRIPTS);
+    auto* scriptsLst = _resources.repository().tryLoad<Lst>(ResourcePaths::Lst::SCRIPTS);
     if (!scriptsLst) {
         QMessageBox::warning(this, "Attach Script", "Could not load scripts.lst.");
         return;

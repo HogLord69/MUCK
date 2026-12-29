@@ -57,6 +57,14 @@ is how Redwell swaps from RWCORE to RWCORE2 after the first night, with no
 script call. entrance=<n> sets the slot (dense from 0 across the area; the
 owner defaults to 0, attached maps to the next free slot in registry order),
 entrance_state=On|Off the initial state (owner On, attached Off).
+
+PLACES WITH NO MAP YET: a line "place <SYMBOL> <Display Name> key=value ..."
+makes a worldmap area (circle, name, town-list label) with no entrance, so a
+place can be on the map before its map is built. The mod's engine does nothing
+when the player clicks on a circle they stand in that has no entrance
+(worldmap.cc). The area takes its number from where the line stands among the
+area owners; when the map is built, its own line goes in the same spot in
+place of this one, and the number stays (saves keep areas by number).
 """
 
 from __future__ import annotations
@@ -189,10 +197,21 @@ def read_maps_registry(path: Path | None = None) -> list[dict]:
     lookup_name= setting overrides it.
     """
     path = path or (IDS / "maps.txt")
+    return [rec for rec in _read_registry(path) if rec["id"] is not None]
+
+
+def read_places(path: Path | None = None) -> list[dict]:
+    """The registry's places with no map yet ("place <SYMBOL> <Name> ..."), as map records whose id is None and
+    whose filename is the symbol (gen_ids.py makes AREA_FOC_<SYMBOL> of it)."""
+    return [rec for rec in _read_registry(path or (IDS / "maps.txt")) if rec["id"] is None]
+
+
+def _read_registry(path: Path) -> list[dict]:
+    """Every line of the registry, maps and places; "line" is where it stands in the file."""
     out = []
     if not path.is_file():
         return out
-    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for line_no, raw in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines()):
         s = raw.strip()
         if not s or s.startswith("#"):
             continue
@@ -202,7 +221,7 @@ def read_maps_registry(path: Path | None = None) -> list[dict]:
                 f"mod/ids/maps.txt line needs at least "
                 f"'<id> <FILE.MAP> <Name>': {raw!r}")
         try:
-            map_id = int(head[0])
+            map_id = None if head[0].lower() == "place" else int(head[0])
         except ValueError:
             raise WorldmapError(
                 f"mod/ids/maps.txt: map id must be an integer: {raw!r}")
@@ -220,7 +239,7 @@ def read_maps_registry(path: Path | None = None) -> list[dict]:
                 f"mod/ids/maps.txt: no display name before the first "
                 f"key=value in line {raw!r}")
 
-        rec = {"id": map_id, "filename": filename, "name": name, "settings": {}}
+        rec = {"id": map_id, "filename": filename, "name": name, "settings": {}, "line": line_no}
         pos = 0
         for km in _SETTING_RE.finditer(settings_str):
             if settings_str[pos:km.start()].strip():
@@ -257,7 +276,8 @@ def area_groups(registry: list[dict]) -> list[tuple[dict, list[dict]]]:
     """
     [(owner_rec, [every map of that area, owner included, in entrance order])]
     in registry order of the owners. Area ids are assigned in this order:
-    base_area_count + position.
+    base_area_count + position. A place with no map yet (read_places) owns an
+    area of no maps: (place_rec, []).
     """
     by_id = {rec["id"]: rec for rec in registry}
     owners = [rec for rec in registry if _owner_id(rec) is None]
@@ -306,6 +326,8 @@ def area_groups(registry: list[dict]) -> list[tuple[dict, list[dict]]]:
                 f"area of {o['filename']}: entrance slots {sorted(slots)} are not "
                 f"dense from 0 - the engine stops reading at the first gap")
         out.append((o, [slots[i] for i in sorted(slots)]))
+    out += [(place, []) for place in read_places()]
+    out.sort(key=lambda group: group[0]["line"])
     return out
 
 
@@ -378,7 +400,7 @@ def _area_section(rec: dict, area_id: int, members: list[dict] | None = None,
                   labels: dict[str, int] | None = None) -> list[str]:
     """labels: the interface art number of each town-list label file (label_art_indices)."""
     s = rec["settings"]
-    members = members or [rec]
+    members = [rec] if members is None else members       # [] is a place with no map yet: no entrances
     pos = s.get("world_pos")
     if not pos:
         raise WorldmapError(
@@ -518,6 +540,9 @@ def merged_map_msg(gi: GameIndex, registry: list[dict] | None = None) -> str:
                      for i, (owner, _m) in enumerate(area_groups(registry))}
     for rec in registry:
         out.extend(_msg_entries(rec, area_of_owner.get(rec["id"]), base))
+    for i, (owner, _m) in enumerate(area_groups(registry)):
+        if owner["id"] is None:                             # a place with no map yet has only its name
+            out.append(f"{{{1500 + area0 + i}}}{{}}{{{owner['settings'].get('area_name', owner['name'])}}}")
     return "\r\n".join(out) + "\r\n"
 
 

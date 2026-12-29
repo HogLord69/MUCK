@@ -134,6 +134,20 @@ def load_sources() -> dict[str, dict]:
 _opened: dict[tuple[str, str], GameIndex] = {}
 
 
+# A mod installed into another total conversion, which has no master.dat of its own (not even the game's
+# palette): it is read over the game it was made for, as it is when it is played.
+ADD_ON_OF = {"nevada_extended": "nevada"}
+
+
+def open_game(name: str, path: Path) -> GameIndex:
+    """The game called NAME in sources.json, as it resolves things itself; an add-on over the game under it."""
+    gi = GameIndex(path, pristine=False)
+    under = load_sources().get(ADD_ON_OF.get(name, ""), {}).get("path")
+    if under and Path(under).is_dir():
+        gi.vfs.providers += GameIndex(Path(under), pristine=False).vfs.providers    # lowest priority last
+    return gi
+
+
 def open_source(name: str) -> GameIndex:
     srcs = load_sources()
     if name not in srcs:
@@ -145,7 +159,7 @@ def open_source(name: str) -> GameIndex:
     # pristine=False: we want the source exactly as IT resolves things
     key = (name, str(path))
     if key not in _opened:
-        _opened[key] = GameIndex(path, pristine=False)
+        _opened[key] = open_game(name, path)
     return _opened[key]
 
 

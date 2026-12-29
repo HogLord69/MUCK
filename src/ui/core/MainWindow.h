@@ -10,6 +10,7 @@
 #include <QTimer>
 #include <QKeyEvent>
 #include <QPointer>
+#include <QPushButton>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QLabel>
@@ -22,6 +23,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <vector>
 
 class QJsonObject;
 #include <string>
@@ -121,6 +123,9 @@ public:
     // survives opening another map and can be pasted into it.
     MapClipboard& mapClipboard() { return _mapClipboard; }
 
+    /// Open a map file from disk as File > Open does (a Fallout 1 map on Fallout 1's data).
+    void openMapFile(const std::string& path);
+
     // Attach the application-wide log record store to the Log panel (the model outlives this
     // window; the in-app spdlog sink feeds it from application startup on).
     void setLogModel(LogModel* model);
@@ -185,7 +190,8 @@ private slots:
     // Tools menu: new art through the mod's tools/gecko_assets.py (ui/assets/ModToolsRunner.h).
     [[nodiscard]] bool modToolsConfigured() const;
     /// A runner for the configured mod folder, or nullptr after explaining how to set one up.
-    std::unique_ptr<ModToolsRunner> makeModToolsRunner();
+    /// `worksOnOwnGame`: refused while another game is shown, since the tools change the user's own mod.
+    std::unique_ptr<ModToolsRunner> makeModToolsRunner(bool worksOnOwnGame = true);
     void showAddSceneryDialog();
     void showCutBuildingDialog();
     void showMakeTilesDialog();
@@ -226,6 +232,40 @@ public slots:
     void deselectMarkExitsMode();
 
 private:
+    /// Another game, by the data it is read from. A map's object numbers are its own game's, so its maps
+    /// open on that data (showGame) and never on the user's own.
+    struct OtherGame {
+        QString id;    ///< the mod tools' id, or "folder:<path>" for one picked by its folder
+        QString label;
+        std::vector<std::filesystem::path> layers; ///< its data paths, the lowest first
+    };
+    /// Browse Maps, opened on a game picked by its folder when one is given.
+    void browseMaps(std::optional<OtherGame> folderGame);
+    /// Read another game's data in place of the user's own until backToOwnGame. Closes the map (asking about
+    /// unsaved changes); false when that was cancelled or the game's data can't be read.
+    bool showGame(OtherGame game);
+    /// Read the user's own game again, and open the map they were on when `reopenMap`; false when cancelled.
+    bool backToOwnGame(bool reopenMap);
+    void setShownGame(std::optional<OtherGame> game);
+    /// The user's own data paths as they are mounted: with the bundled resources and what the mod tools add.
+    std::vector<std::filesystem::path> ownDataPaths() const;
+    /// Load a new set of data and rebuild the panels on it; false when some of it didn't load.
+    bool rebuildGameResources(const std::vector<std::filesystem::path>& dataPaths);
+    bool fallout1IsLoaded() const;
+    /// The game in a folder with a master.dat; `archive` is one of its .dat files that has to be read too.
+    OtherGame gameInFolder(const std::filesystem::path& folder, const std::filesystem::path& archive = {}) const;
+    std::optional<OtherGame> rememberedFallout1() const;
+    /// The Fallout 1 to open a map file with: the one it lies in, the mod tools', the one picked before, or
+    /// one the user is asked for; nothing when they cancel.
+    std::optional<OtherGame> fallout1For(const std::filesystem::path& mapFile);
+    /// A file File > Open was given that isn't simply a map for the loaded game: an archive or an .edg, or a
+    /// map of the other version, for which the game is switched. True when nothing is left to open.
+    bool openedAsGameFile(const std::string& requestedPath);
+    /// Open a map packed in a game's archives, by its file name.
+    void openPackedMap(const OtherGame& game, const std::string& mapName);
+    /// The data paths the mod tools give for one of their games.
+    std::optional<std::vector<std::filesystem::path>> otherGameLayers(const QString& id, QString* error);
+
     using DockActionPair = std::pair<QDockWidget*, QAction*>;
     struct PluginUiRegistration {
         enum class Kind {
@@ -329,6 +369,8 @@ private:
     // The writable data path's maps/ folder (created if needed), used as the default save target; empty
     // when no writable Data Path is configured.
     std::filesystem::path writableMapsDir() const;
+    /// Where Save As starts: writableMapsDir(), or the documents folder for another game's map.
+    std::filesystem::path saveAsDir() const;
     // Post-save housekeeping shared by Save / Save As: flush map-name edits, clear the modified flag, and
     // refresh the title (which also picks up a Save As rename).
     void handleMapSaved();
@@ -492,6 +534,11 @@ private:
     QAction* _edgeScrollAction;
 
     MapClipboard _mapClipboard;
+
+    std::optional<OtherGame> _shownGame; ///< another game on show in place of the user's own
+    std::string _ownMapToReopen;         ///< the map that was open when it was switched to
+    QAction* _backToOwnGameAction = nullptr;
+    QPushButton* _shownGameButton = nullptr;
 
     bool _isRunning;
 };

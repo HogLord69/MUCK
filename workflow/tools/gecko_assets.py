@@ -767,14 +767,19 @@ def cmd_sources(_args) -> dict:
 
 
 def cmd_source(args) -> dict:
-    from port import load_sources
+    from port import ADD_ON_OF, load_sources, open_game
     entry = load_sources().get(args.name)
     if entry is None:
         raise Refused(f"No game called '{args.name}' in tools/sources.json.")
     why = left_out(entry)
     if why:
         raise Refused(f"{source_label(entry, args.name)}: {why}")
-    paths = game_layers(GameIndex(source_path(entry), pristine=False))
+    if args.name in ADD_ON_OF:
+        under = load_sources()[ADD_ON_OF[args.name]]
+        if why := left_out(under):
+            raise Refused(f"{source_label(entry, args.name)} is an add-on for {source_label(under, ADD_ON_OF[args.name])}, "
+                          f"and can't be read without it: {why}")
+    paths = game_layers(open_game(args.name, source_path(entry)))
     if entry.get("overlay") == "foc":           # a derived tree laid over the mod (fonline2)
         paths = game_layers(GameIndex(pristine=False)) + paths
     out = {"id": args.name, "label": source_label(entry, args.name), "paths": paths}
@@ -862,12 +867,16 @@ def new_pieces(name: str, entry: dict) -> dict[str, list[int]]:
     """{proto folder: [1-based .lst lines]} of the pieces whose picture Fallout 2 doesn't have."""
     import art_index
     path = source_path(entry)
+    from port import ADD_ON_OF, load_sources, open_game
     sig = [art_index.source_signature(name, path), base_signature()]
+    if name in ADD_ON_OF:                               # it changes with the game under it too
+        under = load_sources()[ADD_ON_OF[name]]
+        sig.append(art_index.source_signature(ADD_ON_OF[name], source_path(under)))
     data = cached(name, sig)
     if data is not None:
         return data
     base = base_fingerprints()
-    gi = GameIndex(path, pristine=False)
+    gi = open_game(name, path)
     try:
         pal6 = art_index.palette6(gi.vfs.read("color.pal"))
     except FileNotFoundError:                           # an overlay ships no palette of its own
@@ -1596,6 +1605,8 @@ NOT_HERE = {
              "helmet, his bare head (rwcal) and his taking it off (rwcar) have to change together.",
     "rwcar": "It is Callum taking his helmet off, made from his two heads by art/head3d_src/scripts/helmet_head.py, and the "
              "size of the helmet (rwcah), his bare head (rwcal) and this one have to change together.",
+    **dict.fromkeys(("rwhog", "rwhgs", "rwhgr"), "It is one of the three heads of the hog in the deer's skull, made together by "
+                    "art/head3d_src/scripts/hog_head.py: his own face (rwhog), the skull on (rwhgs) and his taking it off (rwhgr)."),
 }
 
 

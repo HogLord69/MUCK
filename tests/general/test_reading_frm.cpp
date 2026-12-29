@@ -95,3 +95,25 @@ TEST_CASE("FrmReader rejects an unsupported version", "[frm]") {
     FrmReader reader;
     REQUIRE_THROWS(reader.openFile("badversion.frm", w.data()));
 }
+
+// Fallout Yesterday's art/walls/wpool.frm: its width, kept in 16 bits, came out as 21,364, and drawing the
+// frames past that wrote outside the picture and closed the program.
+TEST_CASE("The sheet of a picture with many wide frames is as wide as they are", "[frm]") {
+    Direction pool;
+    pool.setFrames(std::vector<Frame>(79, Frame(1100, 2)));
+    Frm frm("wpool.frm");
+    frm.setDirections({ pool });
+    CHECK(frm.width() == 86900);
+    CHECK(frm.height() == 2);
+}
+
+TEST_CASE("The sheet of a picture has a row for each direction and a column for each frame", "[frm]") {
+    Direction wide;
+    wide.setFrames({ Frame(30, 5), Frame(10, 8) });
+    Direction tall;
+    tall.setFrames({ Frame(12, 20), Frame(9, 4) });
+    Frm frm("critter.frm");
+    frm.setDirections({ wide, tall });
+    CHECK(frm.width() == 60);
+    CHECK(frm.height() == 40);
+}

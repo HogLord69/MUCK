@@ -7,6 +7,7 @@
 #include "format/dat/DatEntry.h"
 #include "format/IFile.h"
 #include "reader/ErrorMessages.h"
+#include "util/Utf8FileNames.h"
 #include <algorithm>
 #include <cstring>
 #include <vector>
@@ -45,7 +46,7 @@ std::unique_ptr<Dat> DatReader::readDat1() {
         if (len) {
             read_bytes(reinterpret_cast<uint8_t*>(s.data()), len);
         }
-        return s;
+        return util::asUtf8FileName(std::move(s));
     };
 
     setPosition(0);
@@ -191,7 +192,7 @@ std::unique_ptr<Dat> DatReader::read() {
                     ErrorMessages::invalidStringLength(_path, filename_size), _path);
             }
 
-            std::string filename = utils.readFixedString(filename_size);
+            std::string filename = util::asUtf8FileName(utils.readFixedString(filename_size));
             // normalize file path
             std::replace(filename.begin(), filename.end(), '\\', '/');
             std::transform(filename.begin(), filename.end(), filename.begin(),

@@ -158,14 +158,13 @@ int Object::height() const {
 void Object::setDirection(ObjectDirection direction) {
     _direction = static_cast<int>(direction);
 
-    // Clamp out-of-range direction index. arcaves.map has one scrblk object with an
-    // invalid direction that triggers this.
+    // Art drawn from one side only shows that side whichever way its object faces. The map keeps the way it
+    // faces: the game places the art by its offset for that direction, and 769 pieces of Fallout 1's maps
+    // would lose theirs by being opened and saved.
     if (_frm->directions().size() <= static_cast<size_t>(_direction) || _direction < 0) {
-        spdlog::error("Object has orientation index {} but the FRM has only [{}] orientations", _direction, _frm->directions().size());
+        spdlog::debug("Object has orientation index {} but the FRM has only [{}] orientations", _direction, _frm->directions().size());
         _direction = 0;
-    }
-
-    if (_mapObject != nullptr) {
+    } else if (_mapObject != nullptr) {
         _mapObject->direction = _direction;
     }
 

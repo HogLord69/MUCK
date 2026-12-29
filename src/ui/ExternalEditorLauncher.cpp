@@ -39,7 +39,7 @@ void ExternalEditorLauncher::openFile(const QString& vfsFilePath) {
             (editorMode == Settings::TextEditorMode::CUSTOM) ? "custom" : "system",
             vfsFilePath.toStdString());
 
-        auto fileData = _resources.files().readRawBytes(vfsFilePath.toStdString());
+        auto fileData = _resources.get().files().readRawBytes(vfsFilePath.toStdString());
         if (!fileData) {
             QtDialogs::showError(_dialogParent, "Error",
                 QString("Failed to open file: %1").arg(vfsFilePath));

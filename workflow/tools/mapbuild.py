@@ -65,10 +65,10 @@ class MapObjectSpec:
     """One object to write. `extras` is the type-specific tail, in words."""
 
     __slots__ = ("pid", "fid", "tile", "elevation", "script_index", "sid",
-                 "rotation", "frame", "flags", "extras", "inventory", "count")
+                 "rotation", "frame", "flags", "extras", "inventory", "count", "x", "y")
 
     def __init__(self, pid, fid, tile, elevation, script_index=-1, sid=-1,
-                 rotation=0, frame=0, flags=0, extras=(), inventory=None, count=1):
+                 rotation=0, frame=0, flags=0, extras=(), inventory=None, count=1, x=0, y=0):
         self.pid = pid
         self.fid = fid
         self.tile = tile
@@ -81,6 +81,7 @@ class MapObjectSpec:
         self.extras = tuple(extras)
         self.inventory = inventory or []
         self.count = count             # the stack's size, when this is in an inventory
+        self.x, self.y = x, y          # drawn this many pixels right of and below its hex
 
 
 class MapBuilder:
@@ -246,7 +247,7 @@ class MapBuilder:
             ">18i",
             0,                 # id - the engine assigns its own
             o.tile,
-            0, 0,              # x, y   (0 in 100% of real objects)
+            o.x, o.y,          # x, y   (0 in 100% of the originals' objects)
             0, 0,              # sx, sy (recomputed when rendered)
             o.frame,
             o.rotation,

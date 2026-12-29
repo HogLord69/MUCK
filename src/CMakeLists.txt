@@ -492,6 +492,9 @@ add_library(vault STATIC
 
     util/GameDataPathResolver.h
     util/GameDataPathResolver.cpp
+    util/MapGame.h
+    util/MapGame.cpp
+    util/Utf8FileNames.h
 
     util/PaletteBlend.h
     util/PaletteBlend.cpp

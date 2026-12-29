@@ -370,17 +370,15 @@ void MapBrowserDialog::setGames(const QList<Game>& others, const QString& curren
     if (!_currentGame.isEmpty()) {
         const QString label = _gameCombo->currentText();
         setWindowTitle("Browse Maps: " + label);
-        _gameNote->setText(QString("%1's maps, drawn with its own data. They can't be opened here: their object "
-                                   "numbers mean other pieces in your game. To work on one, start M.U.C.K. on %1 with "
-                                   "the map workflow (python foc.py browse, in the workflow folder).")
+        _gameNote->setText(QString("%1's maps. Opening one puts M.U.C.K. on %1's own data, since its object numbers mean other "
+                                   "pieces in your game. File > Back to Your Game brings yours back.")
                                .arg(label));
         _gameNote->setVisible(true);
-        _openButton->setEnabled(false);
     }
 }
 
 void MapBrowserDialog::onCurrentItemChanged(const QListWidgetItem* current) {
-    _openButton->setEnabled(current != nullptr && _currentGame.isEmpty());
+    _openButton->setEnabled(current != nullptr);
     updatePreview(current);
 }
 
@@ -451,16 +449,13 @@ bool MapBrowserDialog::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void MapBrowserDialog::onItemActivated(const QListWidgetItem* item) {
-    if (item != nullptr && _currentGame.isEmpty()) { // another game's map is looked at, not opened
+    if (item != nullptr) {
         _selectedPath = item->data(PATH_ROLE).toString();
         accept();
     }
 }
 
 void MapBrowserDialog::acceptCurrent() {
-    if (!_currentGame.isEmpty()) {
-        return;
-    }
     if (const QListWidgetItem* item = _grid->currentItem()) {
         _selectedPath = item->data(PATH_ROLE).toString();
         accept();

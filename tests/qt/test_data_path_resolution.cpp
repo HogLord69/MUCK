@@ -152,3 +152,23 @@ TEST_CASE("DataFileSystem clear removes all mounted paths", "[paths][dfs]") {
     dfs.clear();
     REQUIRE_FALSE(dfs.exists("data/maps/test.map"));
 }
+
+TEST_CASE("A game in a folder named in any alphabet is read", "[paths][dfs]") {
+    QTemporaryDir root;
+    REQUIRE(root.isValid());
+    // "Igry" (games) in Cyrillic, and Polish and Czech letters, which no one code page has together
+    const QString name = QString::fromUtf8("\xD0\x98\xD0\xB3\xD1\x80\xD1\x8B \xC5\x82\xC3\xB3\xC5\x99");
+    createFallout2DataLayout(root, name, true);
+    touchFile(root, name + "/data/MAPS/test.map");
+
+    // as the window hands a path on: Qt's UTF-8 text, made a path, and text again
+    const std::string text = root.filePath(name).toStdString();
+    const std::filesystem::path folder(text);
+    REQUIRE(std::filesystem::is_directory(folder));
+    CHECK(folder.string() == text);
+    CHECK(folder == std::filesystem::path(root.filePath(name).toStdU16String()));
+
+    geck::resource::DataFileSystem dfs;
+    dfs.addDataPath(folder);
+    CHECK(dfs.exists("data/maps/test.map"));
+}
