@@ -23,6 +23,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QInputDialog>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -48,6 +49,8 @@
 //   set GECKO_GAMES_SHOTS=<a folder for pictures>
 //   set GECKO_GAMES_ONLY=<part of a game's name>                        for the test of every other game
 //   set GECKO_GAMES_PART=<1/4: the first of four runs side by side>     the same test, a share of the maps
+//   set GECKO_GAMES_COPY=<a Fallout 1 map copied with workflow/tools/copy_map.py>   THROWAWAY: it is saved over
+//   set GECKO_GAMES_PROJECT=<the folder of GECKO_GAMES_TOOLS when it is a THROWAWAY one: a map is copied into its mod>
 //   set GECKO_GAMES_TOOLS=<a map workflow folder>                       the full download's games, not the project's
 //   qt_tests "[.games]"
 //
@@ -81,6 +84,7 @@ struct Driver {
     std::unique_ptr<geck::MainWindow> window;
     QStringList said;
     std::function<void(geck::MapBrowserDialog&)> browse;
+    QStringList names; ///< what a box that asks for a name is answered, one after another; cancelled when none is left
     QTimer answers;
 
     Driver() {
@@ -114,6 +118,14 @@ struct Driver {
                 message->reject();
             } else if (auto* maps = qobject_cast<geck::MapBrowserDialog*>(box)) {
                 browse ? browse(*maps) : maps->reject();
+            } else if (auto* asks = qobject_cast<QInputDialog*>(box)) {
+                said << asks->windowTitle() + "? " + asks->labelText();
+                if (names.isEmpty()) {
+                    asks->reject();
+                } else {
+                    asks->setTextValue(names.takeFirst());
+                    asks->accept();
+                }
             }
         });
         answers.start(20);
@@ -554,4 +566,80 @@ TEST_CASE("a Fallout 1 map used as a person uses it", "[.games]") {
     }
     CAPTURE(muck.said.join(" | ").toStdString());
     CHECK(muck.said.isEmpty());
+}
+
+TEST_CASE("a Fallout 1 map copied into the project is the user's own", "[.games]") {
+    const QString copy = env("GECKO_GAMES_COPY");
+    if (env("GECKO_GAMES_OWN").isEmpty() || copy.isEmpty()) {
+        SKIP("set GECKO_GAMES_OWN and GECKO_GAMES_COPY");
+    }
+    Driver muck;
+    muck.window->openMapFile(copy.toStdString()); // the first map of the session
+    CAPTURE(muck.said.join(" | ").toStdString());
+    REQUIRE(muck.mapName() == QFileInfo(copy).fileName().toLower());
+    CHECK_FALSE(muck.on("Fallout 1"));
+    CHECK_FALSE(muck.back()->isVisible());
+    CHECK(muck.missing() == 0); // the pieces it brought along are in the tools' overlay
+    wait(1000);
+    CHECK(isDrawn(muck.editor()->findChild<geck::SFMLWidget*>()));
+    muck.shot("copied_map.png");
+    useMap(muck.editor()->findChild<geck::SFMLWidget*>(), 12, true);
+
+    const size_t objects = muck.editor()->getMap()->getMapFile().map_objects.at(0).size();
+    REQUIRE(muck.editor()->saveMap({}));
+    muck.window->openMapFile(copy.toStdString());
+    CHECK(muck.editor()->getMap()->getMapFile().map_objects.at(0).size() == objects);
+    CHECK(muck.missing() == 0);
+    CHECK(muck.said.isEmpty());
+}
+
+TEST_CASE("Copy to My Project makes a Fallout 1 map the user's own", "[.games]") {
+    const QString project = env("GECKO_GAMES_PROJECT");
+    if (env("GECKO_GAMES_OWN").isEmpty() || env("GECKO_GAMES_TOOLS").isEmpty() || project.isEmpty()) {
+        SKIP("set GECKO_GAMES_OWN, GECKO_GAMES_TOOLS and GECKO_GAMES_PROJECT");
+    }
+    const QDir maps(project + "/mod/data/maps");
+    Driver muck;
+    auto* copy = muck.window->findChild<QAction*>("copyToProject");
+    auto* button = muck.window->findChild<QPushButton*>("copyToProjectButton");
+    REQUIRE(copy != nullptr);
+    REQUIRE(button != nullptr);
+    CHECK_FALSE(copy->isVisible()); // nothing to copy on the user's own game
+    CHECK(button->isHidden());
+
+    muck.browse = [](geck::MapBrowserDialog& dialog) { pickMap(dialog, "Fallout 1", "shadye"); };
+    muck.window->openMapFile((env("GECKO_GAMES_FO1") + "/MASTER.DAT").toStdString());
+    REQUIRE(muck.mapName() == "shadye.map");
+    CHECK(copy->isVisible());
+    CHECK_FALSE(button->isHidden());
+    const size_t objects = muck.editor()->getMap()->getMapFile().map_objects.at(0).size();
+    muck.said.clear();
+
+    SECTION("cancelled, nothing happens") {
+        copy->trigger();
+        CHECK(muck.said.size() == 1);
+        CHECK(muck.on("Fallout 1"));
+        CHECK_FALSE(maps.exists("SHADYE.MAP"));
+    }
+
+    SECTION("a name that won't do is asked for again") {
+        muck.shot("copy_to_my_project.png");
+        muck.names = { "much too long a name", "copied" };
+        button->click();
+        CAPTURE(muck.said.join(" | ").toStdString());
+        REQUIRE(muck.said.size() == 3); // asked, asked again with the reason, and what was done
+        CHECK(muck.said.at(1).contains("1 to 8 letters"));
+        CHECK(muck.said.at(2).contains("COPIED.MAP is in your project"));
+        CHECK(muck.said.at(2).contains("exit hexes lead to the world map"));
+        REQUIRE(maps.exists("COPIED.MAP"));
+        CHECK(muck.mapName() == "copied.map");
+        CHECK_FALSE(muck.on("Fallout 1"));
+        CHECK_FALSE(copy->isVisible());
+        CHECK(button->isHidden());
+        CHECK(muck.missing() == 0);
+        CHECK(muck.editor()->getMap()->getMapFile().map_objects.at(0).size() == objects);
+        wait(1000);
+        CHECK(isDrawn(muck.editor()->findChild<geck::SFMLWidget*>()));
+        muck.shot("copied_by_button.png");
+    }
 }

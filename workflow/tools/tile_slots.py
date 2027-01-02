@@ -43,6 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import port  # noqa: E402
 from foclib import GameIndex, parse_lst  # noqa: E402
 from foclib.formats import MapFile  # noqa: E402
+from ids import engine_art_name  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SLOTS = ROOT / "mod" / "ids" / "art_tiles_slots.txt"
@@ -139,16 +140,27 @@ def spare_slots(gi: GameIndex | None = None) -> list[int]:
 
 def port_tile(source: str, src: GameIndex, name: str, slots: list[int], notes: str = "") -> int:
     """Copy one tile from a source game into the next spare slot; its id.
-    `slots` is spare_slots() and is consumed."""
-    name = name.lower()
-    if len(name) > MAX_NAME:
-        raise ValueError(f"{name}: tile names must be {MAX_NAME} characters or fewer")
-    for tid, have in read_slots().items():
-        if have.lower() == name:
+    `slots` is spare_slots() and is consumed. A tile whose name the base or the mod has for another picture
+    gets a name of its own: a file here under a name of the base's would take that tile's place everywhere."""
+    game_path = f"art\\tiles\\{name.lower()}"
+    have = read_slots()
+    for r in port.read_ledger():
+        if r["source"] == source and r["source_path"].lower() == game_path and r["dest_id"].isdigit() \
+                and int(r["dest_id"]) in have:
+            return int(r["dest_id"])
+    data = src.vfs.read(game_path)
+    for tid, file in have.items():
+        p = TILE_DIR / file
+        if p.is_file() and p.stat().st_size == len(data) and p.read_bytes() == data:
             return tid
     if not slots:
         raise RuntimeError("no spare tile slots left")
-    data = src.vfs.read("art\\tiles\\" + name)
+    name = name.lower()
+    taken = port.art_names_taken("tiles")
+    if name in taken:
+        name = engine_art_name(source, name, taken)
+    if len(name) > MAX_NAME:
+        raise ValueError(f"{name}: tile names must be {MAX_NAME} characters or fewer")
     dst = TILE_DIR / name
     if dst.exists() and dst.read_bytes() != data:
         raise RuntimeError(f"{dst} already exists with other art")
@@ -156,7 +168,7 @@ def port_tile(source: str, src: GameIndex, name: str, slots: list[int], notes: s
     dst.write_bytes(data)
     tid = slots.pop(0)
     add_slot(tid, name)
-    row = port.ledger_row(source, "art", f"art\\tiles\\{name}", name, f"mod/data/art/tiles/{name}", tid,
+    row = port.ledger_row(source, "art", game_path, game_path.rsplit("\\", 1)[1], f"mod/data/art/tiles/{name}", tid,
                           notes or "tile in a spare tiles.lst line (tile_slots.py)")
     have = {(r["source"], r["source_path"], r["dest_path"]) for r in port.read_ledger()}
     if (row["source"], row["source_path"], row["dest_path"]) not in have:

@@ -56,6 +56,7 @@
 #include "state/loader/MapLoader.h"
 #include "state/loader/DataPathLoader.h"
 #include "state/GameLauncher.h"
+#include "state/MapSaveService.h"
 #include "selection/SelectionState.h"
 #include "selection/SelectionManager.h"
 #include "pattern/PatternBuilder.h"
@@ -119,12 +120,15 @@
 #include <QSettings>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <SFML/Window/Event.hpp>
 #include <spdlog/spdlog.h>
 
 namespace geck {
 
 namespace {
+    const char* const COPY_TO_PROJECT_TIP = "Make the open Fallout 1 map a Fallout 2 map in your own project, where pieces from every game can go on it";
+
     // The four operations the unified Add/Remove Blocker toolbar dropdown offers, shared by
     // setupToolModeActions (builds the menu), applyBlockerTool (activates the chosen one) and
     // syncToolModeActions (mirrors the active tool back into the button/menu state).
@@ -547,6 +551,10 @@ void MainWindow::setupMenuBar() {
     _backToOwnGameAction->setObjectName("backToOwnGame");
     _backToOwnGameAction->setToolTip("Read your own game and mod again, and open the map you were on");
     _backToOwnGameAction->setVisible(false); // while another game's map is open
+    _copyToProjectAction = _fileMenu->addAction("Copy to My &Project...", this, &MainWindow::copyShownMapToProject);
+    _copyToProjectAction->setObjectName("copyToProject");
+    _copyToProjectAction->setToolTip(COPY_TO_PROJECT_TIP);
+    _copyToProjectAction->setVisible(false); // while a Fallout 1 map is open
     addMenuAction(_fileMenu, ":/icons/actions/save.svg", "&Save Map", &MainWindow::saveMapRequested, QKeySequence::Save, "Save current map");
     addMenuAction(_fileMenu, ":/icons/actions/save.svg", "Save Map &As...", &MainWindow::saveMapAsRequested, QKeySequence::SaveAs, "Save the current map to a chosen file");
     addMenuAction(_fileMenu, ":/icons/actions/close.svg", "&Close Map", &MainWindow::closeMapRequested, QKeySequence::Close, "Close the current map and return to the welcome screen");
@@ -2035,6 +2043,12 @@ void MainWindow::setupStatusBar() {
     _shownGameButton->setToolTip("Read your own game and mod again, and open the map you were on");
     _shownGameButton->setVisible(false);
     connect(_shownGameButton, &QPushButton::clicked, this, [this]() { backToOwnGame(true); });
+    _copyToProjectButton = new QPushButton("Copy to My Project...");
+    _copyToProjectButton->setObjectName("copyToProjectButton");
+    _copyToProjectButton->setToolTip(COPY_TO_PROJECT_TIP);
+    _copyToProjectButton->setVisible(false);
+    connect(_copyToProjectButton, &QPushButton::clicked, this, &MainWindow::copyShownMapToProject);
+    _statusBar->addPermanentWidget(_copyToProjectButton);
     _statusBar->addPermanentWidget(_shownGameButton);
 
     // Permanent contextual key-hint. A permanent widget so transient _statusLabel messages
@@ -3707,6 +3721,9 @@ void MainWindow::connectOtherGames() {
             QList<ObjectPalettePanel::OtherGame> games;
             if (_shownGame) { // a piece from the list is brought into the user's mod, which isn't the one loaded
                 *note = QString("%1 is open: its own pieces are listed").arg(_shownGame->label);
+                if (isFallout1(*_shownGame)) {
+                    *note += ". For other games' pieces, File > Copy to My Project";
+                }
                 return games;
             }
             for (const auto& [id, label] : listOtherGames(note)) {
@@ -4033,6 +4050,96 @@ void MainWindow::setShownGame(std::optional<OtherGame> game) {
             _shownGameButton->setText(QString("%1 is open  -  Back to Your Game").arg(_shownGame->label));
         }
     }
+    const bool fallout1 = _shownGame && isFallout1(*_shownGame);
+    if (_copyToProjectAction) {
+        _copyToProjectAction->setVisible(fallout1);
+    }
+    if (_copyToProjectButton) {
+        _copyToProjectButton->setVisible(fallout1);
+    }
+}
+
+bool MainWindow::isFallout1(const OtherGame& game) {
+    return std::any_of(game.layers.begin(), game.layers.end(), [](const auto& layer) {
+        return QString::fromStdU16String(layer.filename().u16string()).compare("master.dat", Qt::CaseInsensitive) == 0
+            && util::isFallout1Archive(layer);
+    });
+}
+
+void MainWindow::copyShownMapToProject() {
+    const QString title = "Copy to My Project";
+    if (!_shownGame || !isFallout1(*_shownGame) || !hasActiveMap()) {
+        QtDialogs::showInfo(this, title, "Open one of Fallout 1's maps first: this copies the map that is open.");
+        return;
+    }
+    auto runner = makeModToolsRunner(false);
+    if (!runner) {
+        return;
+    }
+
+    // The map as it stands, unsaved changes too, in a file of its own: most of Fallout 1's are packed in MASTER.DAT.
+    Map* map = _currentEditorWidget->getMap();
+    const QString original = QFileInfo(QString::fromStdString(map->filename())).completeBaseName().toLower();
+    const QTemporaryDir folder;
+    const QString file = folder.filePath("map.map");
+    try {
+        if (!folder.isValid() || !saveMapToFile(*_resourcesShared, map->getMapFile(), file.toStdU16String())) {
+            QtDialogs::showError(this, title, "The map couldn't be written out to copy it.");
+            return;
+        }
+    } catch (const std::exception& e) {
+        QtDialogs::showError(this, title, QString("The map couldn't be written out to copy it: %1").arg(e.what()));
+        return;
+    }
+
+    QString name = original.left(8).toUpper();
+    QString problem;
+    ModToolResult result;
+    do {
+        bool given = false;
+        name = QInputDialog::getText(this, title,
+            problem + "Fallout 1's map becomes a Fallout 2 map in your project, with its own walls and floors.\n"
+                      "Its scripts stay behind, and its exits lead to the world map until you set them.\n\nName of the copy:",
+            QLineEdit::Normal, name, &given)
+                   .trimmed();
+        if (!given) {
+            return;
+        }
+        showStatusMessage("Copying the map and bringing in Fallout 1's own pieces...");
+        result = runWithWaitCursor(*runner, { "map-copy", original, "--name=" + name, "--file", QDir::toNativeSeparators(file) });
+        clearStatusMessage();
+        problem = result.error + "\n\n";
+    } while (!result.ok);
+
+    const auto count = [&result](const char* what) { return result.json.value(what).toInt(); };
+    QString message = QString("%1.MAP is in your project now. Pieces from every game can go on it.").arg(name.toUpper());
+    if (count("pieces") + count("tiles") > 0) {
+        message += QString("\n\n%1 pieces and %2 tiles of Fallout 1's own came with it. Tools > Apply New Art puts them in the game.")
+                       .arg(count("pieces"))
+                       .arg(count("tiles"));
+    }
+    if (count("tiles_swapped") > 0) {
+        message += QString("\n\n%1 kinds of tile found no room in the tile list and became the nearest-looking ones.").arg(count("tiles_swapped"));
+    }
+    QStringList left;
+    for (const auto& [what, text] : { std::pair{ "exits", "%1 exit hexes lead to the world map" },
+             std::pair{ "stairs", "%1 stairs lead nowhere yet" }, std::pair{ "scripts", "%1 scripts stayed behind" } }) {
+        if (count(what) > 0) {
+            left << QString(text).arg(count(what));
+        }
+    }
+    if (!left.isEmpty()) {
+        message += "\n\nStill to set: " + left.join(", ") + ".";
+    }
+
+    const QString copy = result.json.value("map").toString();
+    if (!backToOwnGame(false)) { // unsaved changes to the original, and cancelled: the copy is there all the same
+        QtDialogs::showInfo(this, title, message + "\n\nIt is " + QDir::toNativeSeparators(copy));
+        return;
+    }
+    // the pieces it brought are in the tools' overlay, which going back has just mounted (ownDataPaths)
+    handleMapLoadRequest(copy.toStdString(), true);
+    QtDialogs::showInfo(this, title, message);
 }
 
 bool MainWindow::showGame(OtherGame game) {

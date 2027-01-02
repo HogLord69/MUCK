@@ -247,11 +247,15 @@ private:
     /// Read the user's own game again, and open the map they were on when `reopenMap`; false when cancelled.
     bool backToOwnGame(bool reopenMap);
     void setShownGame(std::optional<OtherGame> game);
+    /// The Fallout 1 map that is open, as it stands, copied into the user's own mod as a Fallout 2 map
+    /// (copy_map.py) and opened there, where the pieces of every game can go on it.
+    void copyShownMapToProject();
     /// The user's own data paths as they are mounted: with the bundled resources and what the mod tools add.
     std::vector<std::filesystem::path> ownDataPaths() const;
     /// Load a new set of data and rebuild the panels on it; false when some of it didn't load.
     bool rebuildGameResources(const std::vector<std::filesystem::path>& dataPaths);
     bool fallout1IsLoaded() const;
+    static bool isFallout1(const OtherGame& game);
     /// The game in a folder with a master.dat; `archive` is one of its .dat files that has to be read too.
     OtherGame gameInFolder(const std::filesystem::path& folder, const std::filesystem::path& archive = {}) const;
     std::optional<OtherGame> rememberedFallout1() const;
@@ -539,6 +543,8 @@ private:
     std::string _ownMapToReopen;         ///< the map that was open when it was switched to
     QAction* _backToOwnGameAction = nullptr;
     QPushButton* _shownGameButton = nullptr;
+    QAction* _copyToProjectAction = nullptr;
+    QPushButton* _copyToProjectButton = nullptr;
 
     bool _isRunning;
 };
