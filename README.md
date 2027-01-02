@@ -46,6 +46,8 @@ Fallout 1 keeps its maps packed inside its `MASTER.DAT`; the files in its `DATA\
 
 With the full download, all 72 are in **File > Browse Maps** under Fallout 1. A Fallout 1 map is saved as a Fallout 1 map.
 
+A Fallout 1 map takes Fallout 1's pieces only. To put pieces of other games on one, open it and pick **File > Copy to My Project** (also a button at the bottom of the window): the map, as it stands, becomes a Fallout 2 map in your own project, and opens there. It looks as it did. Fallout 2 kept Fallout 1's object numbers but drew many of its walls, floors and scenery anew, so every picture is compared, and where the two differ Fallout 1's own comes into your mod as a new piece, as from the Game list. Its people become Fallout 2's own where the name and sprite are the same, or come along with their sprites. What can't cross over, M.U.C.K. counts for you when it is done: scripts stay behind, since their numbers mean other scripts in Fallout 2, and exits lead to the world map until you set them. **Tools > Apply New Art** puts the new pieces in the game. From a command line: `python tools/copy_map.py SHADYE` in the `workflow` folder.
+
 It works with the [map workflow](#the-map-workflow) that comes with M.U.C.K. The full download has eight games in the list from the start; for any other, or with the program alone, double-click `Set up other games.bat` beside `MUCK.exe` and give it the folders of the games you have. It finds the best-known total conversions by itself, and takes any other Fallout-engine game or mod (Et Tu, say) by its folder. M.U.C.K. finds the `workflow` folder by itself when it sits beside `MUCK.exe`, as it does in the release zip (or set it in **File > Preferences > Mod Tools**).
 
 ### Stamps that come with it

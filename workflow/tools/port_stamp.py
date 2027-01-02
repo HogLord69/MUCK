@@ -401,6 +401,25 @@ def detect(d: dict, foc: Foc, sources: dict[str, GameIndex],
 
 # ------------------------------------------------------------------- tiles
 
+def pictures_differ(d: dict, foc: Foc, src: GameIndex) -> bool:
+    """Does any piece or tile of the stamp look otherwise in the mod than in the source? Numbers can agree and
+    pictures not: Fallout 2 kept Fallout 1's numbers and drew many of its walls anew."""
+    for pid, _frm in stamp_pairs(d):
+        d_ = TYPE_NAME.get(pid_type(pid))
+        here, there = foc.proto(pid), src.proto(pid)
+        if d_ is None or there is None:
+            continue
+        lst = parse_lst(src.vfs.read(f"art\\{d_}\\{d_}.lst"))
+        i = there.fid & art_mask(d_)
+        try:
+            theirs = src.vfs.read(f"art\\{d_}\\{art_file(d_, lst[i])}") if i < len(lst) and lst[i] else None
+        except FileNotFoundError:
+            continue
+        if theirs is not None and (here is None or foc.art_bytes(d_, here.fid & art_mask(d_)) != theirs):
+            return True
+    return tiles_differ(d, foc, src)
+
+
 def tiles_differ(d: dict, foc: Foc, src: GameIndex) -> bool:
     """Does any tile id in the stamp draw something else in the mod than in the
     source? (A stamp of the mod's own tiles, or of tiles the two share, doesn't.)"""
@@ -719,7 +738,7 @@ class Converter:
         # what the mod's view already read: the new line, and its picture
         lst = self.foc.art_list("tiles")
         if tid < len(lst):
-            lst[tid] = name.lower()
+            lst[tid] = tile_slots.read_slots()[tid]
         self.foc.art_hash_index("tiles")[sha(b)] = tid
         self.foc._local.pop("art/tiles", None)
         return tid
@@ -838,9 +857,9 @@ def main() -> int:
                 continue
             d = json.loads(orig.read_text(encoding="utf-8"))
         src_name, scores = detect(d, foc, sources, overlay)
-        if (args.source and src_name is None and not stamp_pairs(d) and args.source in sources
-                and tiles_differ(d, foc, sources[args.source])):
-            src_name = args.source      # tiles-only stamp: its ids draw other tiles in mod
+        if (args.source and src_name is None and args.source in sources
+                and pictures_differ(d, foc, sources[args.source])):
+            src_name = args.source      # its numbers are good here, but they draw other pieces or tiles
         if src_name is None and args.source in overlay and not stamp_pairs(d):
             # a floor-only stamp from an overlay launcher is the source's own if it
             # uses a tile beyond the base's list

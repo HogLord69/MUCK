@@ -123,6 +123,7 @@ Browse another game in gecko, save stamps, and convert them into your mod's id s
 | `build_gecko_browsers.py` | Generate tools/gecko_browse/, one launcher per TC. |
 | `port.py` | Pull assets in from another Fallout 2 install and remap them into this project's ID space. |
 | `port_bulk.py` | Port every distinct proto of the given types from one or more sources into the mod's own data in one pass, skipping anything whose ART is byte-identical to something the mod's data already has or that an earlier source in this same run... |
+| `copy_map.py` | A Fallout 1 map copied into the mod as a Fallout 2 map, so every piece the mod has can go on it. |
 | `port_stamp.py` | Convert a gecko stamp saved while browsing another game (via tools/gecko_browse) into the mod's ID space, so it stamps the same thing in the mod's editing profile. |
 | `tile_slots.py` | New floor and roof tiles for the mod, in slots of tiles.lst that hold nothing the mod can lose. |
 | `repack_art.py` | Move every piece of mod art that something actually uses below the engine's 4096 art-index cap, swapping unused art up past it. |

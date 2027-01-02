@@ -1075,18 +1075,21 @@ def cmd_stamp_convert(args) -> dict:
     folder = "From " + re.sub(r'[<>:"/\\|?*]', "", label).strip()
     dest = port_stamp.CUSTOM / folder / rel
     notes: list[str] = []
-    fresh = not dest.is_file()
+    there = dest.is_file()
+    fresh = not there or not json.loads(dest.read_text(encoding="utf-8")).get("focConverted")
     if fresh:
         before = mod_data_files()
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dest)
+        if not there:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest)
         old_argv = sys.argv
         sys.argv = ["port_stamp.py", str(dest), "--source", args.source]
         try:
             with contextlib.redirect_stdout(sys.stderr):      # its report; the JSON line stays last
                 port_stamp.main()
         except BaseException:
-            dest.unlink(missing_ok=True)                      # no half-made stamp left behind
+            if not there:
+                dest.unlink(missing_ok=True)                  # no half-made stamp left behind
             raise
         finally:
             sys.argv = old_argv
@@ -1104,6 +1107,26 @@ def cmd_stamp_convert(args) -> dict:
     overlay = build_overlay()
     return {"stamp": str(dest), "new": fresh, "label": label,
             "overlay": str(OVERLAY) if overlay else "", "changed": overlay, "notes": notes}
+
+
+def cmd_map_copy(args) -> dict:
+    """A Fallout 1 map into the mod as a Fallout 2 map (copy_map.py), with what it brought in put into the overlay."""
+    import contextlib
+    import copy_map
+
+    before = mod_data_files()
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            done = copy_map.copy(args.map, args.name, args.file)
+    except copy_map.Refused as e:
+        raise Refused(str(e))
+    finally:                                                  # what a copy that stopped half way brought in is in the lists too
+        after = mod_data_files()
+        files = sorted(f for f, sig in after.items() if before.get(f) != sig and not f.startswith("maps/"))
+        if files:
+            add_pending({"pid": "map", "name": args.name or args.map, "what": f"map {args.map} from Fallout 1", "files": files})
+    overlay = build_overlay()
+    return {**done, "overlay": str(OVERLAY) if overlay else "", "changed": overlay}
 
 
 def cmd_port(args) -> dict:
@@ -2415,6 +2438,10 @@ def main() -> int:
     p = sub.add_parser("stamp-convert")
     p.add_argument("source")
     p.add_argument("stamp")
+    p = sub.add_parser("map-copy")
+    p.add_argument("map", help="a Fallout 1 map's name, without .map")
+    p.add_argument("--name", default="")
+    p.add_argument("--file", type=Path)
     for name in ("building-preview", "building-create"):
         p = sub.add_parser(name)
         p.add_argument("picture", type=Path)
@@ -2646,6 +2673,7 @@ def main() -> int:
                 "text": cmd_text, "pending": cmd_pending, "own-pieces": cmd_own_pieces,
                 "sources": cmd_sources, "source": cmd_source, "port": cmd_port,
                 "stamp-games": cmd_stamp_games, "stamp-convert": cmd_stamp_convert,
+                "map-copy": cmd_map_copy,
                 "building-preview": cmd_building_preview, "building-create": cmd_building_create,
                 "tiles-preview": cmd_tiles_preview, "tiles-create": cmd_tiles_create,
                 "critter-info": cmd_critter_info, "critter-load": cmd_critter_load,
